@@ -29,7 +29,18 @@ Legend: ✅ already done in this repo · 🔲 your action · 💰 may cost money
 | Hall of Legends collection log (jarls, rarities, curses, Legend score) | ✅ |
 | Rune Storms weekend events (5 rotating, deterministic, no backend) | ✅ |
 | Valhalla Ascension meta-prestige (Marks + 4 permanent godly boons) | ✅ |
-| Tests (`npm test` → 206 checks, 0 errors) | ✅ |
+| Rolling save backup + recovery + export reminder | ✅ |
+| Optional cloud save sync (sync codes; needs your Firebase project) | ✅ |
+| Local reminders (daily quests, Rune Storm, Away Report) via Capacitor Local Notifications | ✅ |
+| Reminder note | ℹ️ Android repeats while the app is closed. Web reminders only fire while the page or installed app stays open. |
+| Cloud safety note | ℹ️ Codes link only after a confirmed download or successful upload. Auto-upload pauses when a newer cloud save exists. Erase All Progress unlinks this device but keeps the cloud copy. |
+| Accessibility: Reduce Motion, Battery Saver, haptics toggle, rarity glyphs | ✅ |
+| Loot lock + stat comparison | ✅ |
+| Weekly Saga Challenge (deterministic seed, shareable score code) | ✅ |
+| Optimized WebP runtime art (~1.6 MB vs ~27 MB PNG) | ✅ |
+| Automated balance bot (`npm run balance`) | ✅ |
+| Tests (`npm test` → 265 checks, 0 errors) | ✅ |
+| Balance gate in CI (`npm run balance -- --strict`) | ✅ |
 
 ---
 
@@ -96,7 +107,7 @@ npx cap open android             # opens the project in Android Studio
 | 5.1 | 🔲 **Create app** | Play Console → "Create app" | App name "Viking Raid", paid/free (free), declarations | Free + in-app-purchase-ready if you later add IAP (none currently). |
 | 5.2 | 🔲 Upload first **AAB** | Play Console → app → Production → Create release | The `.aab` from 3.2 + signing | Enable **Play App Signing** when prompted (recommended). |
 | 5.3 | 🔲 **Content rating** questionnaire | Play Console → App content → Content rating | Answer ~10 questions (violence = cartoon/fantasy, no gambling/real money) | Yields an ESRB/PEGI/etc. rating. Required to publish. |
-| 5.4 | 🔲 **Data safety** form | Play Console → App content → Data safety | Our app: **no data collected** (saves are local; no ads SDK; no analytics) | If you later add Firebase/analytics/ads, you MUST update this. |
+| 5.4 | 🔲 **Data safety** form | Play Console → App content → Data safety | Default setup: **no data collected** (local saves; no ads SDK; no analytics). If you enable the optional cloud save (Firebase anonymous auth + Firestore), declare the saved game data and anonymous ID. | If you later add Firebase/analytics/ads, you MUST update this. |
 | 5.5 | 🔲 **Privacy Policy** URL 🔲 | Play Console → App content → Privacy Policy | A hosted privacy policy page (even a simple one) | Required. Host on your studio site / GitHub Pages. State: local-only saves, no account, no tracking (unless you add services). |
 | 5.6 | 🔲 Target audience & content | Play Console → App content | 13+ typically | Declared ads/no-ads, app category. |
 | 5.7 | 🔲 Government / news app declarations | App content | "No" for both | Standard for a game. |
@@ -121,11 +132,11 @@ npx cap open android             # opens the project in Android Studio
 
 | # | Feature | Where | What you need | Notes |
 |---|---|---|---|---|
-| 7.1 | ☁️ **Cloud save** | Firebase project → Firestore + Auth | A free **Firebase** project; add a `firebase-config.js` with your keys; load Firebase SDK | Store the same JSON `State` object under the user's anonymous-auth UID. Anonymous auth = no email required. Update `Data safety` (4) if enabled. |
+| 7.1 | ☁️ **Cloud save** | Firebase project → Firestore + Auth | A free **Firebase** project; copy `js/cloud-config.example.js` → `js/cloud-config.js` with your web config; enable Anonymous auth; add Firestore rules from README | **Code is already included** (`js/cloud.js`, Settings → Cloud Save). Sync codes let two devices share a save without email. Update **Data safety** (5.4) if enabled. |
 | 7.2 | 🏆 **Achievements & leaderboards** | Google Play Console → Play Games Services → set up | Link your app; define achievements (e.g. "First Boss", "Reach Region 5", "Mythic drop") + a "Deepest Region" leaderboard | Integrates via the `@capacitor-community/gameservices`-style plugin or a Cordova bridge; call from `systems.js` event hooks (`clear`, `newRegion`, `prestige`, `drop`). |
-| 7.3 | 🔔 **Push notifications** (e.g. daily-quest reminders) | Firebase Cloud Messaging | FCM setup + a Capacitor push plugin | Hook to the existing daily-quest system. Update `Data safety` + add POST_NOTIFICATIONS permission. |
+| 7.3 | 🔔 **Remote push notifications** (optional) | Firebase Cloud Messaging | FCM setup + a Capacitor push plugin | **Not needed for reminders:** local daily-quest, Rune Storm, and Away Report reminders already ship via `@capacitor/local-notifications` (Android 13 asks for notification permission on first enable). Remote push is only for messages sent from a server. |
 
-If you want, I can implement the Firebase cloud-save module (7.1) and the Play Games achievements hooks (7.2) as a follow-up — say the word and I'll add `js/cloud.js` + the wiring.
+Cloud save code (`js/cloud.js` + Settings UI) and local reminders (`js/notify.js`) are already wired in. Play Games achievements (7.2) and remote push (7.3) still need their projects/plugins if you want them.
 
 ---
 

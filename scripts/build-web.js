@@ -28,8 +28,22 @@ const EXCLUDE = new Set([
   "assets/icon-1024.png",
   "assets/feature_graphic_art.png",
 ]);
-// Raw AI icon sources — processed versions live in assets/icons/*.png
+// Raw AI icon sources — processed versions live in assets/icons/*.webp
 const EXCLUDE_DIRS = new Set(["assets/icons/raw"]);
+// Original PNG runtime art — the game ships the optimized WebP versions.
+const RUNTIME_PNG = [
+  "assets/logo.png", "assets/hero_chieftain.png", "assets/map_chart.png",
+  "assets/scene_village.png", "assets/scene_forest.png", "assets/scene_fortress.png",
+  "assets/scene_frozen_shore.png", "assets/scene_fjords.png", "assets/scene_marches.png",
+  "assets/scene_cliffs.png", "assets/scene_bosslair.png",
+];
+RUNTIME_PNG.forEach((f) => EXCLUDE.add(f));
+for (const dir of ["assets/icons"]) {
+  if (!fs.existsSync(path.join(ROOT, dir))) continue;
+  for (const entry of fs.readdirSync(path.join(ROOT, dir))) {
+    if (entry.endsWith(".png")) EXCLUDE.add(dir + "/" + entry);
+  }
+}
 
 function rmrf(p) {
   if (!fs.existsSync(p)) return;

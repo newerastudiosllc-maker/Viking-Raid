@@ -37,16 +37,16 @@
   Render.init = function (canvas) {
     cv = canvas;
     ctx = canvas.getContext("2d");
-    loadImage("scene_village", "assets/scene_village.png");
-    loadImage("scene_forest", "assets/scene_forest.png");
-    loadImage("scene_fortress", "assets/scene_fortress.png");
-    loadImage("scene_frozen_shore", "assets/scene_frozen_shore.png");
-    loadImage("scene_fjords", "assets/scene_fjords.png");
-    loadImage("scene_marches", "assets/scene_marches.png");
-    loadImage("scene_cliffs", "assets/scene_cliffs.png");
-    loadImage("scene_bosslair", "assets/scene_bosslair.png");
-    loadImage("hero", "assets/hero_chieftain.png");
-    loadImage("logo", "assets/logo.png");
+    loadImage("scene_village", "assets/scene_village.webp");
+    loadImage("scene_forest", "assets/scene_forest.webp");
+    loadImage("scene_fortress", "assets/scene_fortress.webp");
+    loadImage("scene_frozen_shore", "assets/scene_frozen_shore.webp");
+    loadImage("scene_fjords", "assets/scene_fjords.webp");
+    loadImage("scene_marches", "assets/scene_marches.webp");
+    loadImage("scene_cliffs", "assets/scene_cliffs.webp");
+    loadImage("scene_bosslair", "assets/scene_bosslair.webp");
+    loadImage("hero", "assets/hero_chieftain.webp");
+    loadImage("logo", "assets/logo.webp");
     for (let i = 0; i < 26; i++) {
       mist.push({
         x: Math.random(), y: Math.random(), r: 30 + Math.random() * 80,
@@ -59,7 +59,8 @@
   };
 
   function resize() {
-    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const batt = G.state && G.state.settings && G.state.settings.batterySaver;
+    dpr = batt ? 1 : Math.min(window.devicePixelRatio || 1, 2);
     const rect = cv.getBoundingClientRect();
     W = rect.width;
     H = rect.height;
@@ -192,13 +193,14 @@
     if (!ctx) return;
     const s = G.state;
     const v = G.village;
-    const reduced = s && s.settings.reducedFx;
+    const reduced = s && (s.settings.reducedFx || s.settings.batterySaver);
+    const reducedMotion = s && s.settings.reducedFx;
 
-    // decay shake
-    const sx = (Math.random() - 0.5) * shakeMag;
-    const sy = (Math.random() - 0.5) * shakeMag;
+    // decay shake (off in Reduce Motion and Battery Saver)
+    const sx = reduced ? 0 : (Math.random() - 0.5) * shakeMag;
+    const sy = reduced ? 0 : (Math.random() - 0.5) * shakeMag;
     shakeMag *= CONFIG.SCREEN_SHAKE_DECAY;
-    if (shakeMag < 0.2) shakeMag = 0;
+    if (shakeMag < 0.2 || reduced) shakeMag = 0;
 
     ctx.save();
     ctx.translate(sx, sy);
@@ -211,22 +213,22 @@
     drawShip(dt);
     drawAuras(dt);
 
-    // particles
-    updateSparks(dt);
-    drawSparks();
-    updateDebris(dt, reduced);
-    drawDebris();
-    updateRings(dt);
-    drawRings();
-    updateShockwaves(dt);
-    drawShockwaves();
-
-    // floaters
+    // particles (reduced motion skips the heavy burst trails, keeps damage numbers)
+    if (!reducedMotion) {
+      updateSparks(dt);
+      drawSparks();
+      updateDebris(dt, reduced);
+      drawDebris();
+      updateRings(dt);
+      drawRings();
+      updateShockwaves(dt);
+      drawShockwaves();
+    }
     updateFloaters(dt);
     drawFloaters();
 
     // full-screen overlays (on top)
-    drawOverlays(dt);
+    drawOverlays(dt, reducedMotion);
 
     ctx.restore();
 
@@ -318,7 +320,8 @@
     if (weatherRegion < 0) return;
     const cfg = DATA.weatherFor(weatherRegion);
     if (!cfg || cfg.count <= 0) return;
-    const factor = reduced ? 0.4 : 1;
+    const batt = G.state && G.state.settings && G.state.settings.batterySaver;
+    const factor = batt ? 0.15 : (reduced ? 0.4 : 1);
     const count = Math.floor(weather.length * factor);
     ctx.save();
     ctx.strokeStyle = cfg.color;
@@ -347,7 +350,7 @@
     }
     ctx.globalAlpha = 1;
     ctx.restore();
-    if (cfg.lightning) {
+    if (cfg.lightning && !reduced) {
       lightningTimer -= dt;
       if (lightningTimer <= 0) { lightning = 0.5; lightningTimer = 3 + Math.random() * 6; }
       if (lightning > 0) {
@@ -379,7 +382,7 @@
   }
 
   // ---- Full-screen overlays (flash, region wipe, boss banner, combo) ----
-  function drawOverlays(dt) {
+  function drawOverlays(dt, reducedMotion) {
     const rt = G.runtime;
     const v = G.village;
     if (!rt) return;
@@ -393,11 +396,13 @@
       vg.addColorStop(1, "rgba(255," + Math.floor(120 - f * 60) + ",30," + (0.10 + f * 0.22) * flick + ")");
       ctx.fillStyle = vg;
       ctx.fillRect(0, 0, W, H);
-      // rising embers, denser at higher stacks
+            // rising embers, denser at higher stacks (skipped in Reduce Motion / Battery Saver)
+      if (!reducedMotion) {
       if (!drawOverlays._embers) drawOverlays._embers = [];
       const em = drawOverlays._embers;
       const want = Math.floor(6 + f * 26);
       while (em.length < want) em.push({ x: Math.random(), y: 1 + Math.random() * 0.2, s: 1 + Math.random() * 2, vx: (Math.random() - 0.5) * 0.04, vy: 0.06 + Math.random() * 0.12 });
+
       ctx.save();
       for (let i = em.length - 1; i >= 0; i--) {
         const p = em[i];
@@ -408,6 +413,7 @@
         ctx.beginPath(); ctx.arc(p.x * W, p.y * H, p.s * (1 + f * 0.6), 0, Math.PI * 2); ctx.fill();
       }
       ctx.restore();
+      }
       // frenzy banner: stacks + draining window bar
       const bx = W / 2, by = H * 0.132;
       const pulse = rt.frenzy >= CONFIG.FRENZY_MAX_STACKS ? 1 + Math.sin(time * 8) * 0.05 : 1;
@@ -433,7 +439,7 @@
       ctx.fillRect(-bw2 / 2, 22, bw2 * frac, 4);
       ctx.restore();
     }
-    if (rt.flash > 0) {
+    if (rt.flash > 0 && !reducedMotion) {
       ctx.fillStyle = "rgba(255,240,200," + Math.min(0.5, rt.flash * 0.6) + ")";
       ctx.fillRect(0, 0, W, H);
     }

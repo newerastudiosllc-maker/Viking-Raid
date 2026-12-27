@@ -33,6 +33,19 @@ Every equipment bonus feeds directly back into the derived-stat formulas, so the
 
 ---
 
+## 🛡️ Safety, comfort & tools
+
+- **Rolling save backup** — the last valid local save is kept as a backup. If the main save is damaged or fails to read, the game recovers the backup and tells you. A gentle reminder suggests exporting a backup now and then.
+- **☁ Optional cloud save** — link a 16-character sync code across two devices (Firebase anonymous auth + Firestore, no account or email). Nothing loads until you link a code. After linking, the game checks for a newer cloud save at boot, and auto-upload pauses while a newer cloud copy is waiting. Erase All Progress disconnects the local link; the cloud copy stays. Full setup is below.
+- **🔔 Local reminders** — optional reminders for daily quest resets, the Friday Rune Storm, and the Away Report after 2 hours away. Uses Capacitor Local Notifications on Android and the browser Notification API on web. No server or push service. On Android, schedules repeat even while the app is closed (14 days of daily reminders and 8 weeks of storm reminders are laid out each time the app opens, and refreshed on each open). On the web, reminders fire only while the page or installed app stays open, and are rebuilt on each open.
+- **Accessibility & comfort** — **Reduce Motion** turns off screen shake, burst particles, flashes, and ambient CSS animation; **Battery Saver** caps visual rendering at 30fps (on any screen refresh rate), lowers pixel density, and thins weather; **Haptics** can be turned off; every rarity has a distinct glyph (● ◆ ▲ ★ ✦ ✹) so rarity never depends on color alone.
+- **Loot lock & comparison** — lock items so bulk salvage and auto-salvage skip them. Selecting an item shows the real change to Tap Damage, Crew DPS, Longship HP, Crit, Gold, Regen, and Damage Reduction before you equip it.
+- **⚔ Weekly Saga Challenge** — a fresh deterministic run each UTC week with the same starting gold and seeded world for everyone. No offline progress and no prestige: the score is how deep you raid. Best runs are kept per week and produce a shareable code such as `VRWC-261221-R4-V7-L18`.
+- **Optimized art** — runtime scenes, portraits, logo, map, and icons ship as WebP (~1.6 MB total instead of ~27 MB of PNG). The PNG sources were removed; `scripts/screenshot.js` now reads the WebP files.
+- **Automated balance bot** — `npm run balance` simulates a simple active player through the early/mid regions and flags stalls, retreat-heavy walls, and trivial regions. CI runs it with `--strict` so a stall (or another strict failure) fails the build.
+
+---
+
 ## 🎬 Game feel & polish (the AAA pass)
 
 - **Combo system** — rapid taps build a combo meter (up to **3× tap damage**) with an escalating heat display and milestone bursts; rewards active play over pure idle.
@@ -103,9 +116,37 @@ python3 -m http.server 8080
 ```bash
 npm install            # pulls jsdom for the DOM test
 npm test               # runs both suites
-#   • test_logic.js  — 159 core-simulation assertions (combat, leveling, upgrades, loot, runes, daily quests, combo, achievements, modifiers, Ragnarök, boss mechanics, warband units, expedition routes, saga chart map, plunder frenzy, hall of legends, rune storms, valhalla ascension, prestige, offline, save)
-#   • dom_smoke.js   — 47 full-runtime checks in a real DOM (jsdom) with mocked canvas/audio
+#   • test_logic.js  — 198 core-simulation assertions (combat, leveling, upgrades, loot, runes, daily quests, combo, achievements, modifiers, Ragnarök, boss mechanics, warband units, expedition routes, saga chart map, plunder frenzy, hall of legends, rune storms, valhalla ascension, prestige, offline, save backup/recovery, loot locks/compare, weekly challenge)
+#   • dom_smoke.js   — 67 full-runtime checks in a real DOM (jsdom) with mocked canvas/audio
+npm run balance        # optional balance report (bot playtest; add --strict to fail on stalls)
 ```
+
+---
+
+## ☁ Optional cloud save setup
+
+Cloud save is off by default. The game is fully playable offline without it.
+
+1. Create a free **Firebase** project and a **Firestore Database**.
+2. In Firebase Authentication → Sign-in method, enable **Anonymous**.
+3. In Firebase Project settings → Your apps → Web app, copy the config.
+4. Copy `js/cloud-config.example.js` to `js/cloud-config.js` and paste the config values. That file is gitignored.
+5. Set Firestore rules so signed-in players can read/write their own save documents:
+
+```
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /saves/{docId} {
+      allow read, write: if request.auth != null;
+    }
+  }
+}
+```
+
+In the game: **Settings → Cloud Save → New Code**, then **Upload**. Enter the same code on another device and tap **Link & Sync** (or **Download**). The sync code is the secret; anyone who has it can access that cloud save, so treat it like a password. Saves auto-upload at most once per minute while linked and online.
+
+Safety: **Link & Sync** reads the cloud copy first and asks before replacing local progress. A new code asks before creating a cloud save. The device links a code only after a confirmed download or a successful upload. If a newer cloud save exists at launch, auto-upload pauses until you download it or upload on purpose. **Erase All Progress** unlinks this device but leaves the cloud copy. Remember to update the Play Store **Data safety** form if you enable this.
 
 ---
 
@@ -135,6 +176,8 @@ npx cap open android
 
 Then upload the `.aab` to the **Google Play Console** under your **New Era Studios LLC** developer account.
 
+> **Local reminders:** `npm install` now includes `@capacitor/local-notifications`. `npx cap add android` / `npx cap sync android` registers it automatically. Reminders are local device notifications only — no Firebase Cloud Messaging or server is needed.
+
 **Before release, update the Android identity in `capacitor.config.json`:**
 - `appId` — `com.newerastudios.vikingraid` (reverse-DNS package name)
 - `appName` — `Viking Raid`
@@ -163,12 +206,16 @@ Viking-Raid/
 │  ├─ config.js             # ⚙️ All balance constants & formula helpers (TUNE HERE)
 │  ├─ data.js               # Static defs: stats, upgrades, saga, regions, names
 │  ├─ state.js              # Save/load, offline detection, export/import codes
-│  ├─ systems.js            # The simulation: combat, leveling, prestige, offline
-│  ├─ render.js             # Canvas renderer + G.fx particle/shake API
+│  ├─ systems.js            # The simulation: combat, leveling, prestige, offline, loot, weekly challenge RNG
+│  ├─ render.js             # Canvas renderer + G.fx particle/shake API (Reduce Motion / Battery Saver aware)
 │  ├─ audio.js              # Procedural WebAudio SFX (no asset files)
+│  ├─ notify.js             # Local reminders (Capacitor Local Notifications / Web Notifications)
+│  ├─ cloud.js              # Optional Firebase cloud save sync
+│  ├─ cloud-config.example.js # Copy to js/cloud-config.js (gitignored) to enable cloud save
 │  ├─ ui.js                 # DOM UI controller (HUD, panels, modals)
 │  └─ main.js               # Bootstrap, fixed-timestep loop, event wiring
 ├─ scripts/build-web.js     # Copies the game into ./www for Capacitor
+├─ scripts/balance-sim.js   # Automated balance bot / wall detector
 ├─ test_logic.js            # Headless core-logic tests
 └─ dom_smoke.js             # Full-runtime DOM smoke test (jsdom)
 ```
@@ -193,13 +240,19 @@ save always faces the same sequence — fair and reproducible.
 
 ## 🗺️ Roadmap
 
-**Shipped in v1.0:**
+**Shipped:**
 - ✅ Equippable loot & 6 rarity tiers with rolled affixes
 - ✅ Runes + Enchanting (second resource economy)
 - ✅ Daily Saga Quests with streaks
+- ✅ Rolling save backup, recovery notice, and export reminder
+- ✅ Optional Firebase cloud save (sync code, cross-device; needs your Firebase config)
+- ✅ Local reminders for daily quests, Rune Storms, and Away Report
+- ✅ Accessibility/comfort: Reduce Motion, Battery Saver, haptics toggle, rarity glyphs
+- ✅ Loot lock + real stat comparison
+- ✅ Weekly Saga Challenge with deterministic seed and shareable score code
+- ✅ WebP runtime art pass + automated balance bot
 
 **Planned next:**
-- Cloud save sync (Firebase or Play Games Saved Games) — see `LAUNCH_CHECKLIST.md`
 - Leaderboards / async "raiding rivals" (Play Games Services)
 - Set bonuses (equipping multiple items from a "set")
 - Event regions & limited-time bosses

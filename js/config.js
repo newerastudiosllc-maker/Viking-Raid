@@ -217,6 +217,20 @@
     BOSS_STAGGER_DMG_MULT: 2,
     BOSS_FURY_DPS_MULT: 2.5,
 
+    // --- Weekly Saga Challenge (deterministic, local, no server) --------
+    CHALLENGE_START_GOLD: 150,        // small head start so everyone can buy an upgrade
+
+    // --- Notifications (local device reminders) -------------------------
+    NOTIFY_OFFLINE_READY_MIN: 120,    // remind after 2h away
+    NOTIFY_DAILY_HOUR_UTC: 0,         // daily quests reset at 00:00 UTC
+    NOTIFY_DAILY_MIN_UTC: 1,          // remind 1 minute after reset
+
+    // --- Battery saver ---------------------------------------------------
+    BATTERY_SAVER_FPS: 30,            // cap visual frame rate when enabled
+
+    // --- Cloud save ------------------------------------------------------
+    CLOUD_AUTOSAVE_MS: 60000,         // auto-upload at most once per minute
+
     // --- Misc / feel --------------------------------------------------
     FLOATER_LIFE_MS: 850,
     MAX_FLOATERS: 60,

@@ -166,7 +166,7 @@
       {
         id: "berserker",
         name: "Berserkers",
-        icon: "assets/icons/unit_berserker.png",
+        icon: "assets/icons/unit_berserker.webp",
         emoji: "🪓",
         desc: "+2% Crew DPS each. Frenzied shock troops.",
         baseCost: 400,
@@ -176,7 +176,7 @@
       {
         id: "archer",
         name: "Archers",
-        icon: "assets/icons/unit_archer.png",
+        icon: "assets/icons/unit_archer.webp",
         emoji: "🏹",
         desc: "+2% Tap damage & +0.05% Crit each. Deadly volleys.",
         baseCost: 650,
@@ -186,7 +186,7 @@
       {
         id: "shieldmaiden",
         name: "Shieldmaidens",
-        icon: "assets/icons/unit_shieldmaiden.png",
+        icon: "assets/icons/unit_shieldmaiden.webp",
         emoji: "🛡️",
         desc: "-0.8% ship damage taken & +0.04% regen each.",
         baseCost: 900,
@@ -202,7 +202,7 @@
       {
         id: "calm",
         name: "Calm Passage",
-        icon: "assets/icons/route_calm.png",
+        icon: "assets/icons/route_calm.webp",
         emoji: "⛵",
         desc: "Safe waters. A steady, unremarkable raid.",
         hp: 1.0, dps: 1.0, gold: 1.0, xp: 1.0, dropBonus: 0,
@@ -211,7 +211,7 @@
       {
         id: "storm",
         name: "Storm Strait",
-        icon: "assets/icons/route_storm.png",
+        icon: "assets/icons/route_storm.webp",
         emoji: "🌊",
         desc: "Defenses hit +40% harder — but +65% gold and +30% XP.",
         hp: 1.0, dps: 1.4, gold: 1.65, xp: 1.3, dropBonus: 0.06,
@@ -220,7 +220,7 @@
       {
         id: "cursed",
         name: "Cursed Channel",
-        icon: "assets/icons/route_cursed.png",
+        icon: "assets/icons/route_cursed.webp",
         emoji: "💀",
         desc: "Villages +60% HP, defenses +25% — but 2.2× gold and +12% drop chance.",
         hp: 1.6, dps: 1.25, gold: 2.2, xp: 1.5, dropBonus: 0.12,
@@ -300,13 +300,14 @@
     ],
 
     // --- Equipment rarities (index === tier) -------------------------
+    // glyph: distinct shape so rarity never depends on color alone (color-blind safe)
     RARITY: [
-      { id: 0, name: "Common",    color: "#9aa0a6", affixes: 1, mult: 0.90, sell: 1,   weight: 1000 },
-      { id: 1, name: "Uncommon",  color: "#5fd17a", affixes: 2, mult: 1.15, sell: 3,   weight: 520 },
-      { id: 2, name: "Rare",      color: "#56b4e6", affixes: 2, mult: 1.50, sell: 9,   weight: 230 },
-      { id: 3, name: "Epic",      color: "#b06ce0", affixes: 3, mult: 2.00, sell: 24,  weight: 85 },
-      { id: 4, name: "Legendary", color: "#e8a23a", affixes: 3, mult: 2.80, sell: 60,  weight: 24 },
-      { id: 5, name: "Mythic",    color: "#ff5a3c", affixes: 4, mult: 3.90, sell: 160, weight: 5 },
+      { id: 0, name: "Common",    glyph: "●", color: "#9aa0a6", affixes: 1, mult: 0.90, sell: 1,   weight: 1000 },
+      { id: 1, name: "Uncommon",  glyph: "◆", color: "#5fd17a", affixes: 2, mult: 1.15, sell: 3,   weight: 520 },
+      { id: 2, name: "Rare",      glyph: "▲", color: "#56b4e6", affixes: 2, mult: 1.50, sell: 9,   weight: 230 },
+      { id: 3, name: "Epic",      glyph: "★", color: "#b06ce0", affixes: 3, mult: 2.00, sell: 24,  weight: 85 },
+      { id: 4, name: "Legendary", glyph: "✦", color: "#e8a23a", affixes: 3, mult: 2.80, sell: 60,  weight: 24 },
+      { id: 5, name: "Mythic",    glyph: "✹", color: "#ff5a3c", affixes: 4, mult: 3.90, sell: 160, weight: 5 },
     ],
 
     // --- Affixes (rollable bonuses on items) -------------------------

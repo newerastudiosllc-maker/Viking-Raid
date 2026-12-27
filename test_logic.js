@@ -599,6 +599,130 @@ const code = State.exportCode(st);
 const imp = State.importCode(code);
 ok("export/import round-trips", !!imp && imp.level === st.level);
 
+console.log("\n== Save safety: rolling backup & recovery ==");
+(function () {
+  State.wipe();
+  const s1 = State.defaults(); s1.gold = 111; s1.level = 3;
+  ok("first save succeeds", State.save(s1) === true);
+  const s2 = State.defaults(); s2.gold = 222; s2.level = 4;
+  ok("second save succeeds", State.save(s2) === true);
+  ok("rolling backup holds previous save", (function () {
+    const raw = localStorage.getItem(State.KEYS.BACKUP_KEY);
+    return !!raw && JSON.parse(raw).gold === 111;
+  })());
+  const ld = State.load();
+  ok("primary save loads normally", !!ld && ld.state.gold === 222 && !ld.restoredFromBackup);
+  localStorage.setItem(State.KEYS.KEY, "{broken json");
+  const rec = State.load();
+  ok("corrupt primary recovers from backup", !!rec && rec.restoredFromBackup === true && rec.state.gold === 111);
+  localStorage.setItem(State.KEYS.BACKUP_KEY, "not json either");
+  ok("corrupt primary + backup returns null safely", State.load() === null);
+  State.wipe();
+  ok("wipe clears primary, backup, challenge", localStorage.getItem(State.KEYS.KEY) === null && localStorage.getItem(State.KEYS.BACKUP_KEY) === null);
+})();
+
+console.log("\n== Loot locks, protection & stat comparison ==");
+(function () {
+  State.wipe();
+  const s = State.defaults();
+  Sys.init(s);
+  const base = Sys.genItem(0, { rng: DATA.rng(7) });
+  base.slot = "weapon"; base.affixes = [{ stat: "tapPct", base: 0.1, rarity: 2 }];
+  Sys._addItem(base); Sys.equipItem(base.uid);
+  const better = Sys.genItem(0, { rng: DATA.rng(8) });
+  better.slot = "weapon"; better.affixes = [{ stat: "tapPct", base: 0.5, rarity: 5 }];
+  Sys._addItem(better);
+  const rows = Sys.compareEquip(better);
+  const tapRow = rows.find(function (r) { return r.key === "tapDmg"; });
+  ok("compare shows a tap damage gain", !!tapRow && tapRow.delta > 0);
+  ok("compare leaves equipped item unchanged", s.loot.equipped.weapon.uid === base.uid);
+  ok("new items start unlocked", better.locked === false);
+  ok("lock toggles on", Sys.toggleLock(better.uid) === true && better.locked === true);
+  ok("locked item cannot be salvaged", Sys.salvageItem(better.uid) === false);
+  ok("locked item cannot be sold", Sys.sellItem(better.uid) === false);
+  const low = Sys.genItem(0, { rng: DATA.rng(9) });
+  low.rarity = 0;
+  Sys._addItem(low);
+  const bulk = Sys.salvageBelowRarity(2);
+  ok("bulk salvage removes unlocked low items", bulk.count >= 1 && !s.loot.inventory.some(function (i) { return i.uid === low.uid; }));
+  ok("bulk salvage skips locked items", s.loot.inventory.some(function (i) { return i.uid === better.uid && i.locked; }));
+  ok("unlock allows salvage again", Sys.toggleLock(better.uid) === false && !!Sys.salvageItem(better.uid));
+  ok("locked item survives save round-trip", (function () {
+    const x = Sys.genItem(0, { rng: DATA.rng(10) }); x.locked = true; Sys._addItem(x);
+    const imp = State.importCode(State.exportCode(s));
+    const got = imp.loot.inventory.find(function (i) { return i.uid === x.uid; });
+    return !!got && got.locked === true;
+  })());
+})();
+
+console.log("\n== Weekly Saga Challenge ==");
+(function () {
+  State.wipe();
+  const SUN = Date.UTC(2026, 11, 27, 12); // Sunday 2026-12-27
+  const wk = State.weekKey(SUN);
+  ok("week key is the UTC Monday", wk === "2026-12-21");
+  ok("any day in the week gives the same key", State.weekKey(Date.UTC(2026, 11, 21, 0)) === wk && State.weekKey(Date.UTC(2026, 11, 27, 23)) === wk);
+  ok("next week gives a new key", State.weekKey(Date.UTC(2026, 11, 28, 0)) !== wk);
+  ok("week seed is stable per week and differs across weeks", State.weekSeed(wk) === State.weekSeed(wk) && State.weekSeed(wk) !== State.weekSeed("2026-12-28"));
+  ok("week label is readable", State.weekLabel(wk) === "Dec 21, 2026");
+  const ch = Sys.startChallenge(wk);
+  ok("challenge starts with fixed gold", ch.gold === CONFIG.CHALLENGE_START_GOLD && ch.meta.challengeWeek === wk);
+  Sys.init(ch);
+  ok("challenge mode is active", G.challengeActive === true);
+  ok("challenge blocks prestige", Sys.canPrestige() === false);
+  ok("challenge blocks Valhalla ascension", Sys.canAscend() === false);
+  const seq1 = [Sys.rand(), Sys.rand(), Sys.rand()];
+  const ch2 = Sys.startChallenge(wk); Sys.init(ch2);
+  const seq2 = [Sys.rand(), Sys.rand(), Sys.rand()];
+  ok("challenge RNG is deterministic across fresh starts", JSON.stringify(seq1) === JSON.stringify(seq2));
+  ok("challenge RNG state is stored in the save", typeof ch2.meta.rngState === "number");
+  State.save(ch2);
+  const lc = State.loadChallenge(wk);
+  ok("challenge save round-trips for this week", !!lc && lc.state.meta.challengeWeek === wk);
+  ok("old week challenge does not load", State.loadChallenge("2000-01-03") === null);
+  // RNG stream must continue the same way after save + reload
+  State.wipe();
+  (function () {
+    const run = Sys.startChallenge(wk);
+    Sys.init(run);
+    Sys.rand(); // advance past the initial state
+    State.save(G.state); // save at this point in the RNG stream
+    const expected = [Sys.rand(), Sys.rand(), Sys.rand()];
+    const loaded = State.loadChallenge(wk);
+    ok("challenge save exists for RNG continuation", !!loaded);
+    Sys.init(loaded.state);
+    const got = [Sys.rand(), Sys.rand(), Sys.rand()];
+    ok("challenge RNG continues identically across save/reload", JSON.stringify(expected) === JSON.stringify(got));
+  })();
+  // main save and challenge save stay separate
+  const main = State.defaults(); main.gold = 777;
+  State.save(main);
+  ok("main save is untouched by challenge save", State.load().state.gold === 777);
+  State.recordChallengeBest(wk, { highestRegion: 2, villageIndex: 4, level: 12 });
+  const best = State.recordChallengeBest(wk, { highestRegion: 1, villageIndex: 9, level: 30 });
+  ok("best score keeps the deeper run", best.highestRegion === 2 && best.villageIndex === 4);
+  ok("score code is shareable and well formed", /^VRWC-\d{6}-R3-V5-L12$/.test(best.code));
+  ok("a deeper run replaces the best", State.recordChallengeBest(wk, { highestRegion: 3, villageIndex: 0, level: 5 }).highestRegion === 3);
+  State.wipe();
+  ok("wipe clears challenge best", State.challengeBest(wk) === null);
+  // Starting a new week's run must keep the previous week's unfinished result.
+  (function () {
+    const wkA = "2026-12-21", wkB = "2026-12-28";
+    const oldRun = Sys.startChallenge(wkA);
+    oldRun.highestRegion = 4; oldRun.villageIndex = 6; oldRun.level = 22;
+    oldRun.totals.raids = 50; oldRun.totals.bosses = 4;
+    Sys.init(oldRun);
+    State.save(oldRun);
+    const newRun = Sys.startChallenge(wkB);
+    Sys.init(newRun);
+    State.save(newRun);
+    const priorBest = State.challengeBest(wkA);
+    ok("new week records the prior unfinished run", !!priorBest && priorBest.highestRegion === 4 && priorBest.villageIndex === 6 && priorBest.level === 22 && priorBest.raids === 50 && priorBest.bosses === 4);
+    ok("challenge save moves to the new week", State.loadChallenge(wkA) === null && !!State.loadChallenge(wkB));
+  })();
+  State.wipe();
+})();
+
 console.log("\n========================================");
 console.log("RESULT: " + pass + " passed, " + fail + " failed");
 console.log("========================================\n");

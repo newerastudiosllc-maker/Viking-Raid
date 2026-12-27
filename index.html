@@ -25,7 +25,7 @@
   <!-- ===================== SPLASH ===================== -->
   <div id="splash">
     <div class="splash-inner">
-      <img class="splash-logo" src="assets/logo.png" alt="Viking Raid" />
+      <img class="splash-logo" src="assets/logo.webp" alt="Viking Raid" />
       <h1 class="splash-title">VIKING<br />RAID</h1>
       <p class="splash-tag">Plunder. Level. Set sail for new lands.</p>
       <button id="splashStart" class="splash-start">⚔ TAP TO BEGIN</button>
@@ -57,6 +57,10 @@
     <button id="repairBtn" class="repair-btn" style="display:none">⚓ Repair</button>
     <div id="stormBanner" class="storm-banner" style="display:none">
       <span id="stormIcon"></span><span id="stormName"></span><span id="stormTimer"></span>
+    </div>
+    <div id="challengeBar" class="challenge-bar" style="display:none">
+      <span id="challengeBarText"></span>
+      <button id="challengeExit">Exit</button>
     </div>
   </div>
 
@@ -108,6 +112,13 @@
     <!-- SAGA -->
     <div id="panelSaga" class="panel-pane">
       <div class="panel-head"><h2>🌀 Saga of Legends</h2></div>
+      <div class="weekly-banner">
+        <div class="weekly-copy">
+          <b>⚔ Weekly Saga Challenge</b>
+          <span id="challengeBannerText">Same start for everyone. How deep can you raid?</span>
+        </div>
+        <button id="challengeOpen" class="btn-ghost">Open</button>
+      </div>
       <div class="saga-banner">
         <p>Sail beyond the known world to begin a new saga. Earn <b>💎 Saga Shards</b> for permanent power.</p>
         <div class="saga-stats">
@@ -135,11 +146,11 @@
 
   <!-- ===================== TABS ===================== -->
   <nav id="tabs">
-    <button class="tab active" data-tab="raid"><img class="tab-ico" src="assets/icons/tab_raid.png" alt="" /><span>Raid</span></button>
-    <button class="tab" data-tab="forge"><img class="tab-ico" src="assets/icons/tab_forge.png" alt="" /><span>Forge</span></button>
-    <button class="tab" data-tab="hero"><img class="tab-ico" src="assets/icons/tab_hero.png" alt="" /><span>Hero</span></button>
-    <button class="tab" data-tab="loot"><img class="tab-ico" src="assets/icons/tab_loot.png" alt="" /><span>Loot</span></button>
-    <button class="tab" data-tab="saga"><img class="tab-ico" src="assets/icons/tab_saga.png" alt="" /><span>Saga</span></button>
+    <button class="tab active" data-tab="raid"><img class="tab-ico" src="assets/icons/tab_raid.webp" alt="" /><span>Raid</span></button>
+    <button class="tab" data-tab="forge"><img class="tab-ico" src="assets/icons/tab_forge.webp" alt="" /><span>Forge</span></button>
+    <button class="tab" data-tab="hero"><img class="tab-ico" src="assets/icons/tab_hero.webp" alt="" /><span>Hero</span></button>
+    <button class="tab" data-tab="loot"><img class="tab-ico" src="assets/icons/tab_loot.webp" alt="" /><span>Loot</span></button>
+    <button class="tab" data-tab="saga"><img class="tab-ico" src="assets/icons/tab_saga.webp" alt="" /><span>Saga</span></button>
   </nav>
 
   <!-- ===================== TOAST ===================== -->
@@ -226,20 +237,48 @@
   <div id="modalSettings" class="modal">
     <div class="modal-card">
       <h2>⚙ Settings</h2>
+      <h3>Display &amp; Feel</h3>
       <button id="setSfx" class="toggle">🔊 Sound</button>
       <button id="setMusic" class="toggle">🎵 Music</button>
       <button id="setHaptics" class="toggle">📳 Haptics</button>
-      <button id="setFx" class="toggle">✨ Full Effects</button>
+      <button id="setFx" class="toggle">🎞 Reduce Motion</button>
+      <button id="setBattery" class="toggle">🔋 Battery Saver</button>
+      <button id="setNotify" class="toggle">🔔 Reminders</button>
       <hr />
       <h3>Save Data</h3>
+      <div id="backupInfo" class="save-note"></div>
       <textarea id="exportCode" readonly placeholder="Your save code appears here"></textarea>
       <div class="set-row">
         <button id="setExport" class="btn-ghost">📋 Copy Save</button>
         <button id="setImport" class="btn-ghost">📥 Import</button>
       </div>
       <button id="setWipe" class="btn-danger">🗑 Erase All Progress</button>
+      <h3>☁ Cloud Save</h3>
+      <div id="cloudStatus" class="cloud-status">Not linked</div>
+      <input id="cloudCode" class="cloud-input" maxlength="19" placeholder="XXXX-XXXX-XXXX-XXXX" autocomplete="off" autocapitalize="characters" spellcheck="false" />
+      <div class="set-row">
+        <button id="cloudConnect" class="btn-ghost">🔗 Link &amp; Sync</button>
+        <button id="cloudUpload" class="btn-ghost">☁ Upload</button>
+      </div>
+      <div class="set-row">
+        <button id="cloudDownload" class="btn-ghost">⬇ Download</button>
+        <button id="cloudNewCode" class="btn-ghost">✨ New Code</button>
+      </div>
+      <div class="cloud-note">Optional. Use the same code on two devices to sync progress. Needs internet and your Firebase setup.</div>
       <button id="setClose" class="btn-primary">Close</button>
       <p class="version">Viking Raid v<span id="ver"></span> · New Era Studios LLC</p>
+    </div>
+  </div>
+
+  <div id="modalChallenge" class="modal">
+    <div class="modal-card challenge-card">
+      <h2>⚔ Weekly Saga Challenge</h2>
+      <div id="challengeSummary" class="challenge-sub"></div>
+      <div id="challengeStats" class="saga-stats challenge-stats"></div>
+      <div id="challengeCodeBox" class="challenge-code" style="display:none"></div>
+      <button id="challengeGo" class="btn-primary">Start This Week's Challenge</button>
+      <button id="challengeShare" class="btn-ghost challenge-share" style="display:none">📋 Copy Score Code</button>
+      <button id="challengeClose" class="btn-primary">Close</button>
     </div>
   </div>
 
@@ -268,6 +307,8 @@
   <script src="js/systems.js"></script>
   <script src="js/render.js"></script>
   <script src="js/audio.js"></script>
+  <script src="js/notify.js"></script>
+  <script src="js/cloud.js"></script>
   <script src="js/ui.js"></script>
   <script src="js/main.js"></script>
   <script>

@@ -29,6 +29,11 @@
 
   const Sys = (global.Sys = {});
 
+  // --- Randomness (deterministic seeds in the Weekly Challenge) -----
+  Sys.rand = function () {
+    return G.rng ? G.rng() : Math.random();
+  };
+
   // --- Saga bonus helpers ------------------------------------------
   function sagaBonus(kind) {
     let total = 0;
@@ -78,7 +83,7 @@
   Sys.genItem = function (region, opts) {
     opts = opts || {};
     const s = G.state;
-    const rng = opts.rng || Math.random;
+    const rng = opts.rng || Sys.rand;
     const slot = DATA.SLOTS[Math.floor(rng() * DATA.SLOTS.length)].id;
     // rarity via chained promotion rolls, boosted by region depth + Fortune + bonus
     const luck = region * 0.5 + s.stats.fot * 0.1 + (opts.rarityBonus || 0);
@@ -105,6 +110,7 @@
       region: region,
       affixes: affixes,
       name: DATA.itemName(slot, tier, rng),
+      locked: false,
     };
   };
 
@@ -116,18 +122,18 @@
     if (rt) chance += rt.dropBonus || 0;
     const st = Sys.activeStorm();
     if (st) chance += st.drop || 0;
-    if (Math.random() > chance) return null;
+    if (Sys.rand() > chance) return null;
     return Sys.genItem(region, { rarityBonus: isBoss ? CONFIG.LOOT_BOSS_RARITY_BONUS : 0 });
   };
 
-  function findWeakest() {
+  function findWeakestIndex() {
     const inv = G.state.loot.inventory;
-    if (!inv.length) return null;
-    let worst = inv[0];
-    for (let i = 1; i < inv.length; i++) {
-      if (Sys.itemPower(inv[i]) < Sys.itemPower(worst)) worst = inv[i];
+    let worstIdx = -1;
+    for (let i = 0; i < inv.length; i++) {
+      if (inv[i].locked) continue; // locked items are never auto-salvaged
+      if (worstIdx < 0 || Sys.itemPower(inv[i]) < Sys.itemPower(inv[worstIdx])) worstIdx = i;
     }
-    return worst;
+    return worstIdx;
   }
   function salvageInternal(it) {
     const runes = Sys.salvageValue(it);
@@ -135,7 +141,13 @@
     G.state.loot.totalRunes += runes;
   }
   function makeRoom() {
-    if (G.state.loot.inventory.length >= CONFIG.LOOT_INV_CAP) salvageInternal(findWeakest());
+    const inv = G.state.loot.inventory;
+    if (inv.length < CONFIG.LOOT_INV_CAP) return true;
+    const idx = findWeakestIndex();
+    if (idx < 0) return false; // every slot is locked — allow a soft overflow
+    const it = inv.splice(idx, 1)[0];
+    salvageInternal(it);
+    return true;
   }
 
   function addItem(item) {
@@ -207,7 +219,7 @@
   Sys.sellItem = function (uid) {
     const s = G.state;
     const f = findItem(uid);
-    if (!f || f.loc !== "inv") return false;
+    if (!f || f.loc !== "inv" || f.item.locked) return false;
     const gold = Sys.sellValue(f.item);
     s.gold += gold;
     s.totals.goldEarned += gold;
@@ -218,7 +230,7 @@
   Sys.salvageItem = function (uid) {
     const s = G.state;
     const f = findItem(uid);
-    if (!f || f.loc !== "inv") return false;
+    if (!f || f.loc !== "inv" || f.item.locked) return false;
     const runes = Sys.salvageValue(f.item);
     salvageInternal(f.item);
     s.loot.inventory.splice(f.index, 1);
@@ -242,6 +254,46 @@
     G.emit("loot"); G.emit("enchant", it);
     return true;
   };
+  // Toggle the protection lock on any item (inventory or equipped).
+  Sys.toggleLock = function (uid) {
+    const f = findItem(uid);
+    if (!f) return false;
+    f.item.locked = !f.item.locked;
+    G.emit("loot");
+    return f.item.locked;
+  };
+
+  // Preview the real stat change if this item replaces the equipped item.
+  // Returns [{ key, name, before, after, delta }] for the key combat stats.
+  Sys.compareEquip = function (it) {
+    if (!it || !it.slot) return [];
+    const s = G.state;
+    const prev = s.loot.equipped[it.slot];
+    const snap = function (d) {
+      return {
+        tapDmg: d.tapDmg, crewDps: d.crewDps, shipMaxHp: d.shipMaxHp,
+        critChance: d.critChance, critMult: d.critMult, goldMult: d.goldMult,
+        regenFrac: d.regenFrac, shipDmgReduce: d.shipDmgReduce || 0,
+      };
+    };
+    const before = snap(ensureDerived());
+    s.loot.equipped[it.slot] = it;
+    G.dirty = true;
+    const after = snap(ensureDerived());
+    s.loot.equipped[it.slot] = prev;
+    G.dirty = true;
+    ensureDerived();
+    const defs = [
+      ["tapDmg", "Tap Damage"], ["crewDps", "Crew DPS"], ["shipMaxHp", "Longship HP"],
+      ["critChance", "Crit Chance"], ["critMult", "Crit Damage"], ["goldMult", "Gold Bonus"],
+      ["regenFrac", "Durability Regen"], ["shipDmgReduce", "Dmg Reduction"],
+    ];
+    return defs.map(function (x) {
+      const b = before[x[0]], a = after[x[0]];
+      return { key: x[0], name: x[1], before: b, after: a, delta: a - b };
+    });
+  };
+
   // expose for drop integration
   Sys._addItem = addItem;
 
@@ -257,7 +309,7 @@
     const pool = DATA.DAILY_POOL.slice();
     const quests = [];
     for (let i = 0; i < CONFIG.DAILY_QUEST_COUNT && pool.length; i++) {
-      const idx = Math.floor(Math.random() * pool.length);
+      const idx = Math.floor(Sys.rand() * pool.length);
       const t = pool.splice(idx, 1)[0];
       let goal = t.goal;
       if (goal === 0) {
@@ -422,6 +474,22 @@
   // --- Initialize runtime from a state -----------------------------
   Sys.init = function (state) {
     G.state = state;
+    G.challengeActive = !!(state.meta && state.meta.challengeWeek);
+    if (G.challengeActive) {
+      // Deterministic RNG whose state persists in the save, so reloading the
+      // app cannot reroll drops, crits, or daily quests.
+      if (typeof state.meta.rngState !== "number") state.meta.rngState = State.weekSeed(state.meta.challengeWeek) || 1;
+      G.rng = function () {
+        let a = state.meta.rngState | 0;
+        a = (a + 0x6d2b79f5) | 0;
+        state.meta.rngState = a;
+        let t = Math.imul(a ^ (a >>> 15), 1 | a);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      };
+    } else {
+      G.rng = null;
+    }
     G.dirty = true;
     G.runtime = {
       combo: 0, comboTimer: 0, lastTap: 0, maxCombo: state.totals.maxCombo || 0,
@@ -481,7 +549,7 @@
     if (v.isBoss && v.stagger > 0) dmg *= CONFIG.BOSS_STAGGER_DMG_MULT;
     const hexed = v.mod && v.mod.crit === false;
     const valk = s.abilities.valkyrie.activeLeft > 0;
-    let crit = (!hexed || valk) && (Math.random() < d.critChance || valk);
+    let crit = (!hexed || valk) && (Sys.rand() < d.critChance || valk);
     if (crit) dmg *= d.critMult;
     dmg = Math.max(1, dmg);
 
@@ -791,6 +859,7 @@
     return Math.floor(earnedSince / CONFIG.ASCEND_SHARDS_PER_MARK);
   };
   Sys.canAscend = function () {
+    if (G.challengeActive) return false;
     return Sys.marksAvailable() >= 1;
   };
   // Ascension: sacrifice the ENTIRE saga (shards + boons tracks) for Marks.
@@ -1079,6 +1148,7 @@
 
   // --- Prestige (Saga) ---------------------------------------------
   Sys.canPrestige = function () {
+    if (G.challengeActive) return false; // Weekly Challenge score is the run itself
     return G.state.highestRegion >= CONFIG.SAGA_MIN_REGION;
   };
   Sys.sagaGain = function () {
@@ -1207,6 +1277,7 @@
     const s = G.state;
     let runes = 0, count = 0;
     for (let i = s.loot.inventory.length - 1; i >= 0; i--) {
+      if (s.loot.inventory[i].locked) continue;
       if (s.loot.inventory[i].rarity < maxRarity) {
         const it = s.loot.inventory.splice(i, 1)[0];
         runes += Sys.salvageValue(it); count++;
@@ -1214,6 +1285,29 @@
     }
     if (count) { s.loot.runes += runes; s.loot.totalRunes += runes; G.emit("loot"); }
     return { runes: runes, count: count };
+  };
+
+  // --- Weekly Saga Challenge helpers --------------------------------
+  Sys.startChallenge = function (week) {
+    const s = State.defaults();
+    s.meta.challengeWeek = week;
+    s.gold = CONFIG.CHALLENGE_START_GOLD;
+    s.onboarding.dismissed = true;
+    s.seenIntro = true;
+    // keep comfort/audio/notification preferences from the main save
+    if (G.state && G.state.settings) s.settings = Object.assign({}, s.settings, G.state.settings);
+    return s;
+  };
+  Sys.challengeResult = function (state) {
+    const s = state || G.state;
+    return {
+      week: (s.meta && s.meta.challengeWeek) || State.weekKey(),
+      highestRegion: s.highestRegion || 0,
+      villageIndex: s.villageIndex || 0,
+      level: s.level || 1,
+      raids: (s.totals && s.totals.raids) || 0,
+      bosses: (s.totals && s.totals.bosses) || 0,
+    };
   };
 
   Sys.applyStatPreset = function (w) {

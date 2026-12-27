@@ -191,20 +191,20 @@ async function shot(name, drawFn) {
 }
 
 async function main() {
-  await loadIm("scene_village", "scene_village.png");
-  await loadIm("scene_forest", "scene_forest.png");
-  await loadIm("scene_fortress", "scene_fortress.png");
-  await loadIm("scene_frozen_shore", "scene_frozen_shore.png");
-  await loadIm("scene_fjords", "scene_fjords.png");
-  await loadIm("scene_marches", "scene_marches.png");
-  await loadIm("scene_cliffs", "scene_cliffs.png");
-  await loadIm("scene_bosslair", "scene_bosslair.png");
-  await loadIm("hero", "hero_chieftain.png");
-  await loadIm("logo", "logo.png");
+  await loadIm("scene_village", "scene_village.webp");
+  await loadIm("scene_forest", "scene_forest.webp");
+  await loadIm("scene_fortress", "scene_fortress.webp");
+  await loadIm("scene_frozen_shore", "scene_frozen_shore.webp");
+  await loadIm("scene_fjords", "scene_fjords.webp");
+  await loadIm("scene_marches", "scene_marches.webp");
+  await loadIm("scene_cliffs", "scene_cliffs.webp");
+  await loadIm("scene_bosslair", "scene_bosslair.webp");
+  await loadIm("hero", "hero_chieftain.webp");
+  await loadIm("logo", "logo.webp");
   for (const n of ["ab_berserk","ab_shield","ab_horn","ab_valkyrie","ab_ragnarok","tab_raid","tab_forge","tab_hero","tab_loot","tab_saga","unit_berserker","unit_archer","unit_shieldmaiden","route_calm","route_storm","route_cursed"]) {
-    IMG[n] = await loadImage(path.resolve(__dirname, "..", "assets", "icons", n + ".png"));
+    IMG[n] = await loadImage(path.resolve(__dirname, "..", "assets", "icons", n + ".webp"));
   }
-  IMG.map_chart = await loadImage(path.resolve(__dirname, "..", "assets", "map_chart.png"));
+  IMG.map_chart = await loadImage(path.resolve(__dirname, "..", "assets", "map_chart.webp"));
   const time = 1.2;
 
   await shot("01_splash", function (c) {

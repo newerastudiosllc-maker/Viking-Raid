@@ -10,6 +10,7 @@
   let canvas, lastFrame, acc = 0;
   let hiddenAt = 0;
   let frameCount = 0;
+  let lastRenderAt = 0;
 
   function boot() {
     canvas = document.getElementById("stage");
@@ -22,6 +23,7 @@
     if (loaded) {
       Sys.init(loaded.state);
       SFX.setEnabled(G.state.settings.sfx);
+      if (loaded.restoredFromBackup) UI.recoveryNotice = "⚠ Your save was damaged. Restored from the latest backup.";
       if (loaded.offlineMs > 60000) {
         offlineReport = Sys.applyOffline(loaded.offlineMs);
       }
@@ -34,10 +36,19 @@
     UI.setTab("raid");
     UI.refreshHero();
     UI.refreshSaga();
+    UI.applyComfort();
+    if (window.Notify) Notify.sync(G.state);
+    UI.checkCloudNewer();
 
-    // autosave
-    setInterval(function () { State.save(G.state); }, CONFIG.SAVE_INTERVAL_MS);
-    window.addEventListener("beforeunload", function () { State.save(G.state); });
+    // autosave (plus optional cloud auto-upload)
+    setInterval(function () {
+      State.save(G.state);
+      if (window.Cloud) Cloud.autosave(G.state);
+    }, CONFIG.SAVE_INTERVAL_MS);
+    window.addEventListener("beforeunload", function () {
+      State.save(G.state);
+      if (window.Notify) Notify.scheduleOffline(G.state);
+    });
     document.addEventListener("visibilitychange", onVisibility);
 
     lastFrame = performance.now();
@@ -51,10 +62,13 @@
       G.paused = true;
       hiddenAt = Date.now();
       State.save(G.state);
+      if (window.Notify) Notify.scheduleOffline(G.state);
+      if (window.Cloud) Cloud.autosave(G.state);
     } else {
       G.paused = false;
+      if (window.Notify) { Notify.cancelOffline(); Notify.sync(G.state); }
       const away = Date.now() - hiddenAt;
-      if (hiddenAt && away > 60000) {
+      if (hiddenAt && away > 60000 && !G.challengeActive) {
         const rep = Sys.applyOffline(away);
         if (rep) UI.showOffline(rep);
       }
@@ -122,6 +136,7 @@
     G.on("newDay", function () {
       SFX.level();
       UI.toast("📜 New daily Saga quests available!", 2800);
+      if (window.Notify) Notify.sync(G.state);
     });
     G.on("dailyClaim", function () { SFX.level(); });
     G.on("achievements", function (list) {
@@ -154,6 +169,12 @@
     let dtMs = now - lastFrame;
     lastFrame = now;
     if (dtMs > 250) dtMs = 250; // clamp after stalls
+    frameCount++;
+    // Battery Saver: keep the simulation at full speed and cap visual updates
+    // at CONFIG.BATTERY_SAVER_FPS (by time, so 120Hz screens also slow down).
+    const saver = !!(G.state && G.state.settings && G.state.settings.batterySaver);
+    const minFrameMs = 1000 / Math.max(1, CONFIG.BATTERY_SAVER_FPS || 30);
+    const throttled = !!(saver && lastRenderAt && (now - lastRenderAt) < minFrameMs * 0.9);
     if (!G.paused) {
       acc += dtMs;
       const step = 1000 / CONFIG.TICK_HZ;
@@ -164,14 +185,13 @@
         guard++;
       }
       if (acc > step * 6) acc = 0;
-      Render.frame(dtMs);
+      if (!throttled) Render.frame(dtMs);
     }
-    frameCount++;
     if (frameCount % 120 === 0) {
       Sys.dailyRollover();      // detect midnight while playing
       Sys.checkAchievements();  // unlock milestone rewards
     }
-    UI.update();
+    if (!throttled) { UI.update(); lastRenderAt = now; }
     requestAnimationFrame(loop);
   }
 

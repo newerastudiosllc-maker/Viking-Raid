@@ -6,6 +6,9 @@ ios/
 .gradle/
 .build/
 
+# Local cloud config (Firebase web keys)
+js/cloud-config.js
+
 # Build artifacts
 *.apk
 *.aab

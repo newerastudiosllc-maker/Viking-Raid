@@ -13,9 +13,19 @@
   let toastTimer = null;
   let abilityEls = {};
   let selectedUid = null;
+  UI.recoveryNotice = null;
+  UI.cloudNewer = false;
 
   function $(id) { return document.getElementById(id); }
   function fmt(n) { return Render.formatNum(n); }
+  function applyComfort() {
+    if (!G.state || !G.state.settings) return;
+    const st = G.state.settings;
+    document.body.classList.toggle("reduce-motion", !!st.reducedFx);
+    document.body.classList.toggle("battery-saver", !!st.batterySaver);
+    if (window.Render && Render.resize) Render.resize();
+  }
+  UI.applyComfort = applyComfort;
 
   UI.init = function () {
     el = {
@@ -57,6 +67,11 @@
       modalSettings: $("modalSettings"),
       modalOffline: $("modalOffline"), offReport: $("offReport"),
       modalPrestige: $("modalPrestige"), prestigeDetail: $("prestigeDetail"),
+      challengeBar: $("challengeBar"), challengeBarText: $("challengeBarText"), challengeExit: $("challengeExit"),
+      challengeOpen: $("challengeOpen"), challengeBannerText: $("challengeBannerText"),
+      modalChallenge: $("modalChallenge"), challengeSummary: $("challengeSummary"),
+      challengeStats: $("challengeStats"), challengeCodeBox: $("challengeCodeBox"),
+      challengeGo: $("challengeGo"), challengeShare: $("challengeShare"), challengeClose: $("challengeClose"),
     };
 
     // tabs
@@ -84,6 +99,13 @@
 
     // saga
     el.sagaBtn.addEventListener("click", function () { UI.openPrestige(); });
+
+    // weekly challenge
+    if (el.challengeOpen) el.challengeOpen.addEventListener("click", function () { UI.openChallenge(); });
+    if (el.challengeClose) el.challengeClose.addEventListener("click", function () { UI.closeModal("modalChallenge"); });
+    if (el.challengeGo) el.challengeGo.addEventListener("click", function () { UI.startChallenge(); });
+    if (el.challengeShare) el.challengeShare.addEventListener("click", function () { UI.shareChallengeScore(); });
+    if (el.challengeExit) el.challengeExit.addEventListener("click", function () { UI.exitChallenge(); });
 
     // daily quests
     el.dailyBtn.addEventListener("click", function () { Sys.dailyRollover(); UI.refreshDailies(); UI.openModal("modalDaily"); });
@@ -120,11 +142,41 @@
     bindSetting("setSfx", "sfx");
     bindSetting("setHaptics", "haptics");
     bindSetting("setFx", "reducedFx");
+    bindSetting("setBattery", "batterySaver");
     const musicBtn = $("setMusic");
     if (musicBtn) musicBtn.addEventListener("click", function () {
       G.state.settings.music = !G.state.settings.music;
       if (window.Music) Music.setEnabled(G.state.settings.music);
       UI.refreshSettings();
+    });
+    const notifyBtn = $("setNotify");
+    if (notifyBtn) notifyBtn.addEventListener("click", async function () {
+      const s = G.state.settings;
+      if (s.notifications) {
+        s.notifications = false;
+        UI.refreshSettings();
+        if (window.Notify) Notify.sync(G.state);
+        State.save(G.state);
+        return;
+      }
+      if (!window.Notify || !Notify.supported()) { UI.toast("Reminders are not supported on this device."); return; }
+      const ok = await Notify.enable();
+      if (!ok) { SFX.error(); UI.toast("Allow notifications in device settings to use reminders.", 2800); UI.refreshSettings(); return; }
+      s.notifications = true;
+      UI.refreshSettings();
+      if (window.Notify) Notify.sync(G.state);
+      State.save(G.state);
+      SFX.upgrade();
+      UI.toast("Reminders on: daily quests, Rune Storms, and loot ready.", 2800);
+    });
+    const bindClick = function (id, fn) { const b = $(id); if (b) b.addEventListener("click", fn); };
+    bindClick("cloudConnect", function () { UI.cloudConnect(); });
+    bindClick("cloudUpload", function () { UI.cloudUpload(); });
+    bindClick("cloudDownload", function () { UI.cloudDownload(); });
+    bindClick("cloudNewCode", function () {
+      if (!window.Cloud) return;
+      const c = $("cloudCode"); if (c) c.value = Cloud.generateCode();
+      UI.toast("New code filled in. Tap Upload to save under it.", 2600);
     });
     $("setExport").addEventListener("click", UI.doExport);
     $("setImport").addEventListener("click", UI.doImport);
@@ -145,6 +197,7 @@
     if (b) b.addEventListener("click", function () {
       G.state.settings[key] = !G.state.settings[key];
       if (key === "sfx") SFX.setEnabled(G.state.settings.sfx);
+      if (key === "reducedFx" || key === "batterySaver") applyComfort();
       UI.refreshSettings();
     });
   }
@@ -176,11 +229,21 @@
 
   // --- Start from splash -------------------------------------------
   UI.startGame = function () {
+    UI.started = true;
     SFX.resume();
     if (window.Music && G.state.settings.music) Music.setEnabled(true);
     el.splash.classList.add("hidden");
     setTimeout(function () { el.splash.style.display = "none"; }, 450);
     if (window.OB) OB.show();
+    if (UI.recoveryNotice) {
+      const msg = UI.recoveryNotice; UI.recoveryNotice = null;
+      setTimeout(function () { UI.toast(msg, 4800); }, 700);
+    }
+    UI.maybeBackupReminder();
+    if (UI.cloudNewer) {
+      UI.cloudNewer = false;
+      setTimeout(function () { UI.toast("☁ A newer cloud save is ready. Open Settings → Cloud Save → Download.", 4800); }, 2400);
+    }
   };
 
   // --- Build static lists ------------------------------------------
@@ -288,13 +351,13 @@
   }
 
   const AB_ART = {
-    berserk: "assets/icons/ab_berserk.png",
-    shield: "assets/icons/ab_shield.png",
-    horn: "assets/icons/ab_horn.png",
-    valkyrie: "assets/icons/ab_valkyrie.png",
+    berserk: "assets/icons/ab_berserk.webp",
+    shield: "assets/icons/ab_shield.webp",
+    horn: "assets/icons/ab_horn.webp",
+    valkyrie: "assets/icons/ab_valkyrie.webp",
   };
   function abIconHtml(id, fallback) {
-    const src = id === "ragnarok" ? "assets/icons/ab_ragnarok.png" : AB_ART[id];
+    const src = id === "ragnarok" ? "assets/icons/ab_ragnarok.webp" : AB_ART[id];
     if (src) return '<img class="ab-art" src="' + src + '" alt="" draggable="false" />';
     return '<span class="ab-icon">' + fallback + "</span>";
   }
@@ -448,7 +511,16 @@
     el.sagaGain.textContent = "+" + gain;
     const can = Sys.canPrestige();
     el.sagaBtn.classList.toggle("disabled", !can);
-    el.sagaBtn.textContent = can ? "SET SAIL FOR NEW LANDS" : "Clear Region " + (CONFIG.SAGA_MIN_REGION + 1) + " to unlock";
+    el.sagaBtn.textContent = G.challengeActive ? "Not available in Weekly Challenge" : (can ? "SET SAIL FOR NEW LANDS" : "Clear Region " + (CONFIG.SAGA_MIN_REGION + 1) + " to unlock");
+    if (el.challengeBannerText) {
+      const wk = State.weekKey();
+      const best = State.challengeBest(wk);
+      const saved = State.loadChallenge(wk);
+      el.challengeBannerText.textContent = G.challengeActive
+        ? "Week of " + State.weekLabel(wk) + " — in progress: Region " + (s.highestRegion + 1)
+        : (best ? "Week of " + State.weekLabel(wk) + " — your best: Region " + (best.highestRegion + 1) + " · " + best.code
+          : (saved ? "Week of " + State.weekLabel(wk) + " — run in progress" : "Week of " + State.weekLabel(wk) + " · Same start for everyone"));
+    }
     el.sagaList.querySelectorAll(".saga-upg").forEach(function (card) {
       const id = card.dataset.id;
       const def = DATA.SAGA.find(function (u) { return u.id === id; });
@@ -466,8 +538,8 @@
       va.textContent = s.valhalla.ascensions;
       const gain = Sys.marksAvailable();
       vg.textContent = "+" + gain;
-      vb.classList.toggle("disabled", gain < 1);
-      vb.textContent = gain >= 1 ? "ASCEND TO VALHALLA  (+⚡" + gain + ")" : "Earn " + CONFIG.ASCEND_SHARDS_PER_MARK + " lifetime 💎 per ⚡ Mark";
+      vb.classList.toggle("disabled", gain < 1 || G.challengeActive);
+      vb.textContent = G.challengeActive ? "Not available in Weekly Challenge" : (gain >= 1 ? "ASCEND TO VALHALLA  (+⚡" + gain + ")" : "Earn " + CONFIG.ASCEND_SHARDS_PER_MARK + " lifetime 💎 per ⚡ Mark");
       const list = $("boonList");
       if (list) list.querySelectorAll(".boon").forEach(function (card) {
         const id = card.dataset.id;
@@ -500,6 +572,36 @@
     const sign = v >= 0 ? "+" : "";
     if (def.fmt === "pct") return def.icon + " " + def.name + ": " + sign + (v * 100).toFixed(1) + "%";
     return def.icon + " " + def.name + ": " + sign + fmt(v);
+  }
+  function cmpVal(key, v) {
+    switch (key) {
+      case "tapDmg": case "crewDps": case "shipMaxHp": return fmt(v);
+      case "critChance": return (v * 100).toFixed(1) + "%";
+      case "critMult": return v.toFixed(2) + "x";
+      case "goldMult": return "+" + ((v - 1) * 100).toFixed(0) + "%";
+      case "regenFrac": return (v * 100).toFixed(2) + "%/s";
+      case "shipDmgReduce": return "-" + (v * 100).toFixed(0) + "%";
+      default: return fmt(v);
+    }
+  }
+  function cmpDelta(key, d) {
+    if (Math.abs(d) < 1e-9) return "—";
+    const sign = d > 0 ? "+" : "";
+    const arrow = d > 0 ? "▲" : "▼";
+    switch (key) {
+      case "tapDmg": case "crewDps": case "shipMaxHp": return arrow + " " + sign + fmt(d);
+      case "critChance": case "regenFrac": return arrow + " " + sign + (d * 100).toFixed(2) + "%";
+      case "critMult": return arrow + " " + sign + d.toFixed(2) + "x";
+      case "goldMult": return arrow + " " + sign + (d * 100).toFixed(0) + "%";
+      case "shipDmgReduce": return arrow + " " + sign + (d * 100).toFixed(0) + "%";
+      default: return arrow + " " + sign + fmt(d);
+    }
+  }
+  function fmtCompareRow(r) {
+    const cls = r.delta > 1e-9 ? "up" : r.delta < -1e-9 ? "down" : "even";
+    return '<div class="dc-row ' + cls + '"><span class="dc-name">' + r.name + '</span>' +
+      '<span class="dc-vals">' + cmpVal(r.key, r.before) + ' → ' + cmpVal(r.key, r.after) + '</span>' +
+      '<b class="dc-delta">' + cmpDelta(r.key, r.delta) + '</b></div>';
   }
 
   function buildEquipSlots() {
@@ -535,7 +637,7 @@
         slotEl.classList.add("filled");
         slotEl.classList.toggle("sel", it.uid === selectedUid);
         slotEl.style.borderColor = rarityColor(it.rarity);
-        itemDiv.innerHTML = '<span class="eq-name" style="color:' + rarityColor(it.rarity) + '">' + it.name + '</span>' +
+        itemDiv.innerHTML = '<span class="eq-name" style="color:' + rarityColor(it.rarity) + '">' + DATA.RARITY[it.rarity].glyph + " " + it.name + '</span>' +
           '<span class="eq-lv">+' + it.level + '</span>';
       } else {
         slotEl.classList.remove("filled", "sel");
@@ -554,7 +656,7 @@
           '<div class="inv-bar" style="background:' + rarityColor(it.rarity) + '"></div>' +
           '<div class="inv-body">' +
             '<div class="inv-name" style="color:' + rarityColor(it.rarity) + '">' + it.name + '</div>' +
-            '<div class="inv-sub">' + DATA.SLOT_BY_ID[it.slot].name + " · " + rarityName(it.rarity) + " · +" + it.level + '</div>' +
+            '<div class="inv-sub">' + DATA.SLOT_BY_ID[it.slot].name + " · " + DATA.RARITY[it.rarity].glyph + " " + rarityName(it.rarity) + " · +" + it.level + (it.locked ? " · 🔒" : "") + '</div>' +
           '</div>' +
         '</div>';
     });
@@ -571,7 +673,7 @@
 
   UI.refreshItemDetail = function () {
     if (selectedUid == null) {
-      el.itemDetail.innerHTML = '<div class="empty-state subtle">Tap an item to inspect, equip, sell, salvage, or enchant it.</div>';
+      el.itemDetail.innerHTML = '<div class="empty-state subtle">Tap an item to inspect, equip, sell, salvage, lock, or enchant it.</div>';
       return;
     }
     const s = G.state;
@@ -585,8 +687,18 @@
     }
     if (!it) { selectedUid = null; el.itemDetail.innerHTML = ""; return; }
     const R = DATA.RARITY[it.rarity];
+    const locked = !!it.locked;
     let aff = "";
     it.affixes.forEach(function (a) { aff += '<div class="detail-affix">' + fmtAffix(a, it.level) + '</div>'; });
+    // real stat comparison against the item currently in that slot
+    let cmp = "";
+    if (!equipped) {
+      const rows = Sys.compareEquip(it);
+      const shown = rows.filter(function (r) { return Math.abs(r.delta) > 1e-6; });
+      cmp = '<div class="detail-compare"><div class="dc-title">Compared with equipped</div>' +
+        (shown.length ? shown.map(fmtCompareRow).join("") : '<div class="dc-row even"><span class="dc-name">No stat change</span><b class="dc-delta">—</b></div>') +
+        '</div>';
+    }
     const cost = Sys.enchantCost(it);
     const maxed = it.level >= CONFIG.LOOT_ENCHANT_MAX_LEVEL;
     const canEnchant = !maxed && s.loot.runes >= cost.runes && s.gold >= cost.gold;
@@ -595,24 +707,32 @@
       actions += '<button class="loot-act" data-act="unequip">Unequip</button>';
     } else {
       actions += '<button class="loot-act primary" data-act="equip">Equip</button>';
-      actions += '<button class="loot-act" data-act="sell">Sell · 🪙' + fmt(Sys.sellValue(it)) + '</button>';
-      actions += '<button class="loot-act" data-act="salvage">Salvage · 🔮' + Sys.salvageValue(it) + '</button>';
+      actions += '<button class="loot-act' + (locked ? " disabled" : "") + '" data-act="sell">Sell · 🪙' + fmt(Sys.sellValue(it)) + '</button>';
+      actions += '<button class="loot-act' + (locked ? " disabled" : "") + '" data-act="salvage">Salvage · 🔮' + Sys.salvageValue(it) + '</button>';
     }
+    actions += '<button class="loot-act' + (locked ? " locked" : "") + '" data-act="lock">' + (locked ? "🔒 Locked" : "🔓 Lock") + '</button>';
     actions += '<button class="loot-act ' + (maxed ? "disabled" : (canEnchant ? "primary" : "")) + '" data-act="enchant">' +
       (maxed ? "Max Level" : "Enchant +1 · 🔮" + cost.runes + " · 🪙" + fmt(cost.gold)) + '</button>';
 
     el.itemDetail.innerHTML =
       '<div class="detail-head" style="color:' + R.color + '">' + it.name + ' <span class="detail-lv">+' + it.level + '</span></div>' +
-      '<div class="detail-sub">' + DATA.SLOT_BY_ID[it.slot].name + " · " + R.name + (equipped ? ' · <i>Equipped</i>' : '') + '</div>' +
-      aff + '<div class="detail-actions">' + actions + '</div>';
+      '<div class="detail-sub">' + DATA.SLOT_BY_ID[it.slot].name + " · " + R.glyph + " " + R.name + (equipped ? ' · <i>Equipped</i>' : '') + (locked ? ' · <i>Locked</i>' : '') + '</div>' +
+      aff + cmp + '<div class="detail-actions">' + actions + '</div>';
 
     el.itemDetail.querySelectorAll("[data-act]").forEach(function (b) {
       b.addEventListener("click", function () {
         const act = b.dataset.act;
         if (act === "equip") { Sys.equipItem(it.uid) ? SFX.upgrade() : SFX.error(); }
         else if (act === "unequip") { Sys.unequip(slot) ? SFX.upgrade() : SFX.error(); }
-        else if (act === "sell") { const r = Sys.sellItem(it.uid); if (r) { SFX.upgrade(); UI.toast("Sold for 🪙" + fmt(r.gold)); selectedUid = null; } else SFX.error(); }
-        else if (act === "salvage") { const r = Sys.salvageItem(it.uid); if (r) { SFX.upgrade(); UI.toast("Salvaged for 🔮" + r.runes + " runes"); selectedUid = null; } else SFX.error(); }
+        else if (act === "lock") { Sys.toggleLock(it.uid); SFX.upgrade(); UI.refreshLoot(); return; }
+        else if (act === "sell") {
+          if (it.locked) { SFX.error(); UI.toast("Item is locked. Unlock it first."); return; }
+          const r = Sys.sellItem(it.uid); if (r) { SFX.upgrade(); UI.toast("Sold for 🪙" + fmt(r.gold)); selectedUid = null; } else SFX.error();
+        }
+        else if (act === "salvage") {
+          if (it.locked) { SFX.error(); UI.toast("Item is locked. Unlock it first."); return; }
+          const r = Sys.salvageItem(it.uid); if (r) { SFX.upgrade(); UI.toast("Salvaged for 🔮" + r.runes + " runes"); selectedUid = null; } else SFX.error();
+        }
         else if (act === "enchant") { if (Sys.enchantItem(it.uid)) { SFX.upgrade(); UI.toast("Enchanted to +" + it.level + "!"); } else SFX.error(); }
         UI.refreshLoot();
       });
@@ -768,7 +888,18 @@
     $("setSfx").classList.toggle("on", s.sfx);
     $("setMusic").classList.toggle("on", s.music);
     $("setHaptics").classList.toggle("on", s.haptics);
-    $("setFx").classList.toggle("on", !s.reducedFx);
+    $("setFx").classList.toggle("on", !!s.reducedFx);
+    const bat = $("setBattery"); if (bat) bat.classList.toggle("on", !!s.batterySaver);
+    const nb = $("setNotify"); if (nb) nb.classList.toggle("on", !!s.notifications);
+    applyComfort();
+    const bi = $("backupInfo");
+    if (bi) {
+      const last = (G.state.meta && G.state.meta.lastExportAt) || 0;
+      bi.textContent = "Rolling auto-backup is on. Last manual backup: " + (last ? new Date(last).toLocaleDateString() : "never") + ".";
+    }
+    const ci = $("cloudCode");
+    if (ci && !ci.value && window.Cloud) ci.value = Cloud.getCode();
+    if (UI.refreshCloud) UI.refreshCloud();
   };
 
   // --- Per-frame HUD update ----------------------------------------
@@ -790,6 +921,15 @@
     const need = F.xpForLevel(s.level);
     el.xpFill.style.width = Math.min(100, (s.xp / need) * 100) + "%";
     el.xpText.textContent = fmt(s.xp) + " / " + fmt(need) + " XP";
+    if (el.challengeBar) {
+      if (G.challengeActive) {
+        const wk = State.weekKey();
+        el.challengeBar.style.display = "flex";
+        el.challengeBarText.textContent = "⚔ WEEKLY CHALLENGE · " + State.weekLabel(wk) + " · Region " + (s.region + 1) + " · Village " + (s.villageIndex + 1);
+      } else {
+        el.challengeBar.style.display = "none";
+      }
+    }
     const regName = DATA.regionName(s.region);
     const rt = Sys.currentRoute ? Sys.currentRoute() : null;
     el.regionBadge.innerHTML = '<span class="rb-name">' + regName + "</span>" +
@@ -862,7 +1002,6 @@
     }
 
     if (tab === "forge") UI.refreshForge();
-    if (tab === "loot") UI.refreshLoot();
     updateDailyBadge();
   };
 
@@ -964,7 +1103,7 @@
     DATA.RARITY.forEach(function (R, i) {
       const n = c.rarity[i] || 0;
       rh += '<div class="hall-chip' + (n > 0 ? "" : " locked") + '" style="--chip:' + R.color + '">' +
-        '<b>' + (n > 0 ? R.name : "???") + '</b><span>' + (n > 0 ? "×" + n : "undiscovered") + '</span></div>';
+        '<b>' + (n > 0 ? R.glyph + " " + R.name : "???") + '</b><span>' + (n > 0 ? "×" + n : "undiscovered") + '</span></div>';
     });
     $("hallRarities").innerHTML = rh;
     // modifiers faced
@@ -987,12 +1126,19 @@
     const R = DATA.RARITY[it.rarity];
     bn.style.setProperty("--db-color", R.color);
     bn.style.setProperty("--db-glow", R.color + "88");
-    $("dbRarity").textContent = R.name + " DROP";
+    $("dbRarity").textContent = R.glyph + " " + R.name + " DROP";
     $("dbName").textContent = it.name;
     $("dbSub").textContent = DATA.SLOT_BY_ID[it.slot].name + " · " + it.affixes.length + " affixes";
-    bn.classList.remove("show");
+    const calm = G.state && (G.state.settings.reducedFx || G.state.settings.batterySaver);
+    bn.classList.remove("show", "static");
     void bn.offsetWidth;
-    bn.classList.add("show");
+    if (calm) {
+      bn.classList.add("static", "show");
+      clearTimeout(UI._dropTimer);
+      UI._dropTimer = setTimeout(function () { bn.classList.remove("show", "static"); }, 1800);
+    } else {
+      bn.classList.add("show");
+    }
   };
 
   UI.toast = function (msg, ms) {
@@ -1016,6 +1162,7 @@
   };
 
   UI.openPrestige = function () {
+    if (G.challengeActive) { SFX.error(); UI.toast("Not available in the Weekly Challenge."); return; }
     if (!Sys.canPrestige()) { SFX.error(); UI.toast("Defeat more region bosses first."); return; }
     const gain = Sys.sagaGain();
     el.prestigeDetail.innerHTML =
@@ -1034,13 +1181,239 @@
     UI.toast("A new saga begins! ⛵");
   };
 
+  UI.openChallenge = function () {
+    if (!el.modalChallenge) return;
+    UI.refreshChallenge();
+    UI.openModal("modalChallenge");
+  };
+  UI.refreshChallenge = function () {
+    if (!el.modalChallenge) return;
+    const week = State.weekKey();
+    const saved = State.loadChallenge(week);
+    const best = State.challengeBest(week);
+    el.challengeSummary.innerHTML = "Week of <b>" + State.weekLabel(week) + "</b>. Everyone gets the same starting gold and the same seeded world. Reach the deepest region by Sunday night (UTC). No offline progress and no prestige.";
+    if (G.challengeActive) {
+      const cur = Sys.challengeResult(G.state);
+      el.challengeSummary.innerHTML += " <b>Your run: Region " + (cur.highestRegion + 1) + ", Village " + (cur.villageIndex + 1) + ", Level " + cur.level + ".</b>";
+    }
+    el.challengeStats.innerHTML =
+      '<div><span>Best region</span><b>' + (best ? (best.highestRegion + 1) : "—") + '</b></div>' +
+      '<div><span>Best village</span><b>' + (best ? (best.villageIndex + 1) : "—") + '</b></div>' +
+      '<div><span>Best level</span><b>' + (best ? best.level : "—") + '</b></div>';
+    if (best) {
+      el.challengeCodeBox.style.display = "block";
+      el.challengeCodeBox.innerHTML = '<span>Best score code</span><b>' + best.code + '</b>';
+      el.challengeShare.style.display = "block";
+    } else {
+      el.challengeCodeBox.style.display = "none";
+      el.challengeShare.style.display = "none";
+    }
+    if (G.challengeActive) {
+      el.challengeGo.style.display = "none";
+    } else {
+      el.challengeGo.style.display = "";
+      el.challengeGo.textContent = saved ? "Continue This Week's Challenge (Region " + (saved.state.highestRegion + 1) + ")" : "Start This Week's Challenge";
+    }
+  };
+  UI.startChallenge = function () {
+    if (G.challengeActive) { UI.closeModal("modalChallenge"); return; }
+    const week = State.weekKey();
+    State.save(G.state); // keep the main save safe
+    const mainSettings = Object.assign({}, G.state.settings);
+    const saved = State.loadChallenge(week);
+    let chState;
+    if (saved) {
+      chState = saved.state;
+      chState.settings = Object.assign({}, chState.settings, mainSettings);
+    } else {
+      chState = Sys.startChallenge(week);
+    }
+    Sys.init(chState);
+    State.save(G.state); // persist the challenge run immediately
+    SFX.prestige();
+    UI.closeModal("modalChallenge");
+    UI.setTab("raid");
+    UI.refreshHero();
+    UI.refreshSaga();
+    if (window.Notify) Notify.sync(G.state);
+    UI.toast("⚔ Weekly Challenge! Same start for everyone. Reach the deepest region.", 3800);
+  };
+  UI.exitChallenge = function () {
+    if (!G.challengeActive) return;
+    if (window.confirm && !confirm("Leave the Weekly Challenge? Your run is saved for this week.")) return;
+    const res = Sys.challengeResult(G.state);
+    const best = State.recordChallengeBest(res.week, res);
+    State.save(G.state); // saved under the challenge key
+    const main = State.load();
+    Sys.init(main ? main.state : State.defaults());
+    UI.closeModal("modalChallenge");
+    UI.setTab("raid");
+    UI.refreshHero();
+    UI.refreshSaga();
+    if (window.Notify) Notify.sync(G.state);
+    UI.toast(best ? "⚔ Challenge saved. Best: Region " + (best.highestRegion + 1) + " · " + best.code : "Challenge saved.", 3400);
+  };
+  function copyText(text) {
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).catch(function () {});
+        return true;
+      }
+    } catch (e) {}
+    try {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand("copy");
+      document.body.removeChild(ta);
+      return true;
+    } catch (e) { return false; }
+  }
+  UI.shareChallengeScore = function () {
+    const week = State.weekKey();
+    const best = State.challengeBest(week);
+    if (!best) { UI.toast("Finish a Weekly Challenge run to get a score code."); return; }
+    const copied = copyText(best.code);
+    SFX.upgrade();
+    UI.toast(copied ? "Score code copied: " + best.code : "Score code: " + best.code, 3600);
+  };
+
+  // ============================================================
+  //  CLOUD SAVE
+  // ============================================================
+  UI.refreshCloud = async function () {
+    const cs = $("cloudStatus");
+    if (!cs) return;
+    const ci = $("cloudCode");
+    if (ci && !ci.value && window.Cloud) ci.value = Cloud.getCode();
+    if (!window.Cloud) { cs.textContent = "Cloud save unavailable."; return; }
+    let configured = Cloud.configured();
+    if (!configured) { try { configured = await Cloud.ensureConfig(); } catch (e) { configured = false; } }
+    if (!configured) { cs.textContent = "Not set up — add js/cloud-config.js (see README)."; return; }
+    if (Cloud.remoteNewer) cs.textContent = "Newer cloud save ready — tap Download first (auto-upload paused). Linked · code " + Cloud.getCode();
+    else cs.textContent = Cloud.isLinked() ? "Linked · code " + Cloud.getCode() + " · auto-upload on" : "Not linked · enter a code or create one.";
+  };
+  function cloudError(e) {
+    const m = e && e.message;
+    if (m === "cloud-not-configured") return "Cloud save is not set up yet. Add js/cloud-config.js (see README).";
+    if (m === "cloud-auth-failed") return "Cloud sign-in failed. Enable Anonymous auth in Firebase.";
+    if (m === "no-code" || m === "bad-code") return "Enter a valid sync code (or tap New Code).";
+    if (m === "cloud-save-damaged") return "That cloud save is damaged and cannot be loaded.";
+    return "Cloud sync failed. Check your internet connection and Firebase setup.";
+  }
+  UI.reload = function () { location.reload(); };
+  // Download a confirmed cloud save and link this device to its code.
+  UI.cloudApplySave = function (res, code) {
+    Sys.init(res.state);
+    State.save(G.state);
+    if (window.Cloud) Cloud.setCode(code);
+    UI.cloudNewer = false;
+    UI.closeModal("modalSettings");
+    SFX.upgrade();
+    UI.toast("☁ Cloud save downloaded!");
+    UI.reload();
+  };
+  UI.cloudConnect = async function () {
+    if (G.challengeActive) { UI.toast("Exit the Weekly Challenge first."); return; }
+    if (!window.Cloud) { UI.toast("Cloud save unavailable."); return; }
+    const input = $("cloudCode");
+    const typed = input ? input.value : "";
+    try {
+      if (!(await Cloud.ensureConfig())) { UI.toast(cloudError({ message: "cloud-not-configured" }), 3600); return; }
+      const code = typed || Cloud.getCode();
+      if (!code) { UI.toast("Enter a sync code or tap New Code."); return; }
+      UI.toast("☁ Connecting…");
+      const res = await Cloud.connect(code);
+      if (res.found) {
+        const when = res.updatedAt ? new Date(res.updatedAt).toLocaleString() : "unknown time";
+        if (window.confirm && !confirm("Cloud save found (last synced " + when + ").\n\nReplace this device's progress with the cloud save?")) return;
+        UI.cloudApplySave(res, res.code);
+      } else {
+        if (window.confirm && !confirm("No cloud save was found for " + res.code + ".\n\nUpload this device's progress under this code?")) return;
+        UI.toast("☁ Creating cloud save…");
+        const savedCode = await Cloud.save(G.state, res.code);
+        Cloud.setCode(savedCode);
+        UI.cloudNewer = false;
+        if (input) input.value = savedCode;
+        SFX.upgrade();
+        UI.toast("☁ Cloud save created! Your sync code is " + savedCode + ". Keep it safe.", 4600);
+        UI.refreshCloud();
+      }
+    } catch (e) { SFX.error(); UI.toast("☁ " + cloudError(e), 3600); }
+  };
+  UI.cloudUpload = async function () {
+    if (G.challengeActive) { UI.toast("Exit the Weekly Challenge first."); return; }
+    if (!window.Cloud) { UI.toast("Cloud save unavailable."); return; }
+    const input = $("cloudCode");
+    let code = (input && input.value) || Cloud.getCode();
+    try {
+      if (!(await Cloud.ensureConfig())) { UI.toast(cloudError({ message: "cloud-not-configured" }), 3600); return; }
+      if (!code) { code = Cloud.generateCode(); if (input) input.value = code; }
+      UI.toast("☁ Uploading…");
+      const savedCode = await Cloud.save(G.state, code);
+      Cloud.setCode(savedCode);
+      UI.cloudNewer = false;
+      SFX.upgrade();
+      UI.toast("☁ Uploaded! Sync code: " + savedCode, 4200);
+      UI.refreshCloud();
+    } catch (e) { SFX.error(); UI.toast("☁ " + cloudError(e), 3600); }
+  };
+  UI.cloudDownload = async function () {
+    if (G.challengeActive) { UI.toast("Exit the Weekly Challenge first."); return; }
+    if (!window.Cloud) { UI.toast("Cloud save unavailable."); return; }
+    const input = $("cloudCode");
+    const code = (input && input.value) || Cloud.getCode();
+    if (!code) { UI.toast("Enter a sync code first."); return; }
+    try {
+      if (!(await Cloud.ensureConfig())) { UI.toast(cloudError({ message: "cloud-not-configured" }), 3600); return; }
+      UI.toast("☁ Checking cloud…");
+      const res = await Cloud.load(code);
+      if (!res) { UI.toast("No cloud save found for that code."); return; }
+      const when = res.updatedAt ? new Date(res.updatedAt).toLocaleString() : "unknown time";
+      if (window.confirm && !confirm("Cloud save found (last synced " + when + ").\n\nReplace this device's progress with it?")) return;
+      UI.cloudApplySave(res, res.code);
+    } catch (e) { SFX.error(); UI.toast("☁ " + cloudError(e), 3600); }
+  };
+  UI.checkCloudNewer = function () {
+    if (!window.Cloud || !Cloud.isLinked() || G.challengeActive) return;
+    Cloud.checkNewer(G.state).then(function (remote) {
+      if (!remote) return;
+      UI.cloudNewer = true;
+      if (UI.started) UI.toast("☁ A newer cloud save is ready. Open Settings → Cloud Save → Download.", 4800);
+    }).catch(function () {});
+  };
+
+  // ============================================================
+  //  BACKUP REMINDER
+  // ============================================================
+  UI.maybeBackupReminder = function () {
+    const s = G.state;
+    if (!s || !s.meta) return;
+    const weekMs = 7 * 86400000;
+    const now = Date.now();
+    const lastExp = s.meta.lastExportAt || 0;
+    const lastRem = s.meta.lastBackupReminderAt || 0;
+    const played = (s.totals.raids || 0) >= 10 || (s.highestRegion || 0) >= 1;
+    if (played && now - lastRem > weekMs && (!lastExp || now - lastExp > weekMs)) {
+      s.meta.lastBackupReminderAt = now;
+      setTimeout(function () {
+        UI.toast("⚠ Progress lives only on this device. Export a backup in Settings.", 4600);
+      }, 1400);
+    }
+  };
+
   UI.doExport = function () {
     const code = State.exportCode(G.state);
     $("exportCode").value = code;
     $("exportCode").select();
     try { document.execCommand("copy"); UI.toast("Save code copied!"); } catch (e) {}
+    if (G.state.meta) G.state.meta.lastExportAt = Date.now();
+    State.save(G.state);
+    UI.refreshSettings();
   };
   UI.doImport = function () {
+    if (G.challengeActive) { UI.toast("Exit the Weekly Challenge first."); return; }
     const code = prompt("Paste your VR1- save code:");
     if (!code) return;
     const st = State.importCode(code);
@@ -1052,9 +1425,11 @@
     location.reload();
   };
   UI.confirmWipe = function () {
-    if (confirm("Erase ALL progress? This cannot be undone.")) {
+    if (confirm("Erase ALL progress? This cannot be undone. This device will also be disconnected from its cloud sync code.")) {
       State.wipe();
-      location.reload();
+      if (window.Cloud) Cloud.clearCode();
+      UI.cloudNewer = false;
+      UI.reload();
     }
   };
 })(typeof window !== "undefined" ? window : this);

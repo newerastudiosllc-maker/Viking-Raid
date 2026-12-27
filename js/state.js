@@ -1,13 +1,16 @@
 /* ============================================================
    VIKING RAID — state.js
-   Game state shape, persistence (localStorage), offline
-   detection, and export/import backup codes.
+   Game state shape, persistence (localStorage), rolling backup,
+   offline detection, weekly challenge saves, export/import.
    New Era Studios LLC
    ============================================================ */
 (function (global) {
   "use strict";
 
   const KEY = CONFIG.SAVE_KEY;
+  const BACKUP_KEY = KEY + ".backup";
+  const CHALLENGE_KEY = KEY + ".challenge";
+  const CHALLENGE_BEST_KEY = KEY + ".challenge.best";
 
   function freshSagaUpgrades() {
     const o = {};
@@ -40,6 +43,8 @@
         createdAt: Date.now(),
         playtimeS: 0,
         lastSaved: Date.now(),
+        lastExportAt: 0,
+        lastBackupReminderAt: 0,
       },
       gold: 0,
       xp: 0,
@@ -92,9 +97,17 @@
       collection: { jarls: {}, rarity: [0, 0, 0, 0, 0, 0], mods: {} }, // Hall of Legends
       onboarding: { step: 0, dismissed: false },
       dailies: null, // generated lazily by Sys.dailyRollover()
-      settings: { sfx: true, haptics: true, reducedFx: false, notifsBoss: true, music: true, autoEquip: false },
+      settings: {
+        sfx: true, haptics: true, reducedFx: false, notifsBoss: true,
+        music: true, autoEquip: false, notifications: false, batterySaver: false,
+      },
       seenIntro: false,
     };
+  }
+
+  function normalizeItem(it) {
+    if (it && typeof it.locked !== "boolean") it.locked = false;
+    return it;
   }
 
   // Migrate / heal an older or partial save into the current shape.
@@ -127,6 +140,8 @@
     out.loot = Object.assign({}, d.loot, s.loot || {});
     out.loot.equipped = Object.assign(freshEquipped(), (s.loot && s.loot.equipped) || {});
     out.loot.inventory = Array.isArray(out.loot.inventory) ? out.loot.inventory : [];
+    out.loot.inventory.forEach(normalizeItem);
+    Object.keys(out.loot.equipped).forEach((slot) => normalizeItem(out.loot.equipped[slot]));
     if (typeof out.loot.runes !== "number") out.loot.runes = 0;
     if (typeof out.loot.uid !== "number") out.loot.uid = 1 + out.loot.inventory.length;
     if (typeof out.loot.bestEnchant !== "number") out.loot.bestEnchant = 0;
@@ -136,11 +151,51 @@
     return out;
   }
 
+  function storageKeyFor(state) {
+    return state && state.meta && state.meta.challengeWeek ? CHALLENGE_KEY : KEY;
+  }
+
+  function parseRaw(raw) {
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object") throw new Error("Save is not an object");
+    return heal(parsed);
+  }
+
   function save(state) {
+    const key = storageKeyFor(state);
     try {
       state.meta.lastSaved = Date.now();
       const payload = JSON.stringify(state);
-      localStorage.setItem(KEY, payload);
+      if (key === KEY) {
+        // Rolling backup: keep the last valid primary save before overwriting.
+        try {
+          const prev = localStorage.getItem(KEY);
+          if (prev) {
+            JSON.parse(prev); // only back up valid JSON
+            localStorage.setItem(BACKUP_KEY, prev);
+          }
+        } catch (e) { /* don't let a corrupt primary overwrite the backup */ }
+      } else if (key === CHALLENGE_KEY) {
+        // A new week's challenge replaces the old one: record the old run's
+        // best score first so an unfinished prior week is never lost.
+        try {
+          const prevRaw = localStorage.getItem(CHALLENGE_KEY);
+          if (prevRaw) {
+            const prev = parseRaw(prevRaw);
+            if (prev.meta && prev.meta.challengeWeek && prev.meta.challengeWeek !== state.meta.challengeWeek) {
+              recordChallengeBest(prev.meta.challengeWeek, {
+                highestRegion: prev.highestRegion || 0,
+                villageIndex: prev.villageIndex || 0,
+                level: prev.level || 1,
+                raids: (prev.totals && prev.totals.raids) || 0,
+                bosses: (prev.totals && prev.totals.bosses) || 0,
+              });
+            }
+          }
+        } catch (e) { /* a damaged old challenge save must not block the new one */ }
+      }
+      localStorage.setItem(key, payload);
       return true;
     } catch (e) {
       console.warn("Save failed:", e);
@@ -148,7 +203,7 @@
     }
   }
 
-  // Returns { state, offlineMs } or null if no save.
+  // Returns { state, offlineMs, restoredFromBackup? } or null if no save.
   function load() {
     let raw = null;
     try {
@@ -156,14 +211,43 @@
     } catch (e) {
       return null;
     }
+    if (raw) {
+      try {
+        const state = parseRaw(raw);
+        const offlineMs = Math.max(0, Date.now() - (state.meta.lastSaved || Date.now()));
+        return { state, offlineMs };
+      } catch (e) {
+        console.warn("Primary save is damaged, trying backup:", e);
+      }
+    }
+    // Primary is damaged or missing: recover the rolling backup if one exists.
+    let backup = null;
+    try {
+      backup = localStorage.getItem(BACKUP_KEY);
+    } catch (e) { return null; }
+    if (!backup) return null;
+    try {
+      const state = parseRaw(backup);
+      const offlineMs = Math.max(0, Date.now() - (state.meta.lastSaved || Date.now()));
+      return { state, offlineMs, restoredFromBackup: true };
+    } catch (e) {
+      console.warn("Backup save is damaged too:", e);
+      return null;
+    }
+  }
+
+  function loadChallenge(weekKey) {
+    let raw = null;
+    try {
+      raw = localStorage.getItem(CHALLENGE_KEY);
+    } catch (e) { return null; }
     if (!raw) return null;
     try {
-      const parsed = JSON.parse(raw);
-      const state = heal(parsed);
-      const offlineMs = Math.max(0, Date.now() - (state.meta.lastSaved || Date.now()));
-      return { state, offlineMs };
+      const state = parseRaw(raw);
+      if (!state.meta.challengeWeek || state.meta.challengeWeek !== weekKey) return null;
+      return { state, offlineMs: 0 };
     } catch (e) {
-      console.warn("Load failed, starting fresh:", e);
+      console.warn("Challenge save is damaged:", e);
       return null;
     }
   }
@@ -171,7 +255,78 @@
   function wipe() {
     try {
       localStorage.removeItem(KEY);
+      localStorage.removeItem(BACKUP_KEY);
+      localStorage.removeItem(CHALLENGE_KEY);
+      localStorage.removeItem(CHALLENGE_BEST_KEY);
     } catch (e) {}
+  }
+
+  // --- Weekly challenge helpers -------------------------------------
+  // weekKey is the UTC Monday date, e.g. "2026-12-21". Same for all players.
+  function weekKey(now) {
+    const t = now != null ? now : Date.now();
+    const d = new Date(t);
+    const day = d.getUTCDay() || 7; // Mon=1 .. Sun=7
+    const mon = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() - (day - 1)));
+    const m = String(mon.getUTCMonth() + 1).padStart(2, "0");
+    const dd = String(mon.getUTCDate()).padStart(2, "0");
+    return mon.getUTCFullYear() + "-" + m + "-" + dd;
+  }
+  function weekLabel(week) {
+    const parts = String(week).split("-").map(Number);
+    if (parts.length !== 3) return week;
+    const d = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2]));
+    const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    return months[d.getUTCMonth()] + " " + d.getUTCDate() + ", " + d.getUTCFullYear();
+  }
+  function weekSeed(week) {
+    const str = "vikingraid:" + week;
+    let h = 2166136261 >>> 0;
+    for (let i = 0; i < str.length; i++) {
+      h ^= str.charCodeAt(i);
+      h = Math.imul(h, 16777619) >>> 0;
+    }
+    return h >>> 0;
+  }
+  function challengeCode(result, week) {
+    const short = String(week || (result && result.week) || "").replace(/-/g, "").slice(2);
+    const r = result || {};
+    return "VRWC-" + short + "-R" + ((r.highestRegion || 0) + 1) + "-V" + ((r.villageIndex || 0) + 1) + "-L" + (r.level || 1);
+  }
+  function challengeBests() {
+    try {
+      const raw = localStorage.getItem(CHALLENGE_BEST_KEY);
+      const o = raw ? JSON.parse(raw) : {};
+      return o && typeof o === "object" ? o : {};
+    } catch (e) { return {}; }
+  }
+  function challengeBest(week) {
+    return challengeBests()[week] || null;
+  }
+  function recordChallengeBest(week, result) {
+    if (!week || !result) return null;
+    const all = challengeBests();
+    const cur = all[week];
+    const score = (x) => (x.highestRegion || 0) * 1e6 + (x.villageIndex || 0) * 1e3 + (x.level || 1);
+    const entry = {
+      week: week,
+      highestRegion: result.highestRegion || 0,
+      villageIndex: result.villageIndex || 0,
+      level: result.level || 1,
+      raids: result.raids || 0,
+      bosses: result.bosses || 0,
+      at: Date.now(),
+    };
+    entry.code = challengeCode(entry, week);
+    if (!cur || score(entry) > score(cur)) {
+      all[week] = entry;
+      // keep the file small: retain the last 8 weeks
+      const keys = Object.keys(all).sort();
+      while (keys.length > 8) { delete all[keys.shift()]; }
+      try { localStorage.setItem(CHALLENGE_BEST_KEY, JSON.stringify(all)); } catch (e) {}
+      return entry;
+    }
+    return cur;
   }
 
   // --- Export / import (base64 backup code) -------------------------
@@ -191,11 +346,18 @@
       const trimmed = String(code).trim().replace(/^VR1-/, "");
       const json = decodeURIComponent(escape(atob(trimmed)));
       const parsed = JSON.parse(json);
+      if (parsed && parsed.meta) delete parsed.meta.challengeWeek;
       return heal(parsed);
     } catch (e) {
       return null;
     }
   }
 
-  global.State = { defaults, heal, save, load, wipe, exportCode, importCode, freshAbilities, freshSagaUpgrades };
+  global.State = {
+    defaults, heal, save, load, wipe, exportCode, importCode,
+    freshAbilities, freshSagaUpgrades,
+    loadChallenge, weekKey, weekLabel, weekSeed, challengeCode,
+    challengeBest, recordChallengeBest, storageKeyFor,
+    KEYS: { KEY: KEY, BACKUP_KEY: BACKUP_KEY, CHALLENGE_KEY: CHALLENGE_KEY, CHALLENGE_BEST_KEY: CHALLENGE_BEST_KEY },
+  };
 })(typeof window !== "undefined" ? window : this);

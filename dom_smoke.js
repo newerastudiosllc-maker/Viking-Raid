@@ -39,7 +39,7 @@ let errors = [];
 window.addEventListener("error", (e) => errors.push("window.error: " + (e.error ? e.error.stack : e.message)));
 
 // ---- inject scripts in order ----
-const files = ["js/config.js", "js/data.js", "js/state.js", "js/systems.js", "js/render.js", "js/audio.js", "js/ui.js", "js/main.js"];
+const files = ["js/config.js", "js/data.js", "js/state.js", "js/systems.js", "js/render.js", "js/audio.js", "js/notify.js", "js/cloud.js", "js/ui.js", "js/main.js"];
 for (const f of files) {
   const s = window.document.createElement("script");
   s.textContent = fs.readFileSync(f, "utf8");
@@ -51,11 +51,11 @@ window.document.dispatchEvent(new window.Event("DOMContentLoaded", { bubbles: tr
 
 const doc = window.document;
 const G = () => window.G;
+let frameT = 1000;
 function driveFrames(n) {
-  let t = 1000;
   for (let i = 0; i < n; i++) {
-    t += 16;
-    try { if (rafCb) rafCb(t); } catch (e) { errors.push("frame " + i + ": " + e.stack); }
+    frameT += 16;
+    try { if (rafCb) rafCb(frameT); } catch (e) { errors.push("frame " + i + ": " + e.stack); }
   }
 }
 function click(sel) {
@@ -370,12 +370,291 @@ check("ascend button reflects availability", () => {
   if (btn.textContent.indexOf("+⚡2") < 0) throw new Error("gain not shown: " + btn.textContent);
 });
 
+check("loot detail shows comparison + lock button", () => {
+  click('#tabs .tab[data-tab="loot"]');
+  const it = window.Sys.genItem(0, {});
+  it.affixes = [{ stat: "tapPct", base: 0.4, rarity: 4 }]; it.slot = "weapon";
+  window.Sys._addItem(it);
+  window.UI.refreshLoot();
+  const node = doc.querySelector('.inv-item[data-uid="' + it.uid + '"]');
+  if (!node) throw new Error("item not rendered");
+  node.dispatchEvent(new window.Event("click", { bubbles: true }));
+  if (!doc.querySelector(".detail-compare")) throw new Error("no comparison rows");
+  const lock = doc.querySelector('[data-act="lock"]');
+  if (!lock) throw new Error("no lock button");
+  lock.dispatchEvent(new window.Event("click", { bubbles: true }));
+  if (!it.locked) throw new Error("item did not lock");
+});
+
+check("rarity glyph shows on drop banner", () => {
+  const it = window.Sys.genItem(0, {});
+  window.UI.dropBanner(it);
+  const want = window.DATA.RARITY[it.rarity].glyph;
+  if (doc.getElementById("dbRarity").textContent.indexOf(want) < 0) throw new Error("rarity glyph missing");
+});
+
+check("reduce motion + battery saver toggle body classes", () => {
+  const before = G().state.settings.reducedFx;
+  doc.getElementById("setFx").dispatchEvent(new window.Event("click", { bubbles: true }));
+  if (G().state.settings.reducedFx === before) throw new Error("reduce motion did not toggle");
+  if (doc.body.classList.contains("reduce-motion") !== G().state.settings.reducedFx) throw new Error("reduce-motion class mismatch");
+  G().state.settings.reducedFx = false; window.UI.applyComfort();
+  const bat = G().state.settings.batterySaver;
+  doc.getElementById("setBattery").dispatchEvent(new window.Event("click", { bubbles: true }));
+  if (G().state.settings.batterySaver === bat) throw new Error("battery saver did not toggle");
+  if (doc.body.classList.contains("battery-saver") !== G().state.settings.batterySaver) throw new Error("battery-saver class mismatch");
+  G().state.settings.batterySaver = false; window.UI.applyComfort();
+});
+
+check("weekly challenge modal opens", () => {
+  click('#tabs .tab[data-tab="saga"]');
+  doc.getElementById("challengeOpen").dispatchEvent(new window.Event("click", { bubbles: true }));
+  if (!doc.getElementById("modalChallenge").classList.contains("show")) throw new Error("challenge modal not shown");
+  if (doc.getElementById("challengeSummary").textContent.indexOf("Week of") < 0) throw new Error("missing week summary");
+  doc.getElementById("challengeClose").dispatchEvent(new window.Event("click", { bubbles: true }));
+});
+
+check("weekly challenge start + exit restores main save", () => {
+  const mainGold = G().state.gold;
+  click('#tabs .tab[data-tab="saga"]');
+  doc.getElementById("challengeOpen").dispatchEvent(new window.Event("click", { bubbles: true }));
+  doc.getElementById("challengeGo").dispatchEvent(new window.Event("click", { bubbles: true }));
+  if (!G().challengeActive) throw new Error("challenge not active");
+  if (G().state.meta.challengeWeek !== window.State.weekKey()) throw new Error("wrong week key");
+  if (G().state.gold !== window.CONFIG.CHALLENGE_START_GOLD) throw new Error("challenge gold not fixed");
+  G().state.gold = 99999;
+  window.confirm = () => true;
+  doc.getElementById("challengeExit").dispatchEvent(new window.Event("click", { bubbles: true }));
+  if (G().challengeActive) throw new Error("still in challenge");
+  if (G().state.gold === 99999 || G().state.gold !== mainGold) throw new Error("main save not restored (" + G().state.gold + " vs " + mainGold + ")");
+  const best = window.State.challengeBest(window.State.weekKey());
+  if (!best || !best.code) throw new Error("challenge best not recorded");
+  window.confirm = () => false;
+});
+
+check("cloud save + backup UI exists", () => {
+  if (!doc.getElementById("cloudStatus") || !doc.getElementById("cloudCode")) throw new Error("cloud UI missing");
+  if (!doc.getElementById("backupInfo")) throw new Error("backup info missing");
+  if (!window.Cloud || typeof window.Cloud.normalizeCode !== "function") throw new Error("Cloud module missing");
+  if (window.Cloud.normalizeCode("abcd efgh ijkl mnop") !== "ABCD-EFGH-IJKL-MNOP") throw new Error("code normalize failed");
+});
+
+check("cloud doc ids are stable and sync codes use the full alphabet", () => {
+  const id1 = window.Cloud._docId("ABCD-EFGH-IJKL-MNOP");
+  const id2 = window.Cloud._docId("abcd efgh ijkl mnop");
+  const id3 = window.Cloud._docId("WXYZ-2345-ABCD-6789");
+  if (!/^[0-9a-f]{32}$/.test(id1)) throw new Error("unexpected doc id: " + id1);
+  if (id1 !== id2 || id1 === id3) throw new Error("doc id not stable or not unique");
+  const seen = new Set();
+  for (let i = 0; i < 20; i++) {
+    const c = window.Cloud.generateCode();
+    if (!/^[A-HJ-NP-Z2-9]{4}(-[A-HJ-NP-Z2-9]{4}){3}$/.test(c)) throw new Error("bad code: " + c);
+    seen.add(c);
+  }
+  if (seen.size < 19) throw new Error("codes repeat too often");
+});
+
+check("reminder plan lays out recurring daily + storm slots", () => {
+  const t = Date.UTC(2026, 11, 27, 12, 0, 0); // Sunday
+  const plan = window.Notify._plan(t);
+  if (plan.length !== 22) throw new Error("plan size " + plan.length);
+  const daily = plan.filter((p) => p.kind === "daily");
+  const storm = plan.filter((p) => p.kind === "storm");
+  if (daily.length !== 14 || storm.length !== 8) throw new Error("daily=" + daily.length + " storm=" + storm.length);
+  if (daily[0].at.getTime() !== Date.UTC(2026, 11, 28, 0, 1, 0)) throw new Error("first daily time wrong: " + daily[0].at.toISOString());
+  if (daily[13].at.getTime() !== daily[0].at.getTime() + 13 * 86400000) throw new Error("daily spacing wrong");
+  if (storm[0].at.getTime() !== Date.UTC(2027, 0, 1, 0, 5, 0)) throw new Error("first storm time wrong: " + storm[0].at.toISOString());
+  if (storm[7].at.getTime() !== storm[0].at.getTime() + 49 * 86400000) throw new Error("storm spacing wrong");
+  if (new Set(plan.map((p) => p.id)).size !== 22) throw new Error("reminder ids are not unique");
+  const off = window.Notify._offlineAt(t);
+  if (off.getTime() - t !== window.CONFIG.NOTIFY_OFFLINE_READY_MIN * 60000) throw new Error("offline reminder delay wrong");
+});
+
+check("loot tab does not rebuild every frame", () => {
+  click('#tabs .tab[data-tab="loot"]');
+  const orig = window.UI.refreshLoot; let calls = 0;
+  window.UI.refreshLoot = function () { calls++; return orig.apply(this, arguments); };
+  window.UI.update();
+  window.UI.refreshLoot = orig;
+  if (calls !== 0) throw new Error("UI.update refreshed loot " + calls + " times");
+});
+
+check("backup reminder fires once and records its time", () => {
+  const s = G().state;
+  s.meta.lastExportAt = 0; s.meta.lastBackupReminderAt = 0;
+  s.totals.raids = Math.max(10, s.totals.raids || 0);
+  window.UI.maybeBackupReminder();
+  const first = s.meta.lastBackupReminderAt;
+  if (!(first > 0)) throw new Error("reminder time not set");
+  window.UI.maybeBackupReminder();
+  if (s.meta.lastBackupReminderAt !== first) throw new Error("reminder repeated immediately");
+});
+
+check("battery saver caps visual frames near 30fps", () => {
+  const orig = window.Render.frame; let n = 0;
+  window.Render.frame = function (dt) { n++; return orig.call(this, dt); };
+  const prev = G().state.settings.batterySaver;
+  G().state.settings.batterySaver = true;
+  driveFrames(60);
+  G().state.settings.batterySaver = prev;
+  window.Render.frame = orig;
+  if (n < 28 || n > 32) throw new Error("rendered " + n + " frames in 60x16ms");
+});
+
 driveFrames(10);
 
-console.log("\n== CHECKS ==");
-checks.forEach((c) => console.log("  " + c));
-console.log("\n== ERRORS (" + errors.length + ") ==");
-errors.forEach((e) => console.log("  " + e.split("\n")[0]));
-const cp = checks.filter((c) => c.startsWith("✓")).length;
-console.log("\nSMOKE: " + cp + "/" + checks.length + " checks passed, " + errors.length + " errors\n");
-process.exit(errors.length || cp < checks.length ? 1 : 0);
+function acheck(name, fn) {
+  return Promise.resolve().then(fn).then(
+    () => checks.push("✓ " + name),
+    (e) => { checks.push("✗ " + name + " — " + e.message); errors.push(name + ": " + e.stack); }
+  );
+}
+
+async function runAsyncChecks() {
+  const C = window.Cloud, U = window.UI;
+  const orig = {
+    ensureConfig: C.ensureConfig, connect: C.connect, save: C.save, load: C.load,
+    configured: C.configured, reload: U.reload,
+  };
+  const hadCap = "Capacitor" in window;
+  const origCap = window.Capacitor;
+  const code = "ABCD-EFGH-IJKL-MNOP";
+  let reloads = 0;
+  U.reload = function () { reloads++; };
+  const input = doc.getElementById("cloudCode");
+
+  try {
+    await acheck("native reminders schedule 14 daily + 8 storm slots and offline", async () => {
+      const scheduled = [], cancelled = [];
+      window.Capacitor = {
+        isNativePlatform: () => true,
+        Plugins: { LocalNotifications: {
+          checkPermissions: async () => ({ display: "granted" }),
+          createChannel: async () => {},
+          cancel: async (o) => { o.notifications.forEach((n) => cancelled.push(n.id)); },
+          schedule: async (o) => { o.notifications.forEach((n) => scheduled.push(n)); },
+        } },
+      };
+      const st = { settings: { notifications: true }, meta: {} };
+      await window.Notify.sync(st);
+      const daily = scheduled.filter((n) => n.id >= 1100 && n.id < 1200);
+      const storm = scheduled.filter((n) => n.id >= 1200 && n.id < 1300);
+      if (daily.length !== 14 || storm.length !== 8) throw new Error("scheduled daily=" + daily.length + " storm=" + storm.length);
+      if (!scheduled.every((n) => n.schedule && n.schedule.at.getTime() > Date.now() && n.channelId === "vikingraid_reminders")) throw new Error("bad reminder payload");
+      scheduled.length = 0;
+      await window.Notify.scheduleOffline(st);
+      if (scheduled.length !== 1 || scheduled[0].id !== 1003) throw new Error("offline reminder not scheduled");
+      if (Math.abs(scheduled[0].schedule.at.getTime() - Date.now() - window.CONFIG.NOTIFY_OFFLINE_READY_MIN * 60000) > 2000) throw new Error("offline delay wrong");
+      scheduled.length = 0;
+      await window.Notify.scheduleOffline({ settings: { notifications: true }, meta: { challengeWeek: "2026-12-21" } });
+      if (scheduled.length !== 0) throw new Error("offline reminder scheduled during challenge");
+      scheduled.length = 0;
+      await window.Notify.sync({ settings: { notifications: false }, meta: {} });
+      if (scheduled.length !== 0 || !cancelled.includes(1100) || !cancelled.includes(1200) || !cancelled.includes(1003)) throw new Error("disable did not cancel all ids");
+      delete window.Capacitor;
+    });
+
+    await acheck("declined cloud connect keeps device unlinked", async () => {
+      C.clearCode(); C.ensureConfig = async () => true;
+      let confirms = 0; window.confirm = () => { confirms++; return false; };
+      C.connect = async (c) => ({ found: true, code: c, state: window.State.defaults(), updatedAt: Date.now() });
+      input.value = code;
+      await U.cloudConnect();
+      if (confirms !== 1) throw new Error("no confirmation asked");
+      if (C.isLinked() || C.getCode()) throw new Error("code linked after decline");
+    });
+
+    await acheck("cloud connect not found does not upload or link on decline", async () => {
+      C.clearCode(); C.ensureConfig = async () => true;
+      let saves = 0, confirms = 0;
+      window.confirm = () => { confirms++; return false; };
+      C.connect = async (c) => ({ found: false, code: c });
+      C.save = async (s, c) => { saves++; return c; };
+      input.value = code;
+      await U.cloudConnect();
+      if (saves !== 0 || confirms !== 1) throw new Error("uploaded or skipped confirm: saves=" + saves + " confirms=" + confirms);
+      if (C.isLinked()) throw new Error("linked after declining create");
+    });
+
+    await acheck("cloud connect fetch failure leaves device unlinked", async () => {
+      C.clearCode(); C.ensureConfig = async () => true;
+      C.connect = async () => { throw new Error("network"); };
+      input.value = code;
+      await U.cloudConnect();
+      if (C.isLinked()) throw new Error("linked after failed fetch");
+    });
+
+    await acheck("declined cloud download keeps local progress and link", async () => {
+      C.clearCode(); C.setCode("AAAA-BBBB-CCCC-DDDD");
+      const beforeGold = G().state.gold, beforeReloads = reloads;
+      window.confirm = () => false;
+      const remote = window.State.defaults(); remote.gold = 424242;
+      C.load = async (c) => ({ state: remote, code: c, updatedAt: Date.now() });
+      input.value = code;
+      await U.cloudDownload();
+      if (G().state.gold !== beforeGold || reloads !== beforeReloads) throw new Error("local state replaced after decline");
+      if (C.getCode() !== "AAAA-BBBB-CCCC-DDDD") throw new Error("link changed after decline: " + C.getCode());
+    });
+
+    await acheck("New Code fills the input without linking", async () => {
+      C.clearCode(); input.value = "";
+      doc.getElementById("cloudNewCode").dispatchEvent(new window.Event("click", { bubbles: true }));
+      const gen = input.value;
+      if (!/^[A-HJ-NP-Z2-9]{4}(-[A-HJ-NP-Z2-9]{4}){3}$/.test(gen)) throw new Error("bad generated code: " + gen);
+      if (C.isLinked()) throw new Error("New Code linked before Upload");
+    });
+
+    await acheck("newer cloud save blocks auto-upload until resolved", async () => {
+      const st = G().state;
+      C.setCode(code); C.configured = () => true;
+      st.meta.lastSaved = Date.now();
+      C.load = async (c) => ({ state: window.State.defaults(), code: c, updatedAt: Date.now() + 60000 });
+      const remote = await C.checkNewer(st);
+      if (!remote || C.remoteNewer !== true) throw new Error("remoteNewer not set");
+      let saves = 0; C.save = async (s, c) => { saves++; return c; };
+      C.autosave(st);
+      if (saves !== 0) throw new Error("autosave overwrote newer cloud save");
+      C.load = async (c) => ({ state: window.State.defaults(), code: c, updatedAt: 0 });
+      await C.checkNewer(st);
+      if (C.remoteNewer !== false) throw new Error("remoteNewer stayed set for older remote");
+    });
+
+    await acheck("failed upload keeps the old link; successful upload links new code", async () => {
+      C.clearCode(); C.setCode("AAAA-BBBB-CCCC-DDDD"); C.ensureConfig = async () => true;
+      C.save = async () => { throw new Error("network"); };
+      input.value = "WXYZ-2345-ABCD-6789";
+      await U.cloudUpload();
+      if (C.getCode() !== "AAAA-BBBB-CCCC-DDDD") throw new Error("link changed after failed upload: " + C.getCode());
+      C.save = async (s, c) => { C.remoteNewer = false; return C.normalizeCode(c); };
+      await U.cloudUpload();
+      if (C.getCode() !== "WXYZ-2345-ABCD-6789") throw new Error("new code not linked after upload: " + C.getCode());
+    });
+
+    await acheck("erase all progress clears the cloud link", async () => {
+      C.setCode(code);
+      let confirms = 0; window.confirm = () => { confirms++; return true; };
+      const beforeReloads = reloads;
+      U.confirmWipe();
+      if (confirms !== 1) throw new Error("wipe confirmation missing");
+      if (C.isLinked()) throw new Error("cloud link survived wipe");
+      if (reloads !== beforeReloads + 1) throw new Error("reload not requested");
+      window.confirm = () => false;
+    });
+  } finally {
+    C.ensureConfig = orig.ensureConfig; C.connect = orig.connect; C.save = orig.save; C.load = orig.load;
+    C.configured = orig.configured; C.remoteNewer = false;
+    U.reload = orig.reload; window.confirm = () => false;
+    if (hadCap) window.Capacitor = origCap; else { try { delete window.Capacitor; } catch (e) {} }
+  }
+  driveFrames(5);
+}
+
+runAsyncChecks().then(function () {
+  console.log("\n== CHECKS ==");
+  checks.forEach((c) => console.log("  " + c));
+  console.log("\n== ERRORS (" + errors.length + ") ==");
+  errors.forEach((e) => console.log("  " + e.split("\n")[0]));
+  const cp = checks.filter((c) => c.startsWith("✓")).length;
+  console.log("\nSMOKE: " + cp + "/" + checks.length + " checks passed, " + errors.length + " errors\n");
+  process.exit(errors.length || cp < checks.length ? 1 : 0);
+});
