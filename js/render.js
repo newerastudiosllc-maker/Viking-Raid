@@ -25,6 +25,8 @@
   let lightning = 0;
   let lightningTimer = 2 + Math.random() * 4;
   let shockwaves = [];
+  // Battle scene state: visible combatants and attack animations.
+  let combat = { playerSwing: 0, enemySwing: 0, crewTimer: 0, enemyTimer: 0 };
 
   function loadImage(name, src) {
     const im = new Image();
@@ -186,6 +188,17 @@
   }
   Render.formatNum = formatNum;
 
+  // Trigger a visible player strike (tap / ability burst).
+  Render.swingPlayer = function () { combat.playerSwing = Math.max(combat.playerSwing, 0.22); };
+  Render.swingEnemy = function () { combat.enemySwing = Math.max(combat.enemySwing, 0.22); };
+  // Reset battle-scene state on village/region change or new run.
+  Render.resetCombat = function () {
+    combat.playerSwing = 0;
+    combat.enemySwing = 0;
+    combat.crewTimer = 0;
+    combat.enemyTimer = 0;
+  };
+
   // ---- Main frame --------------------------------------------------
   Render.frame = function (dtMs) {
     const dt = Math.min(0.05, dtMs / 1000);
@@ -211,6 +224,8 @@
     drawWeather(dt, reduced);
     drawTarget(v, dt);
     drawShip(dt);
+    updateCombat(v, dt);
+    drawCombatants(v);
     drawAuras(dt);
 
     // particles (reduced motion skips the heavy burst trails, keeps damage numbers)
@@ -517,6 +532,117 @@
     if (frac > 0.5) return "#5fd17a";
     if (frac > 0.25) return "#e0c14a";
     return "#e0533d";
+  }
+
+  // --- Battle scene: visible combatants & attack animations ---------
+  function updateCombat(v, dt) {
+    const s = G.state;
+    const d = G.derived;
+    // decay swings
+    if (combat.playerSwing > 0) combat.playerSwing = Math.max(0, combat.playerSwing - dt * 2.2);
+    if (combat.enemySwing > 0) combat.enemySwing = Math.max(0, combat.enemySwing - dt * 2.2);
+    // crew attack rhythm: a visible strike on each crew interval
+    if (d && s) {
+      combat.crewTimer += dt;
+      const iv = Math.max(0.35, d.crewInterval || 1);
+      if (combat.crewTimer >= iv) {
+        combat.crewTimer = 0;
+        combat.playerSwing = Math.max(combat.playerSwing, 0.2);
+        const cx = W / 2, cy = H * 0.42;
+        const reducedFx = !!(s.settings && (s.settings.reducedFx || s.settings.batterySaver));
+        if (G.fx && !reducedFx) G.fx.burst(cx, cy, "#9fe8ff", 6);
+      }
+    }
+    // enemy attack rhythm: a visible swing on a steady cadence
+    combat.enemyTimer += dt;
+    if (combat.enemyTimer >= 1.1) {
+      combat.enemyTimer = 0;
+      Render.swingEnemy();
+    }
+  }
+
+  function drawCombatants(v) {
+    if (!v) return;
+    const cx = W / 2, cy = H * 0.42;
+    const baseR = Math.min(W, H) * (v.isBoss ? 0.26 : 0.2);
+    const reduced = G.state && G.state.settings && (G.state.settings.reducedFx || G.state.settings.batterySaver);
+
+    // Viking warrior on the left
+    const vx = W * 0.16;
+    const vy = cy + baseR * 0.9;
+    const bob = reduced ? 0 : Math.sin(time * 3) * 3;
+    const swing = combat.playerSwing;
+    // body
+    ctx.save();
+    ctx.translate(vx, vy + bob);
+    // shadow
+    ctx.fillStyle = "rgba(0,0,0,0.35)";
+    ctx.beginPath(); ctx.ellipse(0, baseR * 0.55, baseR * 0.45, baseR * 0.12, 0, 0, Math.PI * 2); ctx.fill();
+    // legs
+    ctx.fillStyle = "#3a2a1a";
+    ctx.fillRect(-baseR * 0.18, baseR * 0.05, baseR * 0.12, baseR * 0.5);
+    ctx.fillRect(baseR * 0.06, baseR * 0.05, baseR * 0.12, baseR * 0.5);
+    // torso (hero image if available)
+    const himg = images.hero;
+    if (himg && imgReady.hero) {
+      const iw = baseR * 1.1, ih = baseR * 1.5;
+      ctx.drawImage(himg, -iw / 2, -ih * 0.85, iw, ih);
+    } else {
+      ctx.fillStyle = "#5a7a9a";
+      ctx.fillRect(-baseR * 0.35, -baseR * 0.7, baseR * 0.7, baseR * 0.8);
+    }
+    // sword arm swing
+    ctx.save();
+    const ang = swing > 0 ? -0.9 + (1 - swing / 0.22) * 1.6 : -0.4;
+    ctx.translate(baseR * 0.35, -baseR * 0.25);
+    ctx.rotate(ang);
+    ctx.strokeStyle = "#cfd8e3";
+    ctx.lineWidth = Math.max(2, baseR * 0.06);
+    ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(baseR * 0.9, 0); ctx.stroke();
+    // blade edge
+    ctx.strokeStyle = "#fff";
+    ctx.lineWidth = Math.max(1, baseR * 0.02);
+    ctx.beginPath(); ctx.moveTo(baseR * 0.1, -baseR * 0.04); ctx.lineTo(baseR * 0.9, -baseR * 0.04); ctx.stroke();
+    ctx.restore();
+    ctx.restore();
+
+    // attack slash from viking to target when swinging
+    if (swing > 0.02 && !reduced) {
+      const a = 1 - swing / 0.22;
+      ctx.globalAlpha = Math.max(0, 0.9 - a * 0.9);
+      ctx.strokeStyle = "#9fe8ff";
+      ctx.lineWidth = Math.max(2, baseR * 0.08);
+      ctx.beginPath();
+      ctx.moveTo(vx + baseR * 0.6, vy - baseR * 0.2);
+      ctx.quadraticCurveTo(cx - baseR * 0.6, cy - baseR * 0.6, cx - baseR * 0.2, cy);
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
+
+    // Enemy raider on the right (boss = larger, redder)
+    const ex = W * 0.84;
+    const ey = cy + baseR * 0.9;
+    const ebob = reduced ? 0 : Math.sin(time * 2.6 + 1) * 3;
+    const eswing = combat.enemySwing;
+    ctx.save();
+    ctx.translate(ex, ey + ebob);
+    // shadow
+    ctx.fillStyle = "rgba(0,0,0,0.35)";
+    ctx.beginPath(); ctx.ellipse(0, baseR * 0.55, baseR * 0.45, baseR * 0.12, 0, 0, Math.PI * 2); ctx.fill();
+    // body silhouette
+    ctx.fillStyle = v.isBoss ? "#5a1a1a" : "#3a3a3a";
+    ctx.beginPath(); ctx.arc(0, -baseR * 0.85, baseR * 0.32, 0, Math.PI * 2); ctx.fill(); // head
+    ctx.fillRect(-baseR * 0.32, -baseR * 0.55, baseR * 0.64, baseR * 0.85); // body
+    // weapon arm swing toward player/ship
+    ctx.save();
+    const eang = eswing > 0 ? 0.9 - (1 - eswing / 0.22) * 1.6 : 0.4;
+    ctx.translate(-baseR * 0.3, -baseR * 0.2);
+    ctx.rotate(eang);
+    ctx.strokeStyle = v.isBoss ? "#ff6a4a" : "#caa24a";
+    ctx.lineWidth = Math.max(2, baseR * 0.06);
+    ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(-baseR * 0.9, 0); ctx.stroke();
+    ctx.restore();
+    ctx.restore();
   }
 
   function drawTarget(v, dt) {

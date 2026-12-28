@@ -76,7 +76,7 @@ ok("boss flagged", G.village.isBoss === true);
 ok("boss hp huge vs normal", G.village.maxHp > Sys.genVillage(0, 0).maxHp * 4);
 
 console.log("\n== Region scaling ==");
-ok("region 3 hp >> region 0", F.villageHp(3, 0) > F.villageHp(0, 0) * 50);
+ok("region 3 hp >> region 0", F.villageHp(3, 0) > F.villageHp(0, 0) * 15);
 
 console.log("\n== Prestige ==");
 st.highestRegion = CONFIG.SAGA_MIN_REGION;
@@ -589,6 +589,102 @@ console.log("\n== Valhalla Ascension (meta-prestige) ==");
     const imp = State.importCode(State.exportCode(old));
     return imp && imp.valhalla && imp.valhalla.marks === 0;
   })());
+})();
+
+console.log("\n== Returning-player catch-up ==");
+(function () {
+  // Welcome-back boost
+  Sys.init(State.defaults());
+  const shortRep = Sys.applyOffline(2 * 3600 * 1000);
+  ok("short break gives no welcome boost", !!shortRep && !shortRep.welcomeBoost && G.state.welcomeBack.until === 0);
+  Sys.init(State.defaults());
+  const before = Date.now();
+  const longRep = Sys.applyOffline(30 * 3600 * 1000);
+  ok("long break grants a 30-minute welcome boost", !!longRep && !!longRep.welcomeBoost && longRep.welcomeBoost.minutes === CONFIG.WELCOME_BACK_BOOST_MIN && longRep.welcomeBoost.bonusPct === 50 && longRep.welcomeBoost.until > before);
+  ok("welcome boost gives +50% while active", Sys.welcomeBoostLeft() > 0 && Sys.welcomeBoostMult() === 1.5);
+  G.state.welcomeBack.until = Date.now() - 1;
+  ok("welcome boost ends when its timer runs out", Sys.welcomeBoostLeft() === 0 && Sys.welcomeBoostMult() === 1);
+  Sys.init(State.defaults());
+  const deferredRep = Sys.applyOffline(30 * 3600 * 1000, null, { deferBoost: true });
+  ok("deferred welcome boost waits for first play", !!deferredRep && !!deferredRep.welcomeBoost && deferredRep.welcomeBoost.deferred === true && Sys.welcomeBoostLeft() === 0 && G.state.welcomeBack.pending === CONFIG.WELCOME_BACK_BOOST_MIN * 60000);
+  const untilAfterStart = Sys.activateWelcomeBoost();
+  ok("starting play activates the full welcome boost", untilAfterStart > Date.now() && Sys.welcomeBoostLeft() > (CONFIG.WELCOME_BACK_BOOST_MIN - 1) * 60000 && G.state.welcomeBack.pending === 0);
+
+  function clearDelta(boost) {
+    const s = State.defaults(); Sys.init(s);
+    s.welcomeBack.until = boost ? Date.now() + 60000 : 0;
+    G.village.gold = 1000; G.village.xp = 20;
+    const g0 = s.gold, x0 = s.xp;
+    G.village.hp = 0; Sys.clearVillage();
+    return { gold: s.gold - g0, xp: s.xp - x0 };
+  }
+  const baseClear = clearDelta(false), boostClear = clearDelta(true);
+  ok("welcome boost raises raid gold by about 50%", Math.abs(boostClear.gold / baseClear.gold - 1.5) < 0.06);
+  ok("welcome boost raises raid XP by about 50%", Math.abs(boostClear.xp / baseClear.xp - 1.5) < 0.06);
+
+  // Mimir's Vigil boon extends the offline cap
+  Sys.init(State.defaults());
+  ok("offline cap starts at 8h", Sys.offlineCapHours() === 8);
+  const r12base = Sys.applyOffline(12 * 3600 * 1000);
+  ok("12h break is capped at 8h by default", !!r12base && r12base.capped === true && Math.abs(r12base.seconds - 8 * 3600) < 1 && r12base.capHours === 8);
+  G.state.valhalla.marks = 100;
+  ok("Mimir's Vigil boon can be bought", Sys.buyBoon("vigil") === true && Sys.boonRank("vigil") === 1);
+  ok("Mimir's Vigil adds 8h to the offline cap per rank", Sys.offlineCapHours() === 16);
+  const r12vigil = Sys.applyOffline(12 * 3600 * 1000);
+  ok("12h break counts in full with Mimir's Vigil", !!r12vigil && r12vigil.timeCapped === false && Math.abs(r12vigil.seconds - 12 * 3600) < 1 && r12vigil.capHours === 16);
+  Sys.init(State.defaults());
+  const baseOff = Sys.applyOffline(8 * 3600 * 1000);
+  Sys.init(State.defaults());
+  G.state.valhalla.boons.vigil = 1;
+  const vigilOff = Sys.applyOffline(16 * 3600 * 1000);
+  ok("Mimir's Vigil raises real offline gold and XP", !!baseOff && !!vigilOff && baseOff.gold > 0 && vigilOff.gold > baseOff.gold * 1.9 && vigilOff.xp > baseOff.xp * 1.9);
+  Sys.init(State.defaults());
+  G.state.valhalla.boons.vigil = 3;
+  const vigilOff32 = Sys.applyOffline(32 * 3600 * 1000);
+  ok("max Mimir's Vigil pays out four times the base offline reward", !!vigilOff32 && vigilOff32.gold >= baseOff.gold * 3.9 && vigilOff32.xp >= baseOff.xp * 3.9);
+  for (let i = 0; i < 10; i++) Sys.buyBoon("vigil");
+  ok("Mimir's Vigil caps at rank 3 and 32h", Sys.boonRank("vigil") === 3 && DATA.BOON_BY_ID.vigil.max === 3 && Sys.offlineCapHours() === 32);
+  const r40 = Sys.applyOffline(40 * 3600 * 1000);
+  ok("40h break caps at 32h with max Mimir's Vigil", !!r40 && r40.capped === true && Math.abs(r40.seconds - 32 * 3600) < 1 && !!r40.welcomeBoost);
+
+  // Limited daily streak repair
+  const s = State.defaults(); Sys.init(s);
+  const day0 = Date.UTC(2026, 11, 21, 12); // Monday
+  Sys.dailyRollover(day0);
+  s.dailies.streak = 4;
+  s.dailies.quests.forEach((q) => { q.claimed = true; });
+  const day3 = day0 + 3 * 86400000;
+  Sys.dailyRollover(day3);
+  ok("missed days break the streak and offer a repair", s.dailies.streak === 0 && !!s.dailies.repair && s.dailies.repair.streak === 5 && s.dailies.repair.missedDays === 2);
+  ok("one streak repair is available each UTC week", Sys.streakRepairsLeft(day3) === 1);
+  const rr = Sys.repairDailyStreak(day3);
+  ok("repair restores the broken streak", !!rr && rr.streak === 5 && s.dailies.streak === 5 && s.dailies.repair === null);
+  ok("repair uses the weekly limit", Sys.streakRepairsLeft(day3) === 0 && Sys.repairDailyStreak(day3) === null);
+  s.dailies.quests.forEach((q) => { q.claimed = true; });
+  const day5 = day3 + 2 * 86400000;
+  Sys.dailyRollover(day5);
+  ok("no second repair in the same week", s.dailies.streak === 0 && !s.dailies.repair);
+  s.dailies.quests.forEach((q) => { q.claimed = true; });
+  const day7 = Date.UTC(2026, 11, 28, 12); // Monday next week
+  Sys.dailyRollover(day7);
+  ok("repair allowance resets in the next UTC week", Sys.streakRepairsLeft(day7) === 1 && !!s.dailies.repair && s.dailies.repair.streak === 1 && s.dailies.repair.missedDays === 1);
+  const rr2 = Sys.repairDailyStreak(day7);
+  ok("next week's repair works once", !!rr2 && rr2.streak === 1 && s.dailies.streak === 1 && Sys.streakRepairsLeft(day7) === 0);
+
+  const s2 = State.defaults(); Sys.init(s2);
+  Sys.dailyRollover(day0);
+  s2.dailies.streak = 3;
+  Sys.dailyRollover(day0 + 86400000);
+  ok("an uncompleted day breaks the streak with a repair offer", !!s2.dailies.repair && s2.dailies.repair.streak === 3 && s2.dailies.repair.missedDays === 1 && s2.dailies.streak === 0);
+  s2.dailies.quests.forEach((q) => { q.claimed = true; });
+  Sys.dailyRollover(day0 + 2 * 86400000);
+  ok("an unused repair offer stays open through the week", !!s2.dailies.repair && s2.dailies.repair.streak === 3 && s2.dailies.streak === 1);
+  const rr3 = Sys.repairDailyStreak(day0 + 2 * 86400000);
+  ok("repair restores the older streak after a new day starts", !!rr3 && rr3.streak === 3 && s2.dailies.streak === 3 && s2.dailies.repair === null && s2.streakRepair.used === 1);
+
+  const old = State.defaults(); delete old.welcomeBack; delete old.streakRepair;
+  const healed = State.heal(old);
+  ok("old saves heal catch-up fields", !!healed.welcomeBack && healed.welcomeBack.until === 0 && healed.welcomeBack.pending === 0 && !!healed.streakRepair && healed.streakRepair.used === 0);
 })();
 
 console.log("\n== Save / load ==");

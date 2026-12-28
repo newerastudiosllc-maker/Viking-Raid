@@ -18,7 +18,7 @@ ever-greater power. The world scales endlessly — there is always a harder shor
 | **Loops** | A tight core loop (raid → loot → upgrade → harder raid) layered over a long-loop prestige ("Saga") system and an offline/idle loop. |
 | **Systematic** | Every number derives from `config.js` formulas. Stats, upgrades, abilities, and Saga bonuses compose multiplicatively. Save/export/import are deterministic. |
 | **Leveling** | Chieftain XP/levels grant allocatable stat points (Strength, Leadership, Vitality, Fortune) plus ability unlocks. |
-| **Difficulty scaling** | Region HP grows ~4.35× per tier; enemy defense scales to create real "walls" that demand upgrades. Endless procedural regions. |
+| **Difficulty scaling** | Region HP grows ~2.6× per tier from a higher base HP, with a shorter first shore and tougher bosses; enemy defense scales to create real "walls" that demand upgrades. Endless procedural regions. |
 | **Visually appealing** | Canvas-rendered animated scenes, HP rings, damage floaters, particle bursts, screen shake, ability auras, procedural SFX, and AI-generated Norse art. |
 
 ---
@@ -27,7 +27,7 @@ ever-greater power. The world scales endlessly — there is always a harder shor
 
 - **🎒 Loot & rarity** — Villages and Boss Lairs drop equippable gear across **6 rarity tiers** (Common → Mythic), each with 1–4 rolled affixes (tap dmg, crew dmg, ship HP, crit, crit dmg, gold, regen, flat power). Fortune acts as **Magic Find**, shifting drops toward higher rarities. Four slots: Weapon, Helm, Armor, Relic.
 - **🔮 Rune-crafting / Enchanting** — Salvage unwanted items into **Runes** (also dropped by bosses), then spend Runes + gold to **Enchant** any item, raising its level and scaling every affix. A second resource economy layered on top of gold.
-- **📜 Daily Saga Quests** — Three rotating daily objectives (raid, defeat bosses, strike, plunder, forge, enchant) with progress tracking, a **streak** system, and rewards in runes, gold, and Saga shards. Resets at UTC midnight. A 📜 button in the HUD shows a badge when a quest is claimable.
+- **📜 Daily Saga Quests** — Three rotating daily objectives (raid, defeat bosses, strike, plunder, forge, enchant) with progress tracking, a **streak** system, and rewards in runes, gold, and Saga shards. Resets at UTC midnight. A 📜 button in the HUD shows a badge when a quest is claimable. If a streak breaks, you can repair it **once per UTC week** from the Daily Quests window; the offer stays open through that week until used.
 
 Every equipment bonus feeds directly back into the derived-stat formulas, so the gear you find and forge changes your real combat numbers.
 
@@ -39,10 +39,14 @@ Every equipment bonus feeds directly back into the derived-stat formulas, so the
 - **☁ Optional cloud save** — link a 16-character sync code across two devices (Firebase anonymous auth + Firestore, no account or email). Nothing loads until you link a code. After linking, the game checks for a newer cloud save at boot, and auto-upload pauses while a newer cloud copy is waiting. Erase All Progress disconnects the local link; the cloud copy stays. Full setup is below.
 - **🔔 Local reminders** — optional reminders for daily quest resets, the Friday Rune Storm, and the Away Report after 2 hours away. Uses Capacitor Local Notifications on Android and the browser Notification API on web. No server or push service. On Android, schedules repeat even while the app is closed (14 days of daily reminders and 8 weeks of storm reminders are laid out each time the app opens, and refreshed on each open). On the web, reminders fire only while the page or installed app stays open, and are rebuilt on each open.
 - **Accessibility & comfort** — **Reduce Motion** turns off screen shake, burst particles, flashes, and ambient CSS animation; **Battery Saver** caps visual rendering at 30fps (on any screen refresh rate), lowers pixel density, and thins weather; **Haptics** can be turned off; every rarity has a distinct glyph (● ◆ ▲ ★ ✦ ✹) so rarity never depends on color alone.
+- **Next goal guide** — a small card on the raid screen points to the closest ability, unit, or Set Sail unlock, region boss, or upgrade. Its button jumps straight to the right tab or opens the Saga Chart.
+- **Returning-player catch-up** — a break of 24h or more grants a 30-minute **Welcome-back boost** (+50% gold and XP from raids); its timer starts when you begin play. **Mimir's Vigil** (Valhalla boon) adds +8h to the offline progress cap per rank, up to 32h, and raises offline rewards in step. A broken daily streak can be repaired once per UTC week in the Daily Quests window; the offer stays open through that week until used, and the repair restores the streak you had before the break.
+- **Android Back button** — Back closes the onboarding coach, the top open window (Settings, Saga Chart, Daily Quests, and other modals), or a non-Raid tab. On the Raid screen, Back asks before leaving the app, then saves your progress. Uses `@capacitor/app` on Android.
+- **New version ready notice** — the game checks for a new offline cache at launch and whenever the app returns to the foreground. When one finishes installing, a "New version ready — Reload" bar stays in the HUD until you reload. Reload saves your progress, waits for the new service worker to take control, then reloads once. First installs show no notice. This notice is for the web/PWA build; native Android updates come from the Play Store.
 - **Loot lock & comparison** — lock items so bulk salvage and auto-salvage skip them. Selecting an item shows the real change to Tap Damage, Crew DPS, Longship HP, Crit, Gold, Regen, and Damage Reduction before you equip it.
 - **⚔ Weekly Saga Challenge** — a fresh deterministic run each UTC week with the same starting gold and seeded world for everyone. No offline progress and no prestige: the score is how deep you raid. Best runs are kept per week and produce a shareable code such as `VRWC-261221-R4-V7-L18`.
 - **Optimized art** — runtime scenes, portraits, logo, map, and icons ship as WebP (~1.6 MB total instead of ~27 MB of PNG). The PNG sources were removed; `scripts/screenshot.js` now reads the WebP files.
-- **Automated balance bot** — `npm run balance` simulates a simple active player through the early/mid regions and flags stalls, retreat-heavy walls, and trivial regions. CI runs it with `--strict` so a stall (or another strict failure) fails the build.
+- **Automated balance bot** — `npm run balance` simulates an active player through 12 regions: upgrades and units, abilities and Ragnarök, enchanting, prestige into Saga, and ascension into Valhalla for boons. It flags stalls, retreat-heavy walls, and trivial early regions. CI runs it with `--strict` so a stall, wall, or easy early region fails the build.
 
 ---
 
@@ -70,7 +74,7 @@ Every equipment bonus feeds directly back into the derived-stat formulas, so the
 - **AAA feedback pass** — emblem **shatter debris** (heavy spinning stone shards with gravity) on every clear, a cinematic **rarity-colored drop banner** for Epic+ loot (slide-punch scale animation, glow matched to rarity), and a **gold-counter pop** whenever plunder lands.
 - **🏛️ Hall of Legends** — a collection log carved in stone: every jarl slain (name + kill count), every rarity tier discovered, every village curse faced, rolled into a Legend score. Undiscovered entries show as ??? to tease completionists.
 - **🌩 Rune Storms** — weekend events (Fri–Sun UTC) with zero backend: 5 storms rotate deterministically by UTC week, identical for every player worldwide. Gold Gale (+50% gold), Wyrd Tide (+15% drops), Blood Moon (+30% damage/+25% XP), Rune Rain (double boss runes), Allfather's Eye (a bit of everything). Glowing violet HUD banner with live countdown.
-- **⚡ Valhalla Ascension** — the layer above Saga: every 25 lifetime Saga Shards earn a **Mark of Valhalla**. Ascending sacrifices your *entire* Saga (shards, boon levels, current run) for Marks to spend on godly powers that never reset: Odin's Wrath (+25% all damage/rank), Freyja's Favor (+30% gold/rank), Heimdall's Sight (+15% prestige shards/rank), Thor's Vigor (−10% ship damage/rank). The three-layer loop: run → Saga → Valhalla.
+- **⚡ Valhalla Ascension** — the layer above Saga: every 25 lifetime Saga Shards earn a **Mark of Valhalla**. Ascending sacrifices your *entire* Saga (shards, boon levels, current run) for Marks to spend on 5 godly powers that never reset: Odin's Wrath (+25% all damage/rank), Freyja's Favor (+30% gold/rank), Heimdall's Sight (+15% prestige shards/rank), Thor's Vigor (−10% ship damage/rank), and Mimir's Vigil (+8h offline progress cap/rank). The three-layer loop: run → Saga → Valhalla.
 
 ---
 
@@ -83,7 +87,7 @@ Every equipment bonus feeds directly back into the derived-stat formulas, so the
 - Spend gold in **🔨 The Forge** on 7 compounding upgrades (buy ×1 / ×10 / MAX).
 - Level up in **🧔 Hero** and spend stat points; unlock & fire **Abilities** (🔥 Berserker, 🛡️ Shield Wall, 📯 Raid Horn, ⚡ Valkyrie's Wrath).
 - Reach Region 3 to **🌀 Set Sail** (prestige): reset progress for **💎 Saga Shards** that buy **permanent** multipliers.
-- Your warband keeps raiding while you're away — collect the **Away Report** on return.
+- Your warband keeps raiding while you're away — collect the **Away Report** on return. Come back after 24h or more for a 30-minute welcome-back boost.
 
 ---
 
@@ -92,7 +96,7 @@ Every equipment bonus feeds directly back into the derived-stat formulas, so the
 1. **Micro-loop (seconds):** tap → damage → clear village → loot → next target.
 2. **Mid-loop (minutes):** gold → Forge upgrades & Hero stats → break through region walls & bosses → new region.
 3. **Macro-loop (hours):** prestige into Saga Shards → permanent boons → climb faster & deeper each cycle.
-4. **Idle-loop (offline):** crew auto-plunders at 45% efficiency (capped at 8h) — always progressing.
+4. **Idle-loop (offline):** crew auto-plunders at 45% efficiency (capped at 8h, or up to 32h with Mimir's Vigil) — always progressing.
 
 ---
 
@@ -116,9 +120,9 @@ python3 -m http.server 8080
 ```bash
 npm install            # pulls jsdom for the DOM test
 npm test               # runs both suites
-#   • test_logic.js  — 198 core-simulation assertions (combat, leveling, upgrades, loot, runes, daily quests, combo, achievements, modifiers, Ragnarök, boss mechanics, warband units, expedition routes, saga chart map, plunder frenzy, hall of legends, rune storms, valhalla ascension, prestige, offline, save backup/recovery, loot locks/compare, weekly challenge)
-#   • dom_smoke.js   — 67 full-runtime checks in a real DOM (jsdom) with mocked canvas/audio
-npm run balance        # optional balance report (bot playtest; add --strict to fail on stalls)
+#   • test_logic.js  — 226 core-simulation assertions (combat, leveling, upgrades, loot, runes, daily quests, combo, achievements, modifiers, Ragnarök, boss mechanics, warband units, expedition routes, saga chart map, plunder frenzy, hall of legends, rune storms, valhalla ascension, returning-player catch-up, prestige, offline, save backup/recovery, loot locks/compare, weekly challenge)
+#   • dom_smoke.js   — 76 full-runtime checks in a real DOM (jsdom) with mocked canvas/audio
+npm run balance        # optional balance report (bot plays to region 12 through prestige and Valhalla; add --strict to fail on stalls, walls, or easy early regions)
 ```
 
 ---
@@ -212,7 +216,9 @@ Viking-Raid/
 │  ├─ notify.js             # Local reminders (Capacitor Local Notifications / Web Notifications)
 │  ├─ cloud.js              # Optional Firebase cloud save sync
 │  ├─ cloud-config.example.js # Copy to js/cloud-config.js (gitignored) to enable cloud save
-│  ├─ ui.js                 # DOM UI controller (HUD, panels, modals)
+│  ├─ ui.js                 # DOM UI controller (HUD, panels, modals, Back handling)
+│  ├─ back.js               # Android Back button (Capacitor App plugin)
+│  ├─ update.js             # Service-worker update notice + safe reload
 │  └─ main.js               # Bootstrap, fixed-timestep loop, event wiring
 ├─ scripts/build-web.js     # Copies the game into ./www for Capacitor
 ├─ scripts/balance-sim.js   # Automated balance bot / wall detector
@@ -226,7 +232,10 @@ Viking-Raid/
 
 All balance lives in **`js/config.js`**. Key levers:
 
-- `VILLAGE_HP_REGION_GROWTH` (4.35) — steepness of difficulty walls between regions.
+- `VILLAGE_BASE_HP` (280) and `VILLAGE_HP_REGION_GROWTH` (2.6) — starting village health and the rise between region tiers.
+- `VILLAGE_FIRST_REGION_HP_MULT` (0.35) — makes the first shore shorter before the climb starts.
+- `VILLAGE_HP_PER_INDEX` (0.2) — extra health for later villages in a region, including the boss.
+- `BOSS_HP_MULT` (12) — boss health multiplier over a normal village.
 - `VILLAGE_*_GROWTH` — gold/XP/dps curves.
 - `XP_GROWTH` (1.165) — leveling pace.
 - `UPG_COST_GROWTH` — how fast upgrades get expensive.
@@ -248,6 +257,8 @@ save always faces the same sequence — fair and reproducible.
 - ✅ Optional Firebase cloud save (sync code, cross-device; needs your Firebase config)
 - ✅ Local reminders for daily quests, Rune Storms, and Away Report
 - ✅ Accessibility/comfort: Reduce Motion, Battery Saver, haptics toggle, rarity glyphs
+- ✅ Android Back handling and "New version ready" reload notice
+- ✅ Returning-player catch-up: welcome-back boost, Mimir's Vigil boon, weekly streak repair
 - ✅ Loot lock + real stat comparison
 - ✅ Weekly Saga Challenge with deterministic seed and shareable score code
 - ✅ WebP runtime art pass + automated balance bot

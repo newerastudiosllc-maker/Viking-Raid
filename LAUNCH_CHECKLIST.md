@@ -28,7 +28,7 @@ Legend: ✅ already done in this repo · 🔲 your action · 💰 may cost money
 | Plunder Frenzy momentum system + AAA feedback pass (shatter debris, drop banners, gold pop) | ✅ |
 | Hall of Legends collection log (jarls, rarities, curses, Legend score) | ✅ |
 | Rune Storms weekend events (5 rotating, deterministic, no backend) | ✅ |
-| Valhalla Ascension meta-prestige (Marks + 4 permanent godly boons) | ✅ |
+| Valhalla Ascension meta-prestige (Marks + 5 permanent godly boons) | ✅ |
 | Rolling save backup + recovery + export reminder | ✅ |
 | Optional cloud save sync (sync codes; needs your Firebase project) | ✅ |
 | Local reminders (daily quests, Rune Storm, Away Report) via Capacitor Local Notifications | ✅ |
@@ -36,10 +36,14 @@ Legend: ✅ already done in this repo · 🔲 your action · 💰 may cost money
 | Cloud safety note | ℹ️ Codes link only after a confirmed download or successful upload. Auto-upload pauses when a newer cloud save exists. Erase All Progress unlinks this device but keeps the cloud copy. |
 | Accessibility: Reduce Motion, Battery Saver, haptics toggle, rarity glyphs | ✅ |
 | Loot lock + stat comparison | ✅ |
+| Next goal guide (closest unlock, boss, or upgrade with shortcut) | ✅ |
+| Android Back button (closes overlays/tabs, returns to raid, asks before exit) | ✅ |
+| "New version ready" reload notice when the offline cache updates | ✅ |
+| Returning-player catch-up (welcome-back boost, Mimir's Vigil offline cap boon, weekly streak repair) | ✅ |
 | Weekly Saga Challenge (deterministic seed, shareable score code) | ✅ |
 | Optimized WebP runtime art (~1.6 MB vs ~27 MB PNG) | ✅ |
-| Automated balance bot (`npm run balance`) | ✅ |
-| Tests (`npm test` → 265 checks, 0 errors) | ✅ |
+| Automated balance bot (`npm run balance`) — plays to region 12 using abilities, enchanting, prestige, and Valhalla | ✅ |
+| Tests (`npm test` → 302 checks, 0 errors) | ✅ |
 | Balance gate in CI (`npm run balance -- --strict`) | ✅ |
 
 ---

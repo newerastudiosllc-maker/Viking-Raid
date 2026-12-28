@@ -17,18 +17,24 @@
     // --- Loop timing --------------------------------------------------
     TICK_HZ: 20,                     // simulation ticks per second
     RENDER_HZ: 60,                   // target render fps
-    OFFLINE_CAP_HOURS: 8,            // max offline progress credited
+    OFFLINE_CAP_HOURS: 8,            // base offline progress cap (boon extends it)
     OFFLINE_EFFICIENCY: 0.45,        // crew fights at 45% strength while away
+
+    // --- Returning-player catch-up -----------------------------------
+    WELCOME_BACK_MIN_HOURS: 24,      // away at least this long grants a boost
+    WELCOME_BACK_BOOST_MIN: 30,      // welcome-back boost length
+    WELCOME_BACK_BONUS: 0.5,         // +50% gold and XP while active
 
     // --- Region / raid structure -------------------------------------
     VILLAGES_PER_REGION: 10,         // last one of each region is the Boss Lair
     BOSS_INDEX: 9,                   // 0-based index of the boss within a region
 
     // --- Village HP / reward scaling ---------------------------------
-    VILLAGE_BASE_HP: 14,
-    VILLAGE_HP_REGION_GROWTH: 4.35,  // HP multiplier gained per region tier
-    VILLAGE_HP_PER_INDEX: 0.16,      // additive growth as you clear a region
-    BOSS_HP_MULT: 7.0,
+    VILLAGE_BASE_HP: 280,
+    VILLAGE_HP_REGION_GROWTH: 2.6,   // HP multiplier gained per region tier
+    VILLAGE_FIRST_REGION_HP_MULT: 0.35, // shorter first shore before the climb starts
+    VILLAGE_HP_PER_INDEX: 0.2,       // additive growth as you clear a region
+    BOSS_HP_MULT: 12.0,
 
     VILLAGE_BASE_GOLD: 7,
     VILLAGE_GOLD_GROWTH: 1.52,
@@ -146,6 +152,7 @@
     // --- Daily Saga quests -------------------------------------------
     DAILY_QUEST_COUNT: 3,
     DAILY_RESET_UTC: true,         // roll over at UTC midnight (stable globally)
+    DAILY_STREAK_REPAIRS_PER_WEEK: 1, // max broken streaks repaired per UTC week
 
     // --- Combo (rewards active tapping) ------------------------------
     COMBO_WINDOW_MS: 2200,         // idle time before combo resets
@@ -246,7 +253,8 @@
 
     // Region HP multiplier for region tier r (0-indexed)
     regionHpMul(r) {
-      return Math.pow(CONFIG.VILLAGE_HP_REGION_GROWTH, r);
+      const first = r === 0 ? CONFIG.VILLAGE_FIRST_REGION_HP_MULT : 1;
+      return Math.pow(CONFIG.VILLAGE_HP_REGION_GROWTH, r) * first;
     },
 
     // Village base stats for a given region index + position

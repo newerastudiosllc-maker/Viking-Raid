@@ -53,6 +53,9 @@
     return total;
   }
   Sys.boonBonus = boonBonus;
+  Sys.offlineCapHours = function () {
+    return CONFIG.OFFLINE_CAP_HOURS + boonBonus("offline");
+  };
 
   // ===========================================================
   //  LOOT & EQUIPMENT
@@ -300,11 +303,16 @@
   // ===========================================================
   //  DAILY SAGA QUESTS
   // ===========================================================
-  Sys.todayKey = function () {
-    const d = new Date();
+  Sys.todayKey = function (now) {
+    const d = new Date(now != null ? now : Date.now());
     return d.getUTCFullYear() + "-" + (d.getUTCMonth() + 1) + "-" + d.getUTCDate();
   };
-  Sys.genDailies = function () {
+  function dayNumber(key) {
+    const p = String(key || "").split("-").map(Number);
+    if (p.length !== 3 || !p[0] || !p[1] || !p[2]) return null;
+    return Math.floor(Date.UTC(p[0], p[1] - 1, p[2]) / 86400000);
+  }
+  Sys.genDailies = function (now) {
     const s = G.state;
     const pool = DATA.DAILY_POOL.slice();
     const quests = [];
@@ -323,22 +331,63 @@
     }
     const prevStreak = s.dailies ? s.dailies.streak : 0;
     return {
-      date: Sys.todayKey(),
+      date: Sys.todayKey(now),
       counters: { raids: 0, bosses: 0, taps: 0, gold: 0, upgrades: 0, enchants: 0 },
       quests: quests,
       streak: prevStreak,
+      repair: null,
     };
   };
-  Sys.dailyRollover = function () {
+  Sys.streakRepairsLeft = function (now) {
     const s = G.state;
-    if (!s.dailies) { s.dailies = Sys.genDailies(); return; }
-    if (s.dailies.date !== Sys.todayKey()) {
-      const allClaimed = s.dailies.quests.length > 0 && s.dailies.quests.every((q) => q.claimed);
-      const newStreak = allClaimed ? (s.dailies.streak || 0) + 1 : 0;
-      s.dailies = Sys.genDailies();
-      s.dailies.streak = newStreak;
-      G.emit("newDay");
+    if (!s) return 0;
+    const wk = State.weekKey(now);
+    const used = s.streakRepair && s.streakRepair.week === wk ? (s.streakRepair.used || 0) : 0;
+    return Math.max(0, CONFIG.DAILY_STREAK_REPAIRS_PER_WEEK - used);
+  };
+  Sys.dailyRollover = function (now) {
+    const s = G.state;
+    const today = Sys.todayKey(now);
+    if (!s.dailies) { s.dailies = Sys.genDailies(now); return; }
+    if (s.dailies.date === today) return;
+    const prev = s.dailies;
+    const week = State.weekKey(now);
+    const oldDay = dayNumber(prev.date);
+    const newDay = dayNumber(today);
+    const gap = oldDay != null && newDay != null ? Math.max(1, newDay - oldDay) : 1;
+    const allClaimed = prev.quests && prev.quests.length > 0 && prev.quests.every((q) => q.claimed);
+    const prevStreak = prev.streak || 0;
+    const repairsLeft = Sys.streakRepairsLeft(now);
+    let newStreak = 0;
+    // An unused repair offer stays open through the same UTC week.
+    let repair = prev.repair && prev.repair.week === week && repairsLeft > 0 ? prev.repair : null;
+    if (gap === 1 && allClaimed) {
+      newStreak = prevStreak + 1;
+    } else {
+      const brokenAt = allClaimed ? prevStreak + 1 : prevStreak;
+      if (brokenAt > 0 && repairsLeft > 0 && (!repair || brokenAt > repair.streak)) {
+        repair = { streak: brokenAt, missedDays: Math.max(1, gap - (allClaimed ? 1 : 0)), week: week };
+      }
     }
+    if (repair && newStreak >= repair.streak) repair = null;
+    s.dailies = Sys.genDailies(now);
+    s.dailies.streak = newStreak;
+    s.dailies.repair = repair;
+    G.emit("newDay", { repair: repair });
+  };
+  Sys.repairDailyStreak = function (now) {
+    const s = G.state;
+    if (!s || !s.dailies || !s.dailies.repair) return null;
+    if (Sys.streakRepairsLeft(now) <= 0) return null;
+    const wk = State.weekKey(now);
+    if (s.dailies.repair.week && s.dailies.repair.week !== wk) return null;
+    if (!s.streakRepair || s.streakRepair.week !== wk) s.streakRepair = { week: wk, used: 0 };
+    s.streakRepair.used = (s.streakRepair.used || 0) + 1;
+    const restored = Math.max(s.dailies.streak || 0, s.dailies.repair.streak || 0);
+    s.dailies.streak = restored;
+    s.dailies.repair = null;
+    G.emit("dailyRepair", { streak: restored });
+    return { streak: restored, repairsLeft: Sys.streakRepairsLeft(now) };
   };
   Sys.daily = function (track, amount) {
     const s = G.state;
@@ -510,6 +559,7 @@
     const prevRegion = G.runtime ? G.runtime.lastRegion : region;
     const v = Sys.genVillage(region, index);
     G.village = v;
+    if (global.Render && global.Render.resetCombat) global.Render.resetCombat();
     if (G.runtime) {
       G.runtime.lastRegion = region;
       if (v.isBoss) G.runtime.bossBanner = 1.5;
@@ -715,8 +765,9 @@
     v.hp = 0;
 
     const storm = Sys.activeStorm();
-    const goldGain = Math.ceil(v.gold * G.derived.goldMult * (1 + s.hornGoldBuff) * Sys.frenzyGoldMult() * (storm ? storm.gold : 1));
-    const xpGain = Math.ceil(v.xp * (storm ? storm.xp : 1));
+    const wb = Sys.welcomeBoostMult();
+    const goldGain = Math.ceil(v.gold * G.derived.goldMult * (1 + s.hornGoldBuff) * Sys.frenzyGoldMult() * (storm ? storm.gold : 1) * wb);
+    const xpGain = Math.ceil(v.xp * (storm ? storm.xp : 1) * wb);
     s.gold += goldGain;
     s.xp += xpGain;
     s.totals.goldEarned += goldGain;
@@ -762,7 +813,7 @@
 
     // treasure cache village: bonus plunder + runes (map reward)
     if (Sys.isCacheVillage(v.region, v.index)) {
-      const cacheGold = Math.ceil(F.villageGold(v.region, v.index) * CONFIG.CACHE_GOLD_FACTOR * G.derived.goldMult);
+      const cacheGold = Math.ceil(F.villageGold(v.region, v.index) * CONFIG.CACHE_GOLD_FACTOR * G.derived.goldMult * wb);
       const cacheRunes = CONFIG.CACHE_RUNES_BASE + Math.floor(v.region * CONFIG.CACHE_RUNES_REGION);
       s.gold += cacheGold;
       s.totals.goldEarned += cacheGold;
@@ -775,7 +826,7 @@
 
     // region conquered: the Jarl's chest — huge gold + guaranteed item
     if (wasBoss) {
-      const chestGold = Math.ceil(F.villageGold(v.region, v.index) * CONFIG.REGION_CHEST_GOLD_FACTOR * G.derived.goldMult);
+      const chestGold = Math.ceil(F.villageGold(v.region, v.index) * CONFIG.REGION_CHEST_GOLD_FACTOR * G.derived.goldMult * wb);
       s.gold += chestGold;
       s.totals.goldEarned += chestGold;
       const chestItem = Sys.genItem(v.region, { rarityBonus: CONFIG.LOOT_BOSS_RARITY_BONUS + CONFIG.REGION_CHEST_RARITY_BONUS });
@@ -1142,6 +1193,7 @@
     } else if (id === "berserk" || id === "valkyrie") {
       if (G.fx) G.fx.abilityAura(id);
     }
+    if (global.Render && global.Render.swingPlayer) global.Render.swingPlayer();
     G.emit("ability", id);
     return true;
   };
@@ -1202,24 +1254,68 @@
     return true;
   };
 
-  // --- Offline progress --------------------------------------------
-  Sys.applyOffline = function (offlineMs) {
-    const capped = Math.min(offlineMs, CONFIG.OFFLINE_CAP_HOURS * 3600 * 1000);
+  // --- Returning-player catch-up & offline progress -----------------
+  Sys.activateWelcomeBoost = function (now) {
+    const w = G.state && G.state.welcomeBack;
+    if (!w || !(w.pending > 0)) return 0;
+    const t = now != null ? now : Date.now();
+    w.until = Math.max(w.until || 0, t + w.pending);
+    w.pending = 0;
+    return w.until;
+  };
+  Sys.welcomeBoostLeft = function (now) {
+    const w = G.state && G.state.welcomeBack;
+    if (!w || !w.until) return 0;
+    const t = now != null ? now : Date.now();
+    return Math.max(0, w.until - t);
+  };
+  Sys.welcomeBoostMult = function (now) {
+    return Sys.welcomeBoostLeft(now) > 0 ? 1 + CONFIG.WELCOME_BACK_BONUS : 1;
+  };
+
+  Sys.applyOffline = function (offlineMs, now, opts) {
+    const t = now != null ? now : Date.now();
+    const capHours = Sys.offlineCapHours();
+    const capped = Math.min(offlineMs, capHours * 3600 * 1000);
     const seconds = capped / 1000;
     if (seconds < 10) return null;
     const d = ensureDerived();
     const crew = d.crewDps * CONFIG.OFFLINE_EFFICIENCY;
-    let gold = crew * seconds;
-    // cap to a sane multiple of current village value
-    const cap = F.villageGold(G.state.region, G.state.villageIndex) * 60;
-    if (gold > cap) gold = cap;
-    gold = Math.floor(gold);
+    const rawGold = crew * seconds;
+    // 60 villages at 8h, raised in step with Mimir's Vigil so longer breaks pay out more.
+    const cap = F.villageGold(G.state.region, G.state.villageIndex) * 60 * (capHours / CONFIG.OFFLINE_CAP_HOURS);
+    const valueCapped = rawGold > cap;
+    const gold = Math.floor(valueCapped ? cap : rawGold);
     const xp = Math.floor(gold * 0.5);
     G.state.gold += gold;
     G.state.xp += xp;
     G.state.totals.goldEarned += gold;
     Sys.checkLevel();
-    return { seconds: seconds, gold: gold, xp: xp, capped: capped < offlineMs };
+    let welcomeBoost = null;
+    if (!G.challengeActive && offlineMs >= CONFIG.WELCOME_BACK_MIN_HOURS * 3600 * 1000) {
+      const w = G.state.welcomeBack || (G.state.welcomeBack = { until: 0, pending: 0 });
+      const durationMs = CONFIG.WELCOME_BACK_BOOST_MIN * 60000;
+      const deferred = !!(opts && opts.deferBoost);
+      if (deferred) w.pending = Math.max(w.pending || 0, durationMs);
+      else w.until = Math.max(w.until || 0, t + durationMs);
+      welcomeBoost = {
+        minutes: CONFIG.WELCOME_BACK_BOOST_MIN,
+        bonusPct: Math.round(CONFIG.WELCOME_BACK_BONUS * 100),
+        until: deferred ? 0 : w.until,
+        deferred: deferred,
+      };
+    }
+    const timeCapped = capped < offlineMs;
+    return {
+      seconds: seconds,
+      gold: gold,
+      xp: xp,
+      capped: timeCapped || valueCapped,
+      timeCapped: timeCapped,
+      valueCapped: valueCapped,
+      capHours: capHours,
+      welcomeBoost: welcomeBoost,
+    };
   };
 
   // expose helpers

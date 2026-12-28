@@ -235,6 +235,7 @@
       { id: "favor",  name: "Freyja's Favor",   icon: "🌺", desc: "+30% gold plundered per rank. Forever.",          cost: 1, growth: 2.0, max: 5, perRank: 0.30, kind: "gold" },
       { id: "sight",  name: "Heimdall's Sight", icon: "👁️", desc: "+15% Saga Shards on prestige per rank. Forever.", cost: 2, growth: 1.8, max: 5, perRank: 0.15, kind: "shards" },
       { id: "vigor",  name: "Thor's Vigor",     icon: "🔨", desc: "-10% ship damage taken per rank. Forever.",       cost: 2, growth: 2.2, max: 3, perRank: 0.10, kind: "guard" },
+      { id: "vigil",  name: "Mimir's Vigil",    icon: "🌙", desc: "+8h max offline progress per rank. Forever.",      cost: 2, growth: 2.0, max: 3, perRank: 8, kind: "offline" },
     ],
     BOON_BY_ID: {},
 

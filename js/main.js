@@ -25,7 +25,7 @@
       SFX.setEnabled(G.state.settings.sfx);
       if (loaded.restoredFromBackup) UI.recoveryNotice = "⚠ Your save was damaged. Restored from the latest backup.";
       if (loaded.offlineMs > 60000) {
-        offlineReport = Sys.applyOffline(loaded.offlineMs);
+        offlineReport = Sys.applyOffline(loaded.offlineMs, null, { deferBoost: true });
       }
     } else {
       Sys.init(State.defaults());
@@ -39,6 +39,7 @@
     UI.applyComfort();
     if (window.Notify) Notify.sync(G.state);
     UI.checkCloudNewer();
+    if (window.Back) Back.init();
 
     // autosave (plus optional cloud auto-upload)
     setInterval(function () {
@@ -69,7 +70,7 @@
       if (window.Notify) { Notify.cancelOffline(); Notify.sync(G.state); }
       const away = Date.now() - hiddenAt;
       if (hiddenAt && away > 60000 && !G.challengeActive) {
-        const rep = Sys.applyOffline(away);
+        const rep = Sys.applyOffline(away, null, { deferBoost: true });
         if (rep) UI.showOffline(rep);
       }
       hiddenAt = 0;
@@ -135,7 +136,8 @@
     });
     G.on("newDay", function () {
       SFX.level();
-      UI.toast("📜 New daily Saga quests available!", 2800);
+      const repair = G.state.dailies && G.state.dailies.repair;
+      UI.toast(repair ? "📜 New daily quests! 💔 Streak broken — repair it in Daily Quests." : "📜 New daily Saga quests available!", repair ? 3600 : 2800);
       if (window.Notify) Notify.sync(G.state);
     });
     G.on("dailyClaim", function () { SFX.level(); });

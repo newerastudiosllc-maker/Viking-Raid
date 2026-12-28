@@ -13,6 +13,10 @@
   let toastTimer = null;
   let abilityEls = {};
   let selectedUid = null;
+  let nextGoalState = null;
+  let goalRefreshAt = 0;
+  let goalKey = "";
+  let modalStack = [];
   UI.recoveryNotice = null;
   UI.cloudNewer = false;
 
@@ -36,6 +40,8 @@
       menuBtn: $("menuBtn"),
       stage: $("stage"),
       abilities: $("abilities"),
+      nextGoal: $("nextGoal"), ngIcon: $("ngIcon"), ngKind: $("ngKind"),
+      ngTitle: $("ngTitle"), ngDetail: $("ngDetail"), ngGo: $("ngGo"),
       panel: $("panel"),
       panelForge: $("panelForge"), panelHero: $("panelHero"),
       panelSaga: $("panelSaga"),
@@ -52,11 +58,12 @@
       hallBtn: $("hallBtn"), modalHall: $("modalHall"), hallClose: $("hallClose"),
       achList: $("achList"), achCount: $("achCount"), achClose: $("achClose"),
       dailyBtn: $("dailyBtn"), modalDaily: $("modalDaily"),
-      dailyList: $("dailyList"), dailyStreak: $("dailyStreak"), dailyClose: $("dailyClose"),
+      dailyList: $("dailyList"), dailyStreak: $("dailyStreak"), dailyRepair: $("dailyRepair"), dailyClose: $("dailyClose"),
       modalRoute: $("modalRoute"), routeList: $("routeList"),
       mapBtn: $("mapBtn"), modalMap: $("modalMap"), mapTrail: $("mapTrail"),
       mapRegionName: $("mapRegionName"), mapProgress: $("mapProgress"), mapClose: $("mapClose"),
       stormBanner: $("stormBanner"), stormIcon: $("stormIcon"), stormName: $("stormName"), stormTimer: $("stormTimer"),
+      boostBanner: $("boostBanner"), boostText: $("boostText"), boostTimer: $("boostTimer"),
       onboarding: $("onboarding"), obIcon: $("obIcon"), obTitle: $("obTitle"),
       obText: $("obText"), obNext: $("obNext"), obSkip: $("obSkip"), obDots: $("obDots"),
       unspent: $("unspentPts"), statList: $("statList"),
@@ -78,6 +85,7 @@
     document.querySelectorAll("#tabs .tab").forEach(function (btn) {
       btn.addEventListener("click", function () { UI.setTab(btn.dataset.tab); });
     });
+    if (el.ngGo) el.ngGo.addEventListener("click", UI.goalGo);
 
     // splash
     el.startBtn.addEventListener("click", UI.startGame);
@@ -209,6 +217,7 @@
     const y = (e.clientY - r.top);
     SFX.resume();
     Sys.tap(x, y);
+    if (window.Render && Render.swingPlayer) Render.swingPlayer();
     SFX.tap(false);
   }
 
@@ -225,11 +234,14 @@
     if (name === "hero") { $("panelHero").style.display = "block"; UI.refreshHero(); }
     if (name === "loot") { $("panelLoot").style.display = "block"; UI.refreshLoot(); }
     if (name === "saga") { $("panelSaga").style.display = "block"; UI.refreshSaga(); }
+    if (name === "raid") UI.refreshNextGoal(true);
+    else if (el.nextGoal) el.nextGoal.classList.remove("show");
   };
 
   // --- Start from splash -------------------------------------------
   UI.startGame = function () {
     UI.started = true;
+    Sys.activateWelcomeBoost();
     SFX.resume();
     if (window.Music && G.state.settings.music) Music.setEnabled(true);
     el.splash.classList.add("hidden");
@@ -495,7 +507,7 @@
     Object.keys(CONFIG.ABILITIES).forEach(function (id) {
       const a = CONFIG.ABILITIES[id];
       const unlocked = s.level >= a.unlockLevel;
-      h += '<div class="ab-info' + (unlocked ? "" : " locked") + '">' +
+      h += '<div class="ab-info' + (unlocked ? "" : " locked") + '" data-ab="' + id + '">' +
         '<span class="ab-info-icon">' + a.icon + '</span>' +
         '<div><b>' + a.name + '</b> ' + (unlocked ? "" : '<i>(unlocks Lv ' + a.unlockLevel + ')</i>') +
         '<div class="ab-info-desc">' + a.desc + ' <span class="muted">CD ' + a.cooldownS + 's</span></div></div></div>';
@@ -748,6 +760,31 @@
     const d = s.dailies;
     if (!d) { el.dailyList.innerHTML = ""; return; }
     el.dailyStreak.textContent = d.streak || 0;
+    if (el.dailyRepair) {
+      const left = Sys.streakRepairsLeft();
+      if (d.repair && left > 0) {
+        const missed = d.repair.missedDays
+          ? (d.repair.missedDays === 1 ? "1 day" : d.repair.missedDays + " days") + " missed · "
+          : "";
+        el.dailyRepair.style.display = "block";
+        el.dailyRepair.innerHTML =
+          '<span class="dr-copy">💔 Your <b>' + d.repair.streak + '-day</b> streak broke. <span class="dr-left">' +
+            missed + left + " repair" + (left === 1 ? "" : "s") + " left this week" +
+          '</span></span>' +
+          '<button id="dailyRepairBtn" class="dr-btn" type="button">Repair streak</button>';
+        const rb = el.dailyRepair.querySelector("#dailyRepairBtn");
+        if (rb) rb.addEventListener("click", function () {
+          const r = Sys.repairDailyStreak();
+          if (r) { SFX.level(); UI.toast("🔥 Streak repaired! Back to " + r.streak + ".", 2400); }
+          else SFX.error();
+          UI.refreshDailies();
+          updateDailyBadge();
+        });
+      } else {
+        el.dailyRepair.style.display = "none";
+        el.dailyRepair.innerHTML = "";
+      }
+    }
     let html = "";
     d.quests.forEach(function (q, i) {
       const prog = Math.min(q.goal, q.progress || 0);
@@ -778,7 +815,8 @@
   function updateDailyBadge() {
     const s = G.state;
     if (!s || !s.dailies || !el.dailyBtn) { if (el.dailyBtn) el.dailyBtn.classList.remove("badge"); return; }
-    const any = s.dailies.quests.some(function (q) { return !q.claimed && (q.progress || 0) >= q.goal; });
+    const any = s.dailies.quests.some(function (q) { return !q.claimed && (q.progress || 0) >= q.goal; }) ||
+      (!!s.dailies.repair && Sys.streakRepairsLeft() > 0);
     el.dailyBtn.classList.toggle("badge", any);
   }
 
@@ -902,6 +940,146 @@
     if (UI.refreshCloud) UI.refreshCloud();
   };
 
+  // --- Next goal guide ---------------------------------------------
+  // Pick the closest one of: next ability/unit unlock, Set Sail unlock,
+  // region boss (or the boss you are fighting), or next upgrade.
+  // Progress is a 0..1 fraction; ties keep the earlier candidate
+  // (unlock, then boss, then upgrade).
+  UI.getNextGoal = function (s, inChallenge) {
+    s = s || (global.G && G.state);
+    if (!s) return null;
+    const inCh = inChallenge == null ? !!(global.G && G.challengeActive) : !!inChallenge;
+    const level = s.level || 1;
+    const gold = s.gold || 0;
+    const candidates = [];
+
+    Object.keys(CONFIG.ABILITIES).forEach(function (id) {
+      const a = CONFIG.ABILITIES[id];
+      if (level >= a.unlockLevel) return;
+      const left = a.unlockLevel - level;
+      candidates.push({
+        kind: "unlock", icon: a.icon, title: a.name,
+        detail: "Lv " + a.unlockLevel + " · " + left + " level" + (left === 1 ? "" : "s") + " to go",
+        action: "hero", button: "Hero", selector: '.ab-info[data-ab="' + id + '"]',
+        aria: "Open Hero for " + a.name,
+        progress: level / a.unlockLevel,
+      });
+    });
+    DATA.UNITS.forEach(function (u) {
+      if (level >= u.unlockLevel) return;
+      const left = u.unlockLevel - level;
+      candidates.push({
+        kind: "unlock", icon: u.emoji || "⚜️", title: u.name,
+        detail: "Lv " + u.unlockLevel + " · " + left + " level" + (left === 1 ? "" : "s") + " to go",
+        action: "forge", button: "Forge", selector: '.upg[data-unit="' + u.id + '"]',
+        aria: "Open Forge for " + u.name,
+        progress: level / u.unlockLevel,
+      });
+    });
+    if (!inCh && (s.highestRegion || 0) < CONFIG.SAGA_MIN_REGION) {
+      const region = s.region || 0;
+      candidates.push({
+        kind: "unlock", icon: "🌀", title: "Set Sail",
+        detail: "Reach Region " + (CONFIG.SAGA_MIN_REGION + 1) + " · now Region " + (region + 1),
+        action: "saga", button: "Saga", selector: ".saga-banner",
+        aria: "Open Saga for Set Sail",
+        progress: Math.min(1, region / CONFIG.SAGA_MIN_REGION),
+      });
+    }
+    const idx = s.villageIndex || 0;
+    const atBoss = idx >= CONFIG.BOSS_INDEX;
+    const left = Math.max(0, CONFIG.BOSS_INDEX - idx);
+    candidates.push({
+      kind: "boss", icon: "☠", title: "", region: s.region || 0,
+      detail: atBoss ? "Boss lair · Defeat for the Jarl's Chest"
+        : "Village " + (idx + 1) + "/" + CONFIG.VILLAGES_PER_REGION + " · " + left + " to go",
+      action: "map", button: "Map",
+      progress: atBoss ? 1 : idx / CONFIG.BOSS_INDEX,
+    });
+    let bestUpg = null;
+    DATA.UPGRADES.forEach(function (u) {
+      const lvl = (s.upgrades && s.upgrades[u.id]) || 0;
+      const cost = Sys.upgradeCost(u.id, lvl);
+      if (!(cost > 0)) return;
+      const rem = Math.max(0, Math.ceil(cost - gold));
+      const progress = Math.min(1, gold / cost);
+      const cand = { id: u.id, level: lvl, cost: cost, rem: rem, progress: progress };
+      const tied = bestUpg && Math.abs(progress - bestUpg.progress) <= 1e-9;
+      if (!bestUpg || progress > bestUpg.progress + 1e-9 ||
+          (tied && (lvl < bestUpg.level || (lvl === bestUpg.level && cost < bestUpg.cost)))) {
+        bestUpg = cand;
+      }
+    });
+    if (bestUpg) {
+      const def = DATA.UPGRADES.find(function (u) { return u.id === bestUpg.id; });
+      candidates.push({
+        kind: "upgrade", icon: def.icon, title: def.name,
+        detail: "Lv " + bestUpg.level + (bestUpg.rem <= 0 ? " · Ready · 🪙" + fmt(bestUpg.cost)
+          : " · 🪙" + fmt(bestUpg.cost) + " · " + fmt(bestUpg.rem) + " to go"),
+        action: "forge", button: "Forge", selector: '.upg[data-id="' + def.id + '"]',
+        aria: "Open Forge for " + def.name,
+        progress: bestUpg.progress,
+      });
+    }
+
+    let best = null;
+    candidates.forEach(function (c) {
+      if (!best || c.progress > best.progress + 1e-9) best = c;
+    });
+    if (best && best.kind === "boss") {
+      // Build the boss name only when the boss goal wins.
+      best.title = Sys.genVillage(best.region, CONFIG.BOSS_INDEX).name;
+      best.aria = "Open Saga chart for " + best.title;
+      delete best.region;
+    }
+    return best;
+  };
+
+  UI.refreshNextGoal = function (force) {
+    if (!el.nextGoal) return;
+    if (tab !== "raid") { el.nextGoal.classList.remove("show"); return; }
+    const now = Date.now();
+    if (!force && goalRefreshAt && now - goalRefreshAt < 400) return;
+    goalRefreshAt = now;
+    const goal = UI.getNextGoal(G.state, G.challengeActive);
+    nextGoalState = goal;
+    if (!goal) { el.nextGoal.classList.remove("show"); return; }
+    const key = goal.kind + "|" + goal.icon + "|" + goal.title + "|" + goal.detail + "|" + goal.button + "|" + goal.action + "|" + (goal.aria || "");
+    if (key !== goalKey) {
+      goalKey = key;
+      el.ngIcon.textContent = goal.icon;
+      el.ngKind.textContent = goal.kind;
+      el.ngTitle.textContent = goal.title;
+      el.ngDetail.textContent = goal.detail;
+      el.ngGo.textContent = goal.button;
+      el.ngGo.setAttribute("aria-label", goal.aria || goal.button);
+    }
+    el.nextGoal.classList.add("show");
+  };
+
+  UI.focusGoalTarget = function (selector) {
+    if (!selector) return;
+    const node = document.querySelector(selector);
+    if (!node) return;
+    node.classList.add("goal-focus");
+    if (typeof node.scrollIntoView === "function") {
+      try {
+        node.scrollIntoView({ block: "center", behavior: document.body.classList.contains("reduce-motion") ? "auto" : "smooth" });
+      } catch (e) {}
+    }
+    setTimeout(function () { node.classList.remove("goal-focus"); }, 1800);
+  };
+
+  UI.goalGo = function () {
+    const goal = nextGoalState;
+    if (!goal) return;
+    if (goal.action === "map") { UI.showMap(); return; }
+    if (goal.action === "forge") UI.setTab("forge");
+    else if (goal.action === "hero") UI.setTab("hero");
+    else if (goal.action === "saga") UI.setTab("saga");
+    UI.focusGoalTarget(goal.selector);
+  };
+
   // --- Per-frame HUD update ----------------------------------------
   UI.update = function () {
     const s = G.state;
@@ -967,6 +1145,18 @@
         UI._stormSeen = null;
       }
     }
+    // welcome-back boost banner
+    if (el.boostBanner) {
+      const left = Sys.welcomeBoostLeft ? Sys.welcomeBoostLeft() : 0;
+      if (left > 0) {
+        el.boostBanner.style.display = "flex";
+        const pct = Math.round(CONFIG.WELCOME_BACK_BONUS * 100);
+        el.boostText.textContent = "🔥 WELCOME BACK +" + pct + "% GOLD & XP";
+        el.boostTimer.textContent = Math.max(1, Math.ceil(left / 60000)) + "m left";
+      } else {
+        el.boostBanner.style.display = "none";
+      }
+    }
     el.tapVal.textContent = "⚔ " + fmt(d.tapDmg);
     el.crewVal.textContent = "🪓 " + fmt(d.crewDps) + "/s";
 
@@ -1002,6 +1192,7 @@
     }
 
     if (tab === "forge") UI.refreshForge();
+    if (tab === "raid") UI.refreshNextGoal();
     updateDailyBadge();
   };
 
@@ -1147,17 +1338,77 @@
     clearTimeout(toastTimer);
     toastTimer = setTimeout(function () { el.toast.classList.remove("show"); }, ms || 1800);
   };
-  UI.openModal = function (id) { $(id).classList.add("show"); };
-  UI.closeModal = function (id) { $(id).classList.remove("show"); };
+  UI.openModal = function (id) {
+    const m = $(id);
+    if (!m) return;
+    const i = modalStack.indexOf(id);
+    if (i >= 0) modalStack.splice(i, 1);
+    modalStack.push(id);
+    m.classList.add("show");
+  };
+  UI.closeModal = function (id) {
+    const m = $(id);
+    if (m) m.classList.remove("show");
+    const i = modalStack.indexOf(id);
+    if (i >= 0) modalStack.splice(i, 1);
+    if (id === "modalOffline") Sys.activateWelcomeBoost();
+  };
+  function topOpenModal() {
+    while (modalStack.length) {
+      const id = modalStack[modalStack.length - 1];
+      const m = $(id);
+      if (m && m.classList.contains("show")) return id;
+      modalStack.pop();
+    }
+    const open = document.querySelectorAll(".modal.show");
+    return open.length ? open[open.length - 1].id : null;
+  }
+  UI.handleBack = function () {
+    if (el.onboarding && el.onboarding.classList.contains("show")) {
+      OB.skip();
+      return true;
+    }
+    const modalId = topOpenModal();
+    if (modalId) {
+      UI.closeModal(modalId);
+      return true;
+    }
+    if (tab !== "raid") {
+      UI.setTab("raid");
+      return true;
+    }
+    return false;
+  };
 
+  function formatAwayDuration(seconds) {
+    const totalMin = Math.max(1, Math.floor(seconds / 60));
+    const h = Math.floor(totalMin / 60);
+    const m = totalMin % 60;
+    if (h > 0) return h + "h" + (m ? " " + m + "m" : "");
+    return totalMin + " min";
+  }
   UI.showOffline = function (report) {
     if (!report) return;
-    const mins = Math.floor(report.seconds / 60);
-    el.offReport.innerHTML =
+    const capHours = report.capHours || CONFIG.OFFLINE_CAP_HOURS;
+    let capNote = "";
+    if (report.timeCapped || (report.capped && report.timeCapped === undefined)) capNote = " (capped at " + capHours + "h)";
+    else if (report.valueCapped) capNote = " (region reward cap)";
+    let html =
       "<h3>⚖️ Away Report</h3>" +
-      "<p>Your warband raided while you were gone for <b>" + mins + " min</b>" + (report.capped ? " (capped)" : "") + ".</p>" +
+      "<p>Your warband raided while you were gone for <b>" + formatAwayDuration(report.seconds) + "</b>" +
+      capNote + ".</p>" +
       '<div class="off-row"><span>🪙 Gold plundered</span><b>+' + fmt(report.gold) + "</b></div>" +
       '<div class="off-row"><span>⭐ Experience</span><b>+' + fmt(report.xp) + "</b></div>";
+    if (report.welcomeBoost) {
+      html += '<div class="off-boost">🔥 <b>Welcome-back boost!</b> +' + report.welcomeBoost.bonusPct +
+        "% gold and XP for " + report.welcomeBoost.minutes + " min.</div>";
+    }
+    const d = G.state && G.state.dailies;
+    if (d && d.repair && Sys.streakRepairsLeft() > 0) {
+      html += '<div class="off-note">📜 Daily streak broken at <b>' + d.repair.streak +
+        " days</b> — open Daily Quests to repair it.</div>";
+    }
+    el.offReport.innerHTML = html;
     UI.openModal("modalOffline");
   };
 

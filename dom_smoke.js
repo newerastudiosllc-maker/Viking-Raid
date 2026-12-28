@@ -39,7 +39,7 @@ let errors = [];
 window.addEventListener("error", (e) => errors.push("window.error: " + (e.error ? e.error.stack : e.message)));
 
 // ---- inject scripts in order ----
-const files = ["js/config.js", "js/data.js", "js/state.js", "js/systems.js", "js/render.js", "js/audio.js", "js/notify.js", "js/cloud.js", "js/ui.js", "js/main.js"];
+const files = ["js/config.js", "js/data.js", "js/state.js", "js/systems.js", "js/render.js", "js/audio.js", "js/notify.js", "js/cloud.js", "js/ui.js", "js/back.js", "js/update.js", "js/main.js"];
 for (const f of files) {
   const s = window.document.createElement("script");
   s.textContent = fs.readFileSync(f, "utf8");
@@ -347,10 +347,12 @@ check("hall of legends opens with sections", () => {
   doc.getElementById("hallClose").dispatchEvent(new window.Event("click", { bubbles: true }));
 });
 
-check("valhalla section renders 4 boons", () => {
+check("valhalla section renders 5 boons", () => {
   click('#tabs .tab[data-tab="saga"]');
   const boons = doc.querySelectorAll("#boonList .boon");
-  if (boons.length !== 4) throw new Error("expected 4 boons, got " + boons.length);
+  if (boons.length !== 5) throw new Error("expected 5 boons, got " + boons.length);
+  const vigil = doc.querySelector('#boonList .boon[data-id="vigil"]');
+  if (!vigil || vigil.textContent.indexOf("Mimir's Vigil") < 0 || vigil.textContent.indexOf("offline") < 0) throw new Error("Mimir's Vigil boon missing");
 });
 
 check("boon purchase flows through UI", () => {
@@ -374,7 +376,10 @@ check("loot detail shows comparison + lock button", () => {
   click('#tabs .tab[data-tab="loot"]');
   const it = window.Sys.genItem(0, {});
   it.affixes = [{ stat: "tapPct", base: 0.4, rarity: 4 }]; it.slot = "weapon";
+  const prevAuto = G().state.settings.autoEquip;
+  G().state.settings.autoEquip = false; // keep the test item in the inventory
   window.Sys._addItem(it);
+  G().state.settings.autoEquip = prevAuto;
   window.UI.refreshLoot();
   const node = doc.querySelector('.inv-item[data-uid="' + it.uid + '"]');
   if (!node) throw new Error("item not rendered");
@@ -501,6 +506,163 @@ check("battery saver caps visual frames near 30fps", () => {
   if (n < 28 || n > 32) throw new Error("rendered " + n + " frames in 60x16ms");
 });
 
+check("next goal picks nearest unlock, upgrade, boss, unit, prestige", () => {
+  const st = window.State.defaults();
+  st.level = 1; st.gold = 0; st.region = 0; st.villageIndex = 0; st.highestRegion = 0;
+  let g = window.UI.getNextGoal(st, false);
+  if (!g || g.kind !== "unlock" || g.title !== "Berserker Rage" || g.action !== "hero" || g.selector !== '.ab-info[data-ab="berserk"]') throw new Error("expected ability unlock, got " + JSON.stringify(g));
+  st.gold = 1000;
+  g = window.UI.getNextGoal(st, false);
+  if (!g || g.kind !== "upgrade" || g.title !== "Sharpened Axes" || g.action !== "forge" || g.selector !== '.upg[data-id="axe"]') throw new Error("expected ready upgrade, got " + JSON.stringify(g));
+  // Ready-upgrade tie: lowest level first, then lowest cost.
+  st.upgrades = { axe: 5 };
+  g = window.UI.getNextGoal(st, false);
+  if (!g || g.kind !== "upgrade" || g.title !== "Longship Armor") throw new Error("expected balanced ready upgrade, got " + JSON.stringify(g));
+  st.upgrades = {}; st.gold = 0; st.villageIndex = 8;
+  g = window.UI.getNextGoal(st, false);
+  if (!g || g.kind !== "boss" || g.action !== "map" || g.button !== "Map" || g.detail.indexOf("Village 9/10") < 0 || g.detail.indexOf("1 to go") < 0) throw new Error("expected boss goal, got " + JSON.stringify(g));
+  st.villageIndex = 0; st.level = 5;
+  g = window.UI.getNextGoal(st, false);
+  if (!g || g.kind !== "unlock" || g.title !== "Berserkers" || g.action !== "forge") throw new Error("expected unit unlock, got " + JSON.stringify(g));
+  st.level = 28; st.region = 1; st.highestRegion = 1;
+  g = window.UI.getNextGoal(st, false);
+  if (!g || g.kind !== "unlock" || g.title !== "Set Sail" || g.action !== "saga") throw new Error("expected Set Sail unlock, got " + JSON.stringify(g));
+  // Weekly Challenge cannot prestige, so Set Sail is suppressed.
+  g = window.UI.getNextGoal(st, true);
+  if (!g || g.title === "Set Sail" || g.kind === "unlock") throw new Error("Set Sail offered during challenge: " + JSON.stringify(g));
+  // Boss at the current target stays the goal, even with a ready upgrade.
+  st.gold = 1000; st.villageIndex = 9;
+  g = window.UI.getNextGoal(st, false);
+  if (!g || g.kind !== "boss" || g.action !== "map" || g.detail.indexOf("Boss lair") < 0 || g.title.indexOf("Lair") < 0 || g.aria.indexOf("Open Saga chart") !== 0) throw new Error("expected current boss goal, got " + JSON.stringify(g));
+});
+
+check("next goal card jumps to Forge, Hero, and Saga targets", () => {
+  const real = G().state;
+  const st = window.State.defaults(); st.level = 1; st.gold = 100;
+  G().state = st;
+  try {
+    window.UI.setTab("raid"); window.UI.refreshNextGoal(true);
+    const card = doc.getElementById("nextGoal");
+    const go = doc.getElementById("ngGo");
+    if (!card.classList.contains("show")) throw new Error("card not shown on raid");
+    if (doc.getElementById("ngTitle").textContent !== "Sharpened Axes" || go.textContent !== "Forge") throw new Error("wrong upgrade goal: " + doc.getElementById("ngTitle").textContent);
+    if (go.getAttribute("aria-label") !== "Open Forge for Sharpened Axes") throw new Error("missing upgrade aria-label: " + go.getAttribute("aria-label"));
+    go.dispatchEvent(new window.Event("click", { bubbles: true }));
+    if (doc.getElementById("panelForge").style.display !== "block") throw new Error("Forge panel not opened");
+    if (card.classList.contains("show")) throw new Error("card still shown off raid");
+    const axeCard = doc.querySelector('#forgeList .upg[data-id="axe"]');
+    if (!axeCard || !axeCard.classList.contains("goal-focus")) throw new Error("upgrade card not highlighted");
+    // Ability unlock shortcut
+    st.gold = 0; st.upgrades = {}; window.UI.setTab("raid"); window.UI.refreshNextGoal(true);
+    if (go.textContent !== "Hero") throw new Error("expected Hero shortcut, got " + go.textContent);
+    go.dispatchEvent(new window.Event("click", { bubbles: true }));
+    if (doc.getElementById("panelHero").style.display !== "block") throw new Error("Hero panel not opened");
+    const abRow = doc.querySelector('.ab-info[data-ab="berserk"]');
+    if (!abRow || !abRow.classList.contains("goal-focus")) throw new Error("ability row not highlighted");
+    // Unit unlock shortcut
+    st.level = 5; st.region = 0; st.highestRegion = 0; window.UI.setTab("raid"); window.UI.refreshNextGoal(true);
+    if (go.textContent !== "Forge" || doc.getElementById("ngTitle").textContent !== "Berserkers") throw new Error("expected unit unlock, got " + doc.getElementById("ngTitle").textContent);
+    go.dispatchEvent(new window.Event("click", { bubbles: true }));
+    const unitCard = doc.querySelector('#unitList .unit[data-unit="berserker"]');
+    if (!unitCard || !unitCard.classList.contains("goal-focus")) throw new Error("unit card not highlighted");
+    // Set Sail shortcut
+    st.level = 28; st.region = 1; st.highestRegion = 1; st.gold = 0; st.villageIndex = 0; window.UI.setTab("raid"); window.UI.refreshNextGoal(true);
+    if (go.textContent !== "Saga" || doc.getElementById("ngTitle").textContent !== "Set Sail") throw new Error("expected Set Sail goal, got " + doc.getElementById("ngTitle").textContent);
+    go.dispatchEvent(new window.Event("click", { bubbles: true }));
+    if (doc.getElementById("panelSaga").style.display !== "block") throw new Error("Saga panel not opened");
+    const sagaBanner = doc.querySelector(".saga-banner");
+    if (!sagaBanner || !sagaBanner.classList.contains("goal-focus")) throw new Error("Set Sail banner not highlighted");
+  } finally {
+    G().state = real; window.UI.setTab("raid"); window.UI.refreshNextGoal(true);
+  }
+});
+
+check("next goal boss shortcut opens Saga chart", () => {
+  const real = G().state;
+  const st = window.State.defaults(); st.level = 1; st.gold = 0; st.villageIndex = 8;
+  G().state = st;
+  try {
+    window.UI.setTab("raid"); window.UI.refreshNextGoal(true);
+    if (doc.getElementById("ngGo").textContent !== "Map") throw new Error("expected Map shortcut, got " + doc.getElementById("ngGo").textContent);
+    if (doc.getElementById("ngGo").getAttribute("aria-label").indexOf("Open Saga chart for ") !== 0) throw new Error("missing boss aria-label");
+    doc.getElementById("ngGo").dispatchEvent(new window.Event("click", { bubbles: true }));
+    if (!doc.getElementById("modalMap").classList.contains("show")) throw new Error("map modal not opened");
+    window.UI.closeModal("modalMap");
+  } finally {
+    G().state = real; window.UI.setTab("raid"); window.UI.refreshNextGoal(true);
+  }
+});
+
+check("away report shows welcome-back boost, cap, and streak repair hint", () => {
+  const real = G().state;
+  const st = window.State.defaults();
+  window.Sys.init(st);
+  st.valhalla.boons.vigil = 1;
+  const rep = window.Sys.applyOffline(30 * 3600 * 1000, null, { deferBoost: true });
+  if (!rep || !rep.welcomeBoost || rep.welcomeBoost.deferred !== true || rep.capHours !== 16 || !rep.capped || !rep.timeCapped) throw new Error("bad offline report: " + JSON.stringify(rep));
+  if (!(st.welcomeBack.pending > 0) || st.welcomeBack.until !== 0) throw new Error("welcome boost should wait for play");
+  if (!(rep.gold > 0) || rep.gold < 840) throw new Error("Mimir's Vigil offline reward too small: " + rep.gold);
+  const day0 = Date.UTC(2026, 11, 21, 12);
+  window.Sys.dailyRollover(day0);
+  st.dailies.streak = 3;
+  st.dailies.quests.forEach((q) => { q.claimed = true; });
+  window.Sys.dailyRollover(day0 + 2 * 86400000);
+  if (!st.dailies.repair) throw new Error("no repair offer for away report");
+  try {
+    window.UI.showOffline(rep);
+    const txt = doc.getElementById("offReport").textContent;
+    if (txt.indexOf("Welcome-back boost") < 0 || txt.indexOf("+50%") < 0) throw new Error("boost missing: " + txt);
+    if (txt.indexOf("capped at 16h") < 0) throw new Error("cap missing: " + txt);
+    if (txt.indexOf("repair") < 0) throw new Error("repair hint missing: " + txt);
+    window.UI.update();
+    const banner = doc.getElementById("boostBanner");
+    if (banner.style.display !== "none") throw new Error("deferred boost banner showed early");
+    window.UI.closeModal("modalOffline");
+    window.UI.update();
+    if (banner.style.display !== "flex" || banner.textContent.indexOf("WELCOME BACK") < 0 || banner.textContent.indexOf("+50%") < 0) throw new Error("boost banner missing: " + banner.textContent);
+  } finally {
+    window.UI.closeModal("modalOffline");
+    G().state = real;
+    window.Sys.init(real);
+    window.UI.setTab("raid");
+    window.UI.update();
+  }
+});
+
+check("daily modal repairs a broken streak once per week", () => {
+  const real = G().state;
+  const st = window.State.defaults();
+  window.Sys.init(st);
+  const day0 = Date.UTC(2026, 11, 21, 12);
+  window.Sys.dailyRollover(day0);
+  st.dailies.streak = 3;
+  st.dailies.quests.forEach((q) => { q.claimed = true; });
+  window.Sys.dailyRollover(day0 + 2 * 86400000);
+  try {
+    window.UI.refreshDailies();
+    window.UI.openModal("modalDaily");
+    window.UI.update();
+    const box = doc.getElementById("dailyRepair");
+    if (box.style.display === "none") throw new Error("repair box hidden");
+    const txt = box.textContent;
+    if (txt.indexOf("4-day") < 0 || txt.indexOf("1 repair left") < 0) throw new Error("repair copy: " + txt);
+    if (!doc.getElementById("dailyBtn").classList.contains("badge")) throw new Error("daily badge not shown for repair");
+    const btn = box.querySelector("#dailyRepairBtn");
+    if (!btn || btn.disabled) throw new Error("repair button missing or disabled");
+    btn.dispatchEvent(new window.Event("click", { bubbles: true }));
+    if (G().state.dailies.streak !== 4 || G().state.dailies.repair !== null) throw new Error("streak not repaired");
+    if (doc.getElementById("dailyStreak").textContent !== "4") throw new Error("streak not refreshed in UI");
+    if (box.style.display !== "none") throw new Error("repair box still shown");
+    if (window.Sys.streakRepairsLeft() !== 0) throw new Error("weekly repair not used");
+  } finally {
+    window.UI.closeModal("modalDaily");
+    G().state = real;
+    window.Sys.init(real);
+    window.UI.setTab("raid");
+    window.UI.update();
+  }
+});
+
 driveFrames(10);
 
 function acheck(name, fn) {
@@ -508,6 +670,37 @@ function acheck(name, fn) {
     () => checks.push("✓ " + name),
     (e) => { checks.push("✗ " + name + " — " + e.message); errors.push(name + ": " + e.stack); }
   );
+}
+
+function makeFakeWorker() {
+  const listeners = {};
+  const w = {
+    state: "installing",
+    addEventListener: function (ev, fn) { (listeners[ev] = listeners[ev] || []).push(fn); },
+    setState: function (s) { w.state = s; (listeners.statechange || []).forEach(function (fn) { fn(); }); },
+  };
+  return w;
+}
+function makeFakeRegistration() {
+  const listeners = {};
+  const r = {
+    installing: null, waiting: null, updates: 0,
+    addEventListener: function (ev, fn) { (listeners[ev] = listeners[ev] || []).push(fn); },
+    fire: function (ev) { (listeners[ev] || []).forEach(function (fn) { fn(); }); },
+    update: function () { r.updates++; return Promise.resolve(); },
+  };
+  return r;
+}
+function makeFakeSw(controller) {
+  const listeners = {};
+  const s = {
+    controller: controller || null,
+    registerPath: null,
+    addEventListener: function (ev, fn) { (listeners[ev] = listeners[ev] || []).push(fn); },
+    fire: function (ev) { (listeners[ev] || []).forEach(function (fn) { fn(); }); },
+    register: function (path) { s.registerPath = path; return Promise.resolve(s._reg); },
+  };
+  return s;
 }
 
 async function runAsyncChecks() {
@@ -639,6 +832,168 @@ async function runAsyncChecks() {
       if (C.isLinked()) throw new Error("cloud link survived wipe");
       if (reloads !== beforeReloads + 1) throw new Error("reload not requested");
       window.confirm = () => false;
+    });
+
+    await acheck("Back closes onboarding and top modal, returns to raid, then asks before exit", async () => {
+      try { delete window.Capacitor; } catch (e) {}
+      if (window.Back.init()) throw new Error("web Back should be a no-op without the App plugin");
+      let exitCalls = 0;
+      const app = {
+        listeners: [],
+        addListener: function (ev, cb) { this.listeners.push(ev); this.back = cb; return { remove: function () {} }; },
+        exitApp: function () { exitCalls++; return Promise.resolve(); },
+      };
+      window.Capacitor = { isNativePlatform: () => true, Plugins: { App: app } };
+      if (!window.Back.init()) throw new Error("back listener not attached");
+      if (app.listeners.length !== 1 || app.listeners[0] !== "backButton") throw new Error("wrong listener: " + app.listeners);
+      const press = () => app.back();
+      let confirms = 0, saves = 0;
+      const origConfirm = window.confirm, origSave = window.State.save;
+      window.confirm = () => { confirms++; return false; };
+      window.State.save = function (s) { saves++; return origSave(s); };
+      try {
+        U.setTab("raid");
+        G().state.onboarding.dismissed = false; G().state.onboarding.step = 0;
+        window.OB.show();
+        const ob = doc.getElementById("onboarding");
+        if (!ob.classList.contains("show")) throw new Error("onboarding not shown");
+        press();
+        if (ob.classList.contains("show")) throw new Error("back did not close onboarding");
+        if (!G().state.onboarding.dismissed) throw new Error("onboarding not dismissed");
+        if (confirms || exitCalls) throw new Error("left app while closing onboarding");
+
+        U.openModal("modalDaily");
+        U.openModal("modalSettings");
+        press();
+        if (doc.getElementById("modalSettings").classList.contains("show")) throw new Error("top modal stayed open");
+        if (!doc.getElementById("modalDaily").classList.contains("show")) throw new Error("lower modal closed too early");
+        press();
+        if (doc.getElementById("modalDaily").classList.contains("show")) throw new Error("lower modal stayed open");
+        if (confirms || exitCalls) throw new Error("left app while closing modals");
+
+        U.setTab("forge");
+        press();
+        if (!doc.querySelector('#tabs .tab[data-tab="raid"]').classList.contains("active")) throw new Error("back did not return to raid tab");
+        if (doc.getElementById("panel").style.display !== "none") throw new Error("panel still shown");
+        if (confirms || exitCalls) throw new Error("left app while on a tab");
+
+        const savesBeforeCancel = saves;
+        press();
+        if (confirms !== 1 || exitCalls || saves !== savesBeforeCancel) throw new Error("cancel exit: confirms=" + confirms + " exit=" + exitCalls + " saves=" + saves);
+
+        window.confirm = () => { confirms++; return true; };
+        press();
+        if (confirms !== 2 || exitCalls !== 1) throw new Error("confirm exit: confirms=" + confirms + " exit=" + exitCalls);
+        if (saves !== savesBeforeCancel + 1) throw new Error("state not saved before exit: saves=" + saves);
+      } finally {
+        window.confirm = origConfirm;
+        window.State.save = origSave;
+        U.closeModal("modalDaily"); U.closeModal("modalSettings");
+        U.setTab("raid");
+        doc.getElementById("onboarding").classList.remove("show");
+        try { delete window.Capacitor; } catch (e) {}
+      }
+    });
+
+    await acheck("first service-worker install shows no update notice", async () => {
+      const sw = makeFakeSw(null);
+      const reg = makeFakeRegistration();
+      sw._reg = reg;
+      const worker = makeFakeWorker();
+      const desc = Object.getOwnPropertyDescriptor(window.navigator, "serviceWorker");
+      Object.defineProperty(window.navigator, "serviceWorker", { value: sw, configurable: true });
+      try {
+        window.Update.init();
+        if (sw.registerPath !== "sw.js") throw new Error("service worker not registered: " + sw.registerPath);
+        await Promise.resolve();
+        reg.installing = worker;
+        reg.fire("updatefound");
+        worker.setState("installed");
+        const notice = doc.getElementById("updateNotice");
+        if (!notice.hidden) throw new Error("notice shown on first install");
+        sw.controller = worker;
+        worker.setState("activated");
+        sw.fire("controllerchange");
+        if (!notice.hidden) throw new Error("notice shown after first install claimed the page");
+      } finally {
+        if (desc) Object.defineProperty(window.navigator, "serviceWorker", desc);
+        else { try { delete window.navigator.serviceWorker; } catch (e) {} }
+      }
+    });
+
+    await acheck("new service worker shows notice and reload waits for control", async () => {
+      const sw = makeFakeSw({});
+      const reg = makeFakeRegistration();
+      const worker = makeFakeWorker();
+      const notice = doc.getElementById("updateNotice");
+      const btn = doc.getElementById("updateReload");
+      const desc = Object.getOwnPropertyDescriptor(window.navigator, "serviceWorker");
+      Object.defineProperty(window.navigator, "serviceWorker", { value: sw, configurable: true });
+      let reloads = 0, saves = 0;
+      const origReload = window.Update._reload, origSave = window.State.save;
+      window.Update._reload = function () { reloads++; };
+      window.State.save = function (s) { saves++; return origSave(s); };
+      try {
+        window.Update.init(reg);
+        reg.installing = worker;
+        reg.fire("updatefound");
+        window.Update.check();
+        if (reg.updates !== 1) throw new Error("Update.check did not refresh the registration");
+        doc.dispatchEvent(new window.Event("visibilitychange"));
+        if (reg.updates !== 2) throw new Error("returning to the app did not check for updates: " + reg.updates);
+        if (!notice.hidden) throw new Error("notice shown before the new worker finished installing");
+        worker.setState("installed");
+        if (notice.hidden) throw new Error("notice not shown for the new worker");
+        if (notice.textContent.indexOf("New version ready") < 0) throw new Error("notice text: " + notice.textContent);
+        if (btn.textContent !== "Reload") throw new Error("reload button text: " + btn.textContent);
+        click("#updateReload");
+        if (saves !== 1) throw new Error("state not saved on reload click: " + saves);
+        if (!btn.disabled) throw new Error("reload button not disabled");
+        if (reloads !== 0) throw new Error("reloaded before the new worker took control");
+        sw.controller = worker;
+        worker.setState("activated");
+        sw.fire("controllerchange");
+        if (reloads !== 1) throw new Error("reload count after activation: " + reloads);
+        click("#updateReload");
+        if (reloads !== 1) throw new Error("reloaded more than once");
+      } finally {
+        window.Update._reload = origReload;
+        window.State.save = origSave;
+        if (desc) Object.defineProperty(window.navigator, "serviceWorker", desc);
+        else { try { delete window.navigator.serviceWorker; } catch (e) {} }
+        notice.hidden = true;
+        btn.disabled = false; btn.textContent = "Reload";
+      }
+    });
+
+    await acheck("waiting worker with controller shows notice and reloads on control", async () => {
+      const oldController = {};
+      const waiting = { state: "installed" };
+      const sw = makeFakeSw(oldController);
+      const reg = makeFakeRegistration();
+      reg.waiting = waiting;
+      const notice = doc.getElementById("updateNotice");
+      const btn = doc.getElementById("updateReload");
+      const desc = Object.getOwnPropertyDescriptor(window.navigator, "serviceWorker");
+      Object.defineProperty(window.navigator, "serviceWorker", { value: sw, configurable: true });
+      let reloads = 0;
+      const origReload = window.Update._reload;
+      window.Update._reload = function () { reloads++; };
+      try {
+        window.Update.init(reg);
+        if (notice.hidden) throw new Error("notice not shown for waiting worker");
+        click("#updateReload");
+        if (reloads !== 0) throw new Error("reloaded before waiting worker took control");
+        sw.controller = waiting;
+        sw.fire("controllerchange");
+        if (reloads !== 1) throw new Error("reload count after control: " + reloads);
+      } finally {
+        window.Update._reload = origReload;
+        if (desc) Object.defineProperty(window.navigator, "serviceWorker", desc);
+        else { try { delete window.navigator.serviceWorker; } catch (e) {} }
+        notice.hidden = true;
+        btn.disabled = false; btn.textContent = "Reload";
+      }
     });
   } finally {
     C.ensureConfig = orig.ensureConfig; C.connect = orig.connect; C.save = orig.save; C.load = orig.load;

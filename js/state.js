@@ -96,6 +96,8 @@
       achievements: [], // unlocked achievement ids
       collection: { jarls: {}, rarity: [0, 0, 0, 0, 0, 0], mods: {} }, // Hall of Legends
       onboarding: { step: 0, dismissed: false },
+      welcomeBack: { until: 0, pending: 0 }, // boost end time + deferred boost time (ms)
+      streakRepair: { week: "", used: 0 }, // daily streak repairs used this UTC week
       dailies: null, // generated lazily by Sys.dailyRollover()
       settings: {
         sfx: true, haptics: true, reducedFx: false, notifsBoss: true,
@@ -145,6 +147,11 @@
     if (typeof out.loot.runes !== "number") out.loot.runes = 0;
     if (typeof out.loot.uid !== "number") out.loot.uid = 1 + out.loot.inventory.length;
     if (typeof out.loot.bestEnchant !== "number") out.loot.bestEnchant = 0;
+    out.welcomeBack = Object.assign({ until: 0, pending: 0 }, s.welcomeBack || {});
+    if (!(out.welcomeBack.until > 0)) out.welcomeBack.until = 0;
+    if (!(out.welcomeBack.pending > 0)) out.welcomeBack.pending = 0;
+    out.streakRepair = Object.assign({ week: "", used: 0 }, s.streakRepair || {});
+    if (typeof out.streakRepair.used !== "number" || out.streakRepair.used < 0) out.streakRepair.used = 0;
     // dailies left as-is (validated/rolled by Sys); ensure object if present
     out.dailies = s.dailies || null;
     if (typeof out.unspentStatPoints !== "number") out.unspentStatPoints = 0;
