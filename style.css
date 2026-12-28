@@ -1091,3 +1091,8 @@ body.text-large .panel-pane { zoom: 1.14; }
 body.text-large .modal-card { zoom: 1.12; max-height: 76vh; }
 body.text-large .toast { font-size: 13px !important; }
 .duel-btn { width: 100%; margin: 8px 0; }
+
+/* Statistics modal */
+.stats-list { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 12px 0; }
+.stat-row { display: flex; justify-content: space-between; padding: 6px 10px; background: rgba(0,0,0,.25); border-radius: 6px; font-size: 13px; }
+.stat-row b { color: var(--accent, #92dbff); }

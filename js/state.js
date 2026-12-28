@@ -74,6 +74,8 @@
         lastSaved: Date.now(),
         lastExportAt: 0,
         lastBackupReminderAt: 0,
+        loginStreak: 0,
+        loginClaimedDay: "",
       },
       gold: 0,
       xp: 0,
@@ -139,7 +141,7 @@
       settings: {
         sfx: true, haptics: true, reducedFx: false, notifsBoss: true,
         music: true, autoEquip: false, notifications: false, batterySaver: false,
-        textSize: "normal",
+        textSize: "normal", autoTap: false,
       },
       seenIntro: false,
     };
@@ -200,6 +202,9 @@
     out.totals = Object.assign({}, d.totals, s.totals || {});
     out.settings = Object.assign({}, d.settings, s.settings || {});
     if (out.settings.textSize !== "large") out.settings.textSize = "normal";
+    if (typeof out.settings.autoTap !== "boolean") out.settings.autoTap = false;
+    if (typeof out.meta.loginStreak !== "number") out.meta.loginStreak = 0;
+    if (typeof out.meta.loginClaimedDay !== "string") out.meta.loginClaimedDay = "";
     out.achievements = Array.isArray(s.achievements) ? s.achievements : [];
     out.collection = Object.assign({ jarls: {}, rarity: [0, 0, 0, 0, 0, 0], mods: {} }, s.collection || {});
     if (!out.collection.jarls || typeof out.collection.jarls !== "object") out.collection.jarls = {};

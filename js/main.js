@@ -11,6 +11,7 @@
   let hiddenAt = 0;
   let frameCount = 0;
   let lastRenderAt = 0;
+  let autoTapAcc = 0;
 
   function boot() {
     canvas = document.getElementById("stage");
@@ -33,6 +34,7 @@
     }
 
     wireEvents();
+    Sys.dailyLogin();
     UI.setTab("raid");
     UI.refreshHero();
     UI.refreshSaga();
@@ -85,18 +87,20 @@
   function wireEvents() {
     G.on("clear", function (d) {
       if (G.fx) G.fx.clearBurst(d.boss);
-      if (d.boss) { SFX.boss(); UI.toast("☠ BOSS LAIR SACKED! +" + Render.formatNum(d.gold) + " 🪙", 2400); }
-      else SFX.clear();
+      if (d.boss) { SFX.boss(); UI.toast("☠ BOSS LAIR SACKED! +" + Render.formatNum(d.gold) + " 🪙", 2400); if (G.state.settings.haptics && navigator.vibrate) navigator.vibrate([40, 30, 60]); }
+      else { SFX.clear(); if (G.state.settings.haptics && navigator.vibrate) navigator.vibrate(12); }
     });
     G.on("cache", function (d) {
       if (G.fx) G.fx.clearBurst(true);
       SFX.upgrade();
       UI.toast("💰 TREASURE CACHE! +" + Render.formatNum(d.gold) + " 🪙 · +" + d.runes + " 🔮", 2600);
+      if (G.state.settings.haptics && navigator.vibrate) navigator.vibrate([15, 20, 15]);
     });
     G.on("regionChest", function (d) {
       if (G.fx) G.fx.levelUp();
       SFX.boss();
       UI.toast("🗝️ THE JARL'S CHEST! +" + Render.formatNum(d.gold) + " 🪙 + " + d.item.name, 3000);
+      if (G.state.settings.haptics && navigator.vibrate) navigator.vibrate([30, 40, 50]);
     });
     G.on("frenzy", function (stacks) {
       if (G.fx && G.fx.frenzyUp) G.fx.frenzyUp(stacks);
@@ -106,6 +110,7 @@
       if (G.fx) { G.fx.levelUp(); G.fx.ragnarok && G.fx.ragnarok(); }
       SFX.prestige();
       UI.toast("⚡ ASCENDED TO VALHALLA! +" + marks + " Marks — spend them on godly boons.", 3600);
+      if (G.state.settings.haptics && navigator.vibrate) navigator.vibrate([60, 40, 60, 40, 80]);
       UI.refreshAll && UI.refreshAll();
     });
     G.on("boon", function (d) {
@@ -116,7 +121,11 @@
       if (G.fx) G.fx.levelUp();
       SFX.level();
       UI.toast("⭐ Level " + lvl + "! +" + CONFIG.STAT_POINTS_PER_LEVEL + " stat points");
+      if (G.state.settings.haptics && navigator.vibrate) navigator.vibrate([20, 30, 40]);
       UI.refreshHero();
+    });
+    G.on("dailyLogin", function (d) {
+      UI.toast("🎁 Day " + d.day + " login reward: +" + Render.formatNum(d.gold) + " gold" + (d.runes ? " +" + d.runes + " runes" : ""), 3000);
     });
     G.on("retreat", function () {
       if (G.fx) G.fx.retreatFx();
@@ -244,6 +253,14 @@
         guard++;
       }
       if (acc > step * 6) acc = 0;
+      // Auto-tap idle assist: a steady trickle of taps while enabled.
+      if (G.state && G.state.settings && G.state.settings.autoTap) {
+        autoTapAcc += dtMs;
+        if (autoTapAcc >= (CONFIG.AUTO_TAP_INTERVAL || 0.25) * 1000) {
+          autoTapAcc = 0;
+          if (G.village) Sys.tap(160, 280);
+        }
+      } else { autoTapAcc = 0; }
       if (!throttled) Render.frame(dtMs);
       // music tension follows the fight: enraged boss or max Plunder Frenzy
       if (window.Music && Music.setTension) {

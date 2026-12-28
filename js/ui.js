@@ -59,6 +59,7 @@
       presetRow: $("presetRow"),
       achBtn: $("achBtn"), modalAchievements: $("modalAchievements"),
       hallBtn: $("hallBtn"), modalHall: $("modalHall"), hallClose: $("hallClose"),
+      statsBtn: $("statsBtn"), modalStats: $("modalStats"), statsList: $("statsList"), statsClose: $("statsClose"),
       achList: $("achList"), achCount: $("achCount"), achClose: $("achClose"),
       dailyBtn: $("dailyBtn"), modalDaily: $("modalDaily"),
       dailyList: $("dailyList"), dailyStreak: $("dailyStreak"), dailyRepair: $("dailyRepair"), dailyClose: $("dailyClose"),
@@ -145,6 +146,8 @@
     el.achBtn.addEventListener("click", function () { UI.refreshAchievements(); UI.openModal("modalAchievements"); });
     if (el.hallBtn) el.hallBtn.addEventListener("click", function () { UI.showHall(); });
     if (el.hallClose) el.hallClose.addEventListener("click", function () { UI.closeModal("modalHall"); });
+    if (el.statsBtn) el.statsBtn.addEventListener("click", function () { UI.showStats(); });
+    if (el.statsClose) el.statsClose.addEventListener("click", function () { UI.closeModal("modalStats"); });
     el.achClose.addEventListener("click", function () { UI.closeModal("modalAchievements"); });
 
     // loot QoL
@@ -184,6 +187,18 @@
       applyComfort();
       UI.refreshSettings();
     });
+    const autoTapBtn = $("setAutoTap");
+    if (autoTapBtn) autoTapBtn.addEventListener("click", function () {
+      G.state.settings.autoTap = !G.state.settings.autoTap;
+      UI.refreshSettings();
+      SFX.upgrade();
+    });
+    const exBtn = $("exportSave");
+    if (exBtn) exBtn.addEventListener("click", function () { UI.exportSave(); });
+    const imBtn = $("importSave");
+    if (imBtn) imBtn.addEventListener("click", function () { const fi = $("importFile"); if (fi) fi.click(); });
+    const fi = $("importFile");
+    if (fi) fi.addEventListener("change", function (e) { UI.importSave(e); });
     const notifyBtn = $("setNotify");
     if (notifyBtn) notifyBtn.addEventListener("click", async function () {
       const s = G.state.settings;
@@ -1053,6 +1068,11 @@
       tx.classList.toggle("on", large);
       tx.textContent = "🔤 Text Size: " + (large ? "Large" : "Normal");
     }
+    const at = $("setAutoTap");
+    if (at) {
+      at.classList.toggle("on", !!s.autoTap);
+      at.textContent = "🤖 Auto-Tap: " + (s.autoTap ? "On" : "Off");
+    }
     applyComfort();
     const bi = $("backupInfo");
     if (bi) {
@@ -1608,6 +1628,65 @@
       el.hallChronicle.innerHTML = chh;
     }
     UI.openModal("modalHall");
+  };
+
+  UI.showStats = function () {
+    if (!el.modalStats) return;
+    const s = G.state;
+    const t = s.totals || {};
+    const rows = [
+      ["Taps", t.taps || 0],
+      ["Critical hits", t.crits || 0],
+      ["Max combo", t.maxCombo || 0],
+      ["Villages cleared", t.raids || 0],
+      ["Boss lairs sacked", t.bosses || 0],
+      ["Treasure caches", t.caches || 0],
+      ["Max frenzy", t.maxFrenzy || 0],
+      ["Gold earned", t.goldEarned || 0],
+      ["Weekly runs", t.challenges || 0],
+      ["Highest region", (s.highestRegion || 0) + 1],
+      ["Login streak", (s.meta && s.meta.loginStreak) || 0],
+      ["Play time (min)", Math.floor((s.meta && s.meta.playtimeS || 0) / 60)],
+    ];
+    let h = "";
+    rows.forEach(function (r) {
+      h += '<div class="stat-row"><span>' + r[0] + '</span><b>' + Render.formatNum(r[1]) + '</b></div>';
+    });
+    el.statsList.innerHTML = h;
+    UI.openModal("modalStats");
+  };
+
+  UI.exportSave = function () {
+    try {
+      State.save(G.state);
+      const blob = new Blob([JSON.stringify(G.state)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url; a.download = "viking-raid-save.json";
+      document.body.appendChild(a); a.click(); document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      UI.toast("Save exported.", 2200);
+    } catch (e) { UI.toast("Export failed."); }
+  };
+  UI.importSave = function (e) {
+    const file = e && e.target && e.target.files && e.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = function () {
+      try {
+        const obj = JSON.parse(reader.result);
+        if (!obj || typeof obj !== "object") throw new Error("bad");
+        if (!window.confirm("Replace current progress with this save?")) { if (e.target) e.target.value = ""; return; }
+        Sys.init(State.heal(obj));
+        State.save(G.state);
+        UI.applyComfort();
+        UI.setTab("raid");
+        UI.update();
+        UI.toast("Save imported.", 2200);
+      } catch (err) { UI.toast("Import failed: bad file."); }
+      if (e.target) e.target.value = "";
+    };
+    reader.readAsText(file);
   };
 
   // --- Epic+ drop banner (AAA loot moment) ---------------------------

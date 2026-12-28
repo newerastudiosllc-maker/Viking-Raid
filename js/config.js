@@ -181,6 +181,7 @@
     RAGE_PER_CLEAR: 0.06,
     RAGE_PER_BOSS: 0.24,
     RAGE_CAP: 1,
+    AUTO_TAP_INTERVAL: 0.25,
     RAGNAROK_DMG_CREW_SECONDS: 45,    // instant burst ~= 45s of crew dps
     RAGNAROK_DMG_MIN_FRAC: 0.22,      // …or at least 22% of target max HP
     RAGNAROK_BUFF_S: 8,

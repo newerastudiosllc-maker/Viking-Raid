@@ -1058,6 +1058,71 @@ check("share score code falls back to copy when no share sheet", () => {
   }
 });
 
+check("auto-tap toggle flips setting and button label", () => {
+  const orig = G().state.settings.autoTap;
+  G().state.settings.autoTap = false;
+  window.UI.refreshSettings();
+  const btn = doc.getElementById("setAutoTap");
+  if (!btn) throw new Error("no auto-tap button");
+  if (btn.textContent.indexOf("Off") < 0) throw new Error("button not Off: " + btn.textContent);
+  btn.dispatchEvent(new window.Event("click", { bubbles: true }));
+  if (G().state.settings.autoTap !== true) throw new Error("did not toggle on");
+  if (btn.textContent.indexOf("On") < 0) throw new Error("button label not On: " + btn.textContent);
+  if (!btn.classList.contains("on")) throw new Error("on class missing");
+  btn.dispatchEvent(new window.Event("click", { bubbles: true }));
+  if (G().state.settings.autoTap !== false) throw new Error("did not toggle off");
+  G().state.settings.autoTap = orig;
+  window.UI.refreshSettings();
+});
+
+check("statistics modal opens and lists rows", () => {
+  const btn = doc.getElementById("statsBtn");
+  if (!btn) throw new Error("no stats button");
+  btn.dispatchEvent(new window.Event("click", { bubbles: true }));
+  if (!doc.getElementById("modalStats").classList.contains("show")) throw new Error("stats modal not shown");
+  if (doc.querySelectorAll("#statsList .stat-row").length < 5) throw new Error("too few stat rows");
+  doc.getElementById("statsClose").dispatchEvent(new window.Event("click", { bubbles: true }));
+  if (doc.getElementById("modalStats").classList.contains("show")) throw new Error("stats modal did not close");
+});
+
+check("export and import save buttons exist and are wired", () => {
+  const ex = doc.getElementById("exportSave");
+  const im = doc.getElementById("importSave");
+  const fi = doc.getElementById("importFile");
+  if (!ex || !im || !fi) throw new Error("export/import UI missing");
+  // export should not throw
+  window.UI.exportSave();
+  // import button triggers the hidden file input click
+  let clicked = false;
+  const origClick = fi.click;
+  fi.click = function () { clicked = true; };
+  im.dispatchEvent(new window.Event("click", { bubbles: true }));
+  fi.click = origClick;
+  if (!clicked) throw new Error("import button did not open file picker");
+});
+
+check("daily login reward grants gold on a new day", () => {
+  const real = G().state;
+  const st = window.State.defaults();
+  window.Sys.init(st);
+  try {
+    st.meta.loginClaimedDay = "";
+    st.meta.loginStreak = 0;
+    st.gold = 0;
+    const res = window.Sys.dailyLogin();
+    if (!res || typeof res.gold !== "number" || res.gold <= 0) throw new Error("no reward: " + JSON.stringify(res));
+    if (st.meta.loginClaimedDay === "") throw new Error("claimed day not set");
+    if (st.gold !== res.gold) throw new Error("gold not granted: " + st.gold + " vs " + res.gold);
+    // second call same day returns null
+    if (window.Sys.dailyLogin() !== null) throw new Error("duplicate reward granted");
+  } finally {
+    G().state = real;
+    window.Sys.init(real);
+    window.UI.setTab("raid");
+    window.UI.update();
+  }
+});
+
 driveFrames(10);
 
 function acheck(name, fn) {

@@ -71,7 +71,7 @@
   </div>
 
   <!-- ===================== STAGE ===================== -->
-  <canvas id="stage"></canvas>
+     <canvas id="stage" aria-label="Raid stage. Tap to attack."></canvas>
 
   <!-- ===================== ABILITIES ===================== -->
   <div id="abilities"></div>
@@ -104,6 +104,7 @@
       <div class="panel-head"><h2><img class="px-ico" src="assets/icons/tab_hero.webp" alt="" /> Chieftain</h2>
         <span id="unspentPts" class="unspent">0 pts</span>
         <button id="hallBtn" class="icon-btn small" aria-label="Hall of Legends">🏛️</button>
+        <button id="statsBtn" class="icon-btn small" aria-label="Statistics">📊</button>
         <button id="achBtn" class="icon-btn small" aria-label="Achievements">🏆</button></div>
       <div id="statList" class="list"></div>
       <div id="presetRow" class="preset-row"></div>
@@ -173,7 +174,7 @@
   </nav>
 
   <!-- ===================== TOAST ===================== -->
-  <div id="toast" class="toast"></div>
+     <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
   <!-- ===================== EPIC DROP BANNER ===================== -->
   <div id="dropBanner" class="drop-banner">
@@ -214,6 +215,15 @@
       <h3>📖 Saga Chronicle <span id="hallChronicleCount" class="hall-count"></span></h3>
       <div id="hallChronicle" class="hall-chronicle"></div>
       <button id="hallClose" class="btn-primary">Close</button>
+    </div>
+  </div>
+
+  <!-- ===================== STATISTICS ===================== -->
+  <div id="modalStats" class="modal">
+    <div class="modal-card">
+      <h2>📊 Statistics</h2>
+      <div id="statsList" class="stats-list"></div>
+      <button id="statsClose" class="btn-primary">Close</button>
     </div>
   </div>
 
@@ -288,6 +298,10 @@
       <button id="setFx" class="toggle">🎞 Reduce Motion</button>
       <button id="setBattery" class="toggle">🔋 Battery Saver</button>
       <button id="setTextSize" class="toggle">🔤 Text Size: Normal</button>
+      <button id="setAutoTap" class="toggle">🤖 Auto-Tap: Off</button>
+      <button id="exportSave" class="btn-ghost">⬇ Export Save</button>
+      <button id="importSave" class="btn-ghost">⬆ Import Save</button>
+      <input id="importFile" type="file" accept="application/json" style="display:none" />
       <button id="setNotify" class="toggle">🔔 Reminders</button>
       <hr />
       <h3>⛵ Away Goal</h3>

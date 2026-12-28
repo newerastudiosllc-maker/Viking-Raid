@@ -671,6 +671,30 @@
     s.dailies.repair = repair;
     G.emit("newDay", { repair: repair });
   };
+  Sys.dailyLogin = function (now) {
+    const s = G.state;
+    if (!s || !s.meta) return null;
+    const today = Sys.todayKey(now);
+    if (s.meta.loginClaimedDay === today) return null;
+    // streak continues only if the previous claim was yesterday
+    const prevDay = s.meta.loginClaimedDay;
+    const prevNum = prevDay ? dayNumber(prevDay) : null;
+    const curNum = dayNumber(today);
+    if (prevNum != null && curNum != null && curNum - prevNum === 1) {
+      s.meta.loginStreak = (s.meta.loginStreak || 0) + 1;
+    } else if (prevNum == null || curNum == null || curNum - prevNum > 1) {
+      s.meta.loginStreak = 1;
+    }
+    if (s.meta.loginStreak > 7) s.meta.loginStreak = 1;
+    const day = s.meta.loginStreak || 1;
+    const gold = Math.ceil(50 * day * (1 + (s.region || 0) * 0.5));
+    const runes = day % 3 === 0 ? 1 : 0;
+    s.gold += gold;
+    s.loot.runes += runes;
+    s.meta.loginClaimedDay = today;
+    G.emit("dailyLogin", { day: day, gold: gold, runes: runes });
+    return { day: day, gold: gold, runes: runes };
+  };
   Sys.repairDailyStreak = function (now) {
     const s = G.state;
     if (!s || !s.dailies || !s.dailies.repair) return null;
