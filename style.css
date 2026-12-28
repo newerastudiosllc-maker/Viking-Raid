@@ -1083,3 +1083,11 @@ img { image-rendering: pixelated; }
 .map-legend { font-family: "Silkscreen", monospace; font-size: 10px; }
 .route-name { font-family: "Pixelify Sans", sans-serif !important; font-weight: 700; font-size: 16px !important; line-height: 1.2; }
 .route-desc, .route-flavor { font-family: "Silkscreen", monospace !important; }
+
+/* ===================== TEXT SIZE (ACCESSIBILITY) ===================== */
+/* Large text scales the scrolling panel content and modal cards with zoom.
+   The canvas scene, HUD and tabs keep their layout. */
+body.text-large .panel-pane { zoom: 1.14; }
+body.text-large .modal-card { zoom: 1.12; max-height: 76vh; }
+body.text-large .toast { font-size: 13px !important; }
+.duel-btn { width: 100%; margin: 8px 0; }

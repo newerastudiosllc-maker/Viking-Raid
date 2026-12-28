@@ -27,6 +27,7 @@
     const st = G.state.settings;
     document.body.classList.toggle("reduce-motion", !!st.reducedFx);
     document.body.classList.toggle("battery-saver", !!st.batterySaver);
+    document.body.classList.toggle("text-large", st.textSize === "large");
     const accent = (window.Sys && Sys.currentAccent) ? Sys.currentAccent() : "#92dbff";
     document.body.style.setProperty("--accent", accent);
     if (window.Render && Render.resize) Render.resize();
@@ -63,7 +64,7 @@
       dailyList: $("dailyList"), dailyStreak: $("dailyStreak"), dailyRepair: $("dailyRepair"), dailyClose: $("dailyClose"),
       modalRoute: $("modalRoute"), routeList: $("routeList"), oathList: $("oathList"), oathHint: $("oathHint"),
       mapBtn: $("mapBtn"), modalMap: $("modalMap"), mapTrail: $("mapTrail"), mapRace: $("mapRace"),
-      mapRegionName: $("mapRegionName"), mapProgress: $("mapProgress"), mapClose: $("mapClose"),
+      mapRegionName: $("mapRegionName"), mapProgress: $("mapProgress"), mapClose: $("mapClose"), mapDuel: $("mapDuel"),
       pathBtn: $("pathBtn"), modalPath: $("modalPath"), pathList: $("pathList"), pathCount: $("pathCount"), pathClose: $("pathClose"),
       weeklyBanner: $("weeklyBanner"), valhallaBox: $("valhallaBox"),
       awayGoalRow: $("awayGoalRow"), awayGoalNote: $("awayGoalNote"),
@@ -137,6 +138,7 @@
     el.dailyBtn.addEventListener("click", function () { Sys.dailyRollover(); UI.refreshDailies(); UI.openModal("modalDaily"); });
     if (el.mapBtn) el.mapBtn.addEventListener("click", function () { UI.showMap(); });
     if (el.mapClose) el.mapClose.addEventListener("click", function () { UI.closeModal("modalMap"); });
+    if (el.mapDuel) el.mapDuel.addEventListener("click", function () { UI.acceptRivalDuel(); });
     el.dailyClose.addEventListener("click", function () { UI.closeModal("modalDaily"); });
 
     // achievements
@@ -174,6 +176,12 @@
     if (musicBtn) musicBtn.addEventListener("click", function () {
       G.state.settings.music = !G.state.settings.music;
       if (window.Music) Music.setEnabled(G.state.settings.music);
+      UI.refreshSettings();
+    });
+    const textBtn = $("setTextSize");
+    if (textBtn) textBtn.addEventListener("click", function () {
+      G.state.settings.textSize = G.state.settings.textSize === "large" ? "normal" : "large";
+      applyComfort();
       UI.refreshSettings();
     });
     const notifyBtn = $("setNotify");
@@ -1039,6 +1047,12 @@
     $("setFx").classList.toggle("on", !!s.reducedFx);
     const bat = $("setBattery"); if (bat) bat.classList.toggle("on", !!s.batterySaver);
     const nb = $("setNotify"); if (nb) nb.classList.toggle("on", !!s.notifications);
+    const tx = $("setTextSize");
+    if (tx) {
+      const large = s.textSize === "large";
+      tx.classList.toggle("on", large);
+      tx.textContent = "🔤 Text Size: " + (large ? "Large" : "Normal");
+    }
     applyComfort();
     const bi = $("backupInfo");
     if (bi) {
@@ -1388,11 +1402,39 @@
           '<span class="map-detail">Conquer this land to chart a new course…</span>' +
         '</span>' +
       '</div>';
+    // Rival Jarl duel offer (once per region)
+    if (el.mapDuel) {
+      const inDuel = !!(G.village && G.village.isDuel);
+      const ready = !!(window.Sys && Sys.rivalDuelReady && Sys.rivalDuelReady());
+      el.mapDuel.style.display = (inDuel || ready) ? "block" : "none";
+      el.mapDuel.disabled = inDuel;
+      if (inDuel) el.mapDuel.textContent = "⚔ Rival duel in progress";
+      else if (ready) {
+        const r = Sys.rival();
+        const rule = Sys.rivalRule(r);
+        el.mapDuel.textContent = "⚔ Duel " + r.name + " (" + rule.name + ")";
+      }
+    }
     el.mapTrail.innerHTML = html;
     UI.openModal("modalMap");
     // auto-scroll the trail to the current node
     const cur = el.mapTrail.querySelector(".map-node.current");
     if (cur && cur.scrollIntoView) cur.scrollIntoView({ block: "center" });
+  };
+
+  UI.acceptRivalDuel = function () {
+    if (!window.Sys || !Sys.rivalDuelReady || !Sys.rivalDuelReady()) {
+      SFX.error();
+      UI.toast("No rival duel is open in this region.");
+      return;
+    }
+    const r = Sys.rival();
+    const rule = Sys.rivalRule(r);
+    if (window.confirm && !confirm("Duel " + r.name + "?\n" + rule.name + ": " + rule.desc + "\n\nWin: runes, plunder, and a line in the Saga Chronicle. Lose: the ambush is gone for this region.")) return;
+    if (Sys.startRivalDuel()) {
+      SFX.boss();
+      UI.closeModal("modalMap");
+    } else { SFX.error(); }
   };
 
   // --- Expedition route choice + region oath -----------------------
@@ -1834,9 +1876,28 @@
     const week = State.weekKey();
     const best = State.challengeBest(week);
     if (!best) { UI.toast("Finish a Weekly Challenge run to get a score code."); return; }
-    const copied = copyText(best.code);
+    const where = "Region " + (best.highestRegion + 1) + ", Village " + (best.villageIndex + 1) + ", Level " + best.level;
+    const copyFallback = function () {
+      const copied = copyText(best.code);
+      UI.toast(copied ? "Score code copied: " + best.code : "Score code: " + best.code, 3600);
+    };
     SFX.upgrade();
-    UI.toast(copied ? "Score code copied: " + best.code : "Score code: " + best.code, 3600);
+    // native share sheet where the device has one; copy the code otherwise
+    if (navigator.share) {
+      try {
+        navigator.share({
+          title: "Viking Raid - Weekly Saga",
+          text: "I reached " + where + " in Viking Raid's Weekly Saga. Race me with code " + best.code,
+        }).then(function () {
+          UI.toast("Score shared!", 2200);
+        }).catch(function (err) {
+          if (err && err.name === "AbortError") return;
+          copyFallback();
+        });
+        return;
+      } catch (e) { /* fall through to copy */ }
+    }
+    copyFallback();
   };
   UI.setRivalFromInput = function () {
     const input = $("rivalCode");

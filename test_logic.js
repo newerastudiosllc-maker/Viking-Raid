@@ -834,8 +834,9 @@ console.log("\n== Weekly Saga Challenge ==");
   s.region = 1; s.villageIndex = CONFIG.BOSS_INDEX;
   Sys.setVillage(1, CONFIG.BOSS_INDEX);
   const v = G.village;
-  let tells = 0, blocked = 0, heavies = 0, braces = 0, lastBlocked = null;
+  let tells = 0, blocked = 0, heavies = 0, braces = 0, opens = 0, lastBlocked = null;
   G.on("bossTell", function () { tells++; });
+  G.on("braceOpen", function () { opens++; });
   G.on("bossBlocked", function (p) { blocked++; lastBlocked = p; });
   G.on("bossHeavy", function () { heavies++; });
   G.on("brace", function () { braces++; });
@@ -848,6 +849,7 @@ console.log("\n== Weekly Saga Challenge ==");
   guard = 0;
   while (!Sys.inBraceWindow() && guard++ < 100) { s.shipHp = G.derived.shipMaxHp; Sys.tick(0.1); }
   ok("warning reaches the final brace window", Sys.inBraceWindow() === true && v.tell > 0 && v.tell <= CONFIG.BOSS_BRACE_WINDOW_S);
+  ok("entering the brace window emits one brace cue", opens === 1);
   ok("a tap in the window braces the crew and resets combo", Sys.brace() === true && v.braced === true && braces === 1 && G.runtime.combo === 0);
   ok("brace can only trigger once per warning", Sys.brace() === false && Sys.inBraceWindow() === false);
   guard = 0;
@@ -1240,6 +1242,84 @@ console.log("\n== Weekly Saga Challenge ==");
   // 6. Rival code bounds and week validation
   ok("rival codes reject oversized numbers", State.parseChallengeCode("VRWC-261221-R99999-V1-L1") === null && State.parseChallengeCode("VRWC-261221-R1-V1000-L1") === null && State.parseChallengeCode("VRWC-261221-R1-V1-L999999") === null);
   ok("rival codes reject a mismatch between code week and target week", State.setChallengeRival("2026-12-28", State.parseChallengeCode("VRWC-261221-R1-V1-L1")) === null && State.challengeRival("2026-12-28") === null);
+  State.wipe();
+})();
+
+// =====================================================================
+//  IMPROVEMENT PASS: save version, rival duel
+// =====================================================================
+(function () {
+  console.log("\n== Save version & migrations ==");
+  State.wipe();
+  ok("SAVE_VERSION is exported and at least 1", State.SAVE_VERSION >= 1);
+  const d = State.defaults();
+  ok("new saves carry the current save version", d.meta.saveVersion === State.SAVE_VERSION);
+  // version 0 fixture: an early save with no saveVersion and none of the newer keys
+  const legacy = {
+    meta: { version: "1.0.0", createdAt: 1700000000000, playtimeS: 120, lastSaved: 1700000001000 },
+    gold: 4321, xp: 77, level: 9, unspentStatPoints: 3,
+    stats: { str: 4, led: 1, vit: 2, fot: 0 },
+    upgrades: { axe: 3, crew: 2 }, abilities: {},
+    region: 2, villageIndex: 4, highestRegion: 2, shipHp: -1,
+    settings: { sfx: false, haptics: false, reducedFx: false, notifsBoss: true },
+    seenIntro: true,
+  };
+  const migrated = State.heal(legacy);
+  ok("old save is stamped with the current save version", migrated.meta.saveVersion === State.SAVE_VERSION);
+  ok("old save keeps its progress", migrated.gold === 4321 && migrated.level === 9 && migrated.stats.str === 4 && migrated.upgrades.axe === 3 && migrated.region === 2);
+  ok("old save gets the music and text-size defaults", migrated.settings.music === true && migrated.settings.textSize === "normal");
+  ok("old save gets the rival duel record", migrated.rival.duelWins === 0 && migrated.rival.duelRegion === -1);
+  ok("old save keeps explicit settings", migrated.settings.sfx === false && migrated.settings.haptics === false);
+  const imported = State.importCode(State.exportCode(legacy));
+  ok("imported old save is migrated too", !!imported && imported.meta.saveVersion === State.SAVE_VERSION && imported.gold === 4321 && imported.settings.textSize === "normal");
+  const future = State.heal({ meta: { saveVersion: State.SAVE_VERSION + 5, createdAt: 1 }, gold: 9 });
+  ok("future save version is kept", future.meta.saveVersion === State.SAVE_VERSION + 5 && future.gold === 9);
+  ok("text size survives a save round-trip", State.heal({ settings: { textSize: "large" } }).settings.textSize === "large");
+  ok("unknown text size falls back to normal", State.heal({ settings: { textSize: "huge" } }).settings.textSize === "normal");
+  State.wipe();
+
+  console.log("\n== Rival Jarl duel ==");
+  State.wipe();
+  let ds = State.defaults();
+  ds.level = 40; ds.stats.vit = 80; ds.stats.str = 40;
+  Sys.init(ds);
+  ok("no duel is offered in region 1 (first shore)", ds.region === 0 && Sys.rivalDuelReady() === false && Sys.startRivalDuel() === false);
+  ds.region = 1; ds.villageIndex = 2; ds.rival.id = "bjarke";
+  Sys.init(ds);
+  Sys.recompute();
+  const baseV = Sys.genVillage(1, 2);
+  ok("rival duel is offered in region 2", Sys.rivalDuelReady() === true);
+  ok("duel starts with the rival name and duel flag", Sys.startRivalDuel() === true && G.village.isDuel === true && G.village.isBoss === false && G.village.name === "Jarl Bjarke Ironhand");
+  ok("Iron Wall gives the rival 50% more health over the 5x base", Math.abs(G.village.maxHp - Math.round(baseV.maxHp * CONFIG.RIVAL_DUEL_HP_MULT * 1.5)) <= 1 && G.village.mod.name === "Iron Wall");
+  ok("rival duel cannot start twice at once", Sys.rivalDuelReady() === false && Sys.startRivalDuel() === false);
+  const runesBefore = ds.loot.runes, winsBefore = ds.rival.duelWins, stageBefore = ds.villageIndex;
+  G.village.hp = 0;
+  Sys.tick(0.1);
+  ok("duel win pays runes and records the win", ds.rival.duelWins === winsBefore + 1 && ds.loot.runes >= runesBefore + CONFIG.RIVAL_DUEL_RUNES_BASE);
+  ok("duel win writes a Saga Chronicle line", ds.chronicle.some(function (e) { return e.text.indexOf("Bestowed a duel on Jarl Bjarke Ironhand") >= 0; }));
+  ok("duel win returns to the same village without advancing", ds.villageIndex === stageBefore && ds.region === 1 && G.village.isDuel !== true && G.village.index === stageBefore);
+  ok("duel is spent for the region after a win", Sys.rivalDuelReady() === false && Sys.startRivalDuel() === false);
+  ds.region = 2; ds.villageIndex = 0; ds.rival.id = "sigrun";
+  Sys.init(ds);
+  Sys.recompute();
+  const baseV2 = Sys.genVillage(2, 0);
+  ok("a new region offers a new duel", Sys.rivalDuelReady() === true && Sys.startRivalDuel() === true && G.village.mod.name === "Wolf Pack");
+  ok("Wolf Pack makes the rival hit 30% harder", Math.abs(G.village.dps - baseV2.dps * CONFIG.RIVAL_DUEL_DPS_MULT * 1.3) < 1e-6);
+  G.village.dps = 1000; ds.shipHp = 1;
+  Sys.tick(0.1);
+  ok("a lost duel ends the ambush for the region", ds.rival.duelRegion === 2 && G.village.isDuel !== true && Sys.rivalDuelReady() === false);
+  ok("a lost duel restores the ship to 60% and writes a Chronicle line", Math.abs(ds.shipHp - G.derived.shipMaxHp * 0.6) < 1 && ds.chronicle.some(function (e) { return e.text.indexOf("broke your duel") >= 0; }));
+  ds.region = 3; ds.villageIndex = 0; ds.rival.id = "hrafn";
+  Sys.init(ds); Sys.recompute();
+  ok("Unbroken rule starts a duel with no crits", Sys.startRivalDuel() === true && G.village.mod.name === "Unbroken" && G.village.mod.crit === false);
+  ds.rival.duelRegion = -1;
+  G.challengeActive = true;
+  ok("Weekly Challenge runs never offer a rival duel", Sys.rivalDuelReady() === false);
+  G.challengeActive = false;
+  ds.region = 3; ds.highestRegion = 3; ds.gold = 1e9;
+  ok("prestige is possible", Sys.canPrestige() === true);
+  Sys.doPrestige();
+  ok("prestige clears the rival duel record for the new saga", ds.rival.duelRegion === -1);
   State.wipe();
 })();
 

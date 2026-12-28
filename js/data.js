@@ -452,6 +452,7 @@
     // --- Rival Jarls: a recurring face at every boss lair -------------
     RIVALS: [
       { id: "hrafn", name: "Jarl Hrafn the Unbroken", icon: "🪓",
+        duel: { name: "Unbroken", desc: "You can land no critical hits unless Valkyrie's Wrath is active.", noCrit: true },
         taunt: [
           "Back again, raider? My hall still stands.",
           "You sail far for a corpse, raider.",
@@ -464,6 +465,7 @@
           "Strike true. I will return with a colder wind.",
         ] },
       { id: "sigrun", name: "Jarl Sigrun Sea-Wolf", icon: "🐺",
+        duel: { name: "Wolf Pack", desc: "The rival Jarl hits 30% harder.", dpsMult: 1.3 },
         taunt: [
           "The wolf smells your longships, raider.",
           "Another summer, another raid. Come, then.",
@@ -474,6 +476,7 @@
           "The sea keeps its promises. So do I.",
         ] },
       { id: "bjarke", name: "Jarl Bjarke Ironhand", icon: "🛡️",
+        duel: { name: "Iron Wall", desc: "The rival Jarl has 50% more health.", hpMult: 1.5 },
         taunt: [
           "Iron does not bend, raider. Neither do I.",
           "You dented my shield once. Once.",

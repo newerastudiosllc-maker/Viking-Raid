@@ -9,7 +9,7 @@
 
   const CONFIG = {
     // --- Build / meta -------------------------------------------------
-    VERSION: "1.0.0",
+    VERSION: "1.1.0",
     SAVE_KEY: "vikingraid.save.v1",
     SAVE_INTERVAL_MS: 15000,        // autosave cadence
     AUTOSAVE_DIRTY: true,
@@ -228,6 +228,13 @@
     BOSS_TELL_INTERVAL_S: 8,        // seconds between heavy-strike warnings
     BOSS_TELL_WARN_S: 1.6,          // warning time before the heavy blow lands
     BOSS_BRACE_WINDOW_S: 0.5,       // final part of the warning where a tap braces
+    // Rival Jarl ambush duel (optional, once per region)
+    RIVAL_DUEL_HP_MULT: 5,          // rival health over a normal village of the same index
+    RIVAL_DUEL_DPS_MULT: 1.25,      // rival deck damage over a normal village
+    RIVAL_DUEL_REWARD_MULT: 6,      // gold over a normal village
+    RIVAL_DUEL_XP_MULT: 4,          // XP over a normal village
+    RIVAL_DUEL_RUNES_BASE: 4,       // runes for winning a duel
+    RIVAL_DUEL_RUNES_REGION: 2,     // extra duel runes per region
     BOSS_HEAVY_DPS_MULT: 4,         // unblocked heavy blow = N seconds of boss defense DPS
 
     // --- Unique relics & gear sets -----------------------------------

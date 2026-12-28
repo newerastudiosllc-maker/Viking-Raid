@@ -102,6 +102,11 @@
     tone(180, 0.18, "square", 0.12, 120);
     setTimeout(function () { tone(180, 0.18, "square", 0.12, 120); }, 260);
   };
+  // Short rising tick when the boss warning enters the final brace window.
+  SFX.brace = function () {
+    tone(1320, 0.05, "square", 0.16);
+    setTimeout(function () { tone(1760, 0.07, "square", 0.14); }, 60);
+  };
   SFX.block = function () { noise(0.12, 0.22, 2600); tone(720, 0.18, "triangle", 0.2, 520); };
 
   // ---- Generative ambient music -----------------------------------
@@ -109,6 +114,8 @@
   let musicOn = false;
   let musicNodes = null;
   let musicTimer = null;
+  let tensionTimer = null;
+  let tensionOn = false;
 
   Music.setEnabled = function (on) {
     if (on === musicOn) return;
@@ -145,8 +152,24 @@
     g.gain.exponentialRampToValueAtTime(0.0001, t + 3);
     o.start(t); o.stop(t + 3.2);
   }
+  // Extra drum layer while a boss is enraged or Plunder Frenzy is at max.
+  Music.setTension = function (on) {
+    on = !!on && musicOn;
+    if (on === tensionOn) return;
+    tensionOn = on;
+    if (tensionTimer) { clearInterval(tensionTimer); tensionTimer = null; }
+    if (!on) return;
+    let beat = 0;
+    tensionTimer = setInterval(function () {
+      if (!musicOn) return;
+      tone(62, 0.16, "sine", 0.22, 40);
+      if (beat++ % 2 === 1) noise(0.05, 0.06, 3200);
+    }, 430);
+  };
   Music.stop = function () {
     musicOn = false;
+    tensionOn = false;
+    if (tensionTimer) { clearInterval(tensionTimer); tensionTimer = null; }
     if (musicTimer) { clearInterval(musicTimer); musicTimer = null; }
     if (musicNodes) {
       try {

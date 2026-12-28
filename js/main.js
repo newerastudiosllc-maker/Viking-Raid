@@ -125,11 +125,29 @@
     });
     G.on("newRegion", function (reg) {
       UI.toast("🗺️ New region: " + DATA.regionName(reg));
+      // the village is swapped in right after this event, so check on the next turn
+      setTimeout(function () {
+        if (window.Sys && Sys.rivalDuelReady && Sys.rivalDuelReady()) {
+          UI.toast("⚔ " + Sys.rival().name + " waits on the Saga Chart - tap the map to duel him.", 3600);
+        }
+      }, 1600);
     });
     G.on("bossStagger", function () { SFX.ability(); UI.toast("💥 BOSS STAGGERED — burst it down!", 2200); });
     G.on("bossFury", function () { SFX.retreat(); UI.toast("😡 The Boss ENRAGES — raise shields!", 2400); });
     G.on("bossTell", function () { if (SFX.warn) SFX.warn(); });
+    G.on("braceOpen", function () {
+      if (SFX.brace) SFX.brace();
+      if (G.state && G.state.settings.haptics && navigator.vibrate) navigator.vibrate(18);
+    });
     G.on("brace", function () { if (SFX.upgrade) SFX.upgrade(); });
+    G.on("rivalDuel", function (d) {
+      if (!d || !d.rival) return;
+      UI.toast("⚔ " + d.rival.name + " accepts your challenge - " + d.rule.name + ": " + d.rule.desc, 3800);
+    });
+    G.on("rivalDuelWon", function (d) {
+      if (!d || !d.rival) return;
+      UI.toast("🏆 Duel won! +🔮" + d.runes + " runes · " + d.rival.name + ': "' + d.line + '"', 3800);
+    });
     G.on("bossBlocked", function (d) {
       if (window.Render && Render.swingEnemy) Render.swingEnemy();
       if (SFX.block) SFX.block();
@@ -227,6 +245,12 @@
       }
       if (acc > step * 6) acc = 0;
       if (!throttled) Render.frame(dtMs);
+      // music tension follows the fight: enraged boss or max Plunder Frenzy
+      if (window.Music && Music.setTension) {
+        const dv = G.village;
+        const hot = !!((dv && dv.isBoss && dv.fury) || (G.runtime && G.runtime.frenzy >= CONFIG.FRENZY_MAX_STACKS));
+        Music.setTension(!!(G.state && G.state.settings.music) && hot);
+      }
     }
     if (frameCount % 120 === 0) {
       Sys.dailyRollover();      // detect midnight while playing

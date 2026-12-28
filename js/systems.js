@@ -162,6 +162,44 @@
     const idx = Math.abs(Math.floor(region || 0) + n + (kind === "slain" ? 1 : 0)) % lines.length;
     return lines[idx];
   };
+
+  // Rival Jarl ambush: an optional duel once per region (not in the Weekly
+  // Challenge). Each rival brings one rule; winning pays runes and a
+  // Chronicle line, losing spends the ambush for that region.
+  Sys.rivalRule = function (rival) {
+    const r = rival || Sys.rival();
+    return (r && r.duel) || { name: "Duel", desc: "A straight fight." };
+  };
+  Sys.rivalDuelReady = function () {
+    const s = G.state;
+    if (!s || G.challengeActive) return false;
+    const v = G.village;
+    if (!v || v.isBoss || v.isDuel) return false;
+    if ((s.region || 0) < 1) return false;
+    return !s.rival || s.rival.duelRegion !== s.region;
+  };
+  Sys.startRivalDuel = function () {
+    if (!Sys.rivalDuelReady()) return false;
+    const s = G.state;
+    const r = Sys.rival();
+    const rule = Sys.rivalRule(r);
+    const v = Sys.genVillage(s.region, s.villageIndex);
+    v.name = r.name;
+    v.isBoss = false;
+    v.isDuel = true;
+    v.maxHp = Math.round(v.maxHp * CONFIG.RIVAL_DUEL_HP_MULT * (rule.hpMult || 1));
+    v.hp = v.maxHp;
+    v.dps = v.dps * CONFIG.RIVAL_DUEL_DPS_MULT * (rule.dpsMult || 1);
+    v.gold = Math.ceil(v.gold * CONFIG.RIVAL_DUEL_REWARD_MULT);
+    v.xp = Math.ceil(v.xp * CONFIG.RIVAL_DUEL_XP_MULT);
+    v.mod = { id: "duel", name: rule.name, gold: 1, xp: 1, dps: 1 };
+    if (rule.noCrit) v.mod.crit = false;
+    v.tell = 0; v.tellCd = 0; v.braced = false;
+    G.village = v;
+    if (global.Render && global.Render.resetCombat) global.Render.resetCombat();
+    G.emit("rivalDuel", { rival: r, rule: rule, region: s.region });
+    return true;
+  };
   Sys.addChronicle = function (text, now) {
     const s = G.state;
     if (!s || !text) return null;
@@ -1079,7 +1117,10 @@
       // heavy-strike warning cycle (paused while staggered)
       if (v.hp > 0) {
         if (v.tell > 0) {
+          const was = v.tell;
           v.tell = Math.max(0, v.tell - dt);
+          // cue when the warning slides into the final brace window
+          if (was > CONFIG.BOSS_BRACE_WINDOW_S && v.tell <= CONFIG.BOSS_BRACE_WINDOW_S && v.tell > 0) G.emit("braceOpen", v);
           if (v.tell === 0) Sys.bossHeavy(v);
         } else if (v.stagger <= 0) {
           v.tellCd = Math.max(0, (v.tellCd || 0) - dt);
@@ -1114,6 +1155,34 @@
   };
 
   // --- Clear current village ---------------------------------------
+  function clearRivalDuel(v, goldGain, xpGain) {
+    const s = G.state;
+    const rt = G.runtime;
+    if (!s.rival) s.rival = { id: "hrafn", defeats: 0, duelWins: 0, duelRegion: -1 };
+    if (typeof s.rival.duelWins !== "number") s.rival.duelWins = 0;
+    s.rival.duelWins++;
+    s.rival.duelRegion = v.region;
+    const rival = Sys.rival();
+    const rule = Sys.rivalRule(rival);
+    const line = Sys.rivalLine("slain", v.region);
+    const runes = Math.ceil(CONFIG.RIVAL_DUEL_RUNES_BASE + v.region * CONFIG.RIVAL_DUEL_RUNES_REGION);
+    s.loot.runes += runes;
+    s.loot.totalRunes += runes;
+    if (rt) {
+      rt.hitstop = Math.max(rt.hitstop, CONFIG.HITSTOP_CLEAR_MS / 1000);
+      rt.flash = 0.25;
+    }
+    Sys.daily("gold", goldGain);
+    const drop = Sys.rollDrop(v.region, false);
+    if (drop) { Sys._addItem(drop); G.emit("drop", drop); }
+    Sys.addChronicle("Bestowed a duel on " + rival.name + " - " + rule.name + " (Region " + (v.region + 1) + ")");
+    G.emit("clear", { gold: goldGain, xp: xpGain, boss: false, name: v.name });
+    G.emit("rivalDuelWon", { rival: rival, rule: rule, line: line, runes: runes, region: v.region });
+    Sys.checkLevel();
+    Sys.setVillage(v.region, v.index);
+    return true;
+  }
+
   Sys.clearVillage = function () {
     const s = G.state;
     const v = G.village;
@@ -1133,6 +1202,9 @@
     s.totals.goldEarned += goldGain;
     s.totals.raids++;
     s.hornGoldBuff = 0;
+
+    // Rival Jarl duel: pays a duel bounty and returns to the same village.
+    if (v.isDuel) return clearRivalDuel(v, goldGain, xpGain);
 
     if (wasBoss) s.totals.bosses++;
 
@@ -1327,6 +1399,7 @@
     s.units = { berserker: 0, archer: 0, shieldmaiden: 0 };
     s.route = "calm";
     s.oath = "none";
+    if (s.rival) s.rival.duelRegion = -1;
     s.region = 0; s.villageIndex = 0; s.highestRegion = 0;
     s.shipHp = -1; s.hornGoldBuff = 0;
     s.abilities = State.freshAbilities();
@@ -1426,6 +1499,16 @@
   Sys.onRetreat = function () {
     const s = G.state;
     s.shipHp = G.derived.shipMaxHp * 0.6;
+    const dv = G.village;
+    if (dv && dv.isDuel) {
+      // The ambush is spent for this region; the village you left waits again.
+      if (!s.rival) s.rival = { id: "hrafn", defeats: 0, duelWins: 0, duelRegion: -1 };
+      s.rival.duelRegion = dv.region;
+      Sys.addChronicle(Sys.rival().name + " broke your duel and drove the warband back (Region " + (dv.region + 1) + ")");
+      Sys.setVillage(dv.region, dv.index);
+      G.emit("retreat");
+      return;
+    }
     if (G.village) {
       G.village.hp = G.village.maxHp; // must re-defeat
       G.village.hitFlash = 0;
@@ -1632,6 +1715,7 @@
     s.units = { berserker: 0, archer: 0, shieldmaiden: 0 };
     s.route = "calm";
     s.oath = "none";
+    if (s.rival) s.rival.duelRegion = -1;
     s.region = 0;
     s.villageIndex = 0;
     s.highestRegion = 0;

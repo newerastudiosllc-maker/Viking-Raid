@@ -1127,10 +1127,12 @@
 
   // enemy sprite, pixel size and centre: the boss looms one step bigger when
   // the open scene and the screen edge leave room for his 36-row map
-  function foeMap(v) { return (v && v.isBoss) ? BOSS : RAIDER; }
-  function foeX(v) { return Math.round(W * (v && v.isBoss ? 0.75 : 0.82)); }
+  // bosses and rival Jarl duels both use the big lord sprite
+  function foeBig(v) { return !!(v && (v.isBoss || v.isDuel)); }
+  function foeMap(v) { return foeBig(v) ? BOSS : RAIDER; }
+  function foeX(v) { return Math.round(W * (foeBig(v) ? 0.75 : 0.82)); }
   function foeCell(v, ly) {
-    if (!(v && v.isBoss)) return ly.cell;
+    if (!foeBig(v)) return ly.cell;
     const fitH = Math.floor((ly.groundY - ly.plateBottom - 14) / BOSS.length);
     const fitW = Math.floor((W - 8 - foeX(v)) / (BOSS[0].length / 2));
     return Math.max(ly.cell, Math.min(ly.cell + 1, fitH, fitW));
@@ -1239,7 +1241,7 @@
     pxRect(bx, by, Math.round(bw * frac), bh, hpColor(frac));
     ctx.fillStyle = "#000000";
     for (let sx = bx + 8; sx < bx + bw; sx += 8) ctx.fillRect(sx, by, 1, bh);
-    const hpTxt = (isBoss ? "BOSS " : "") + formatNum(Math.max(0, v.hp)) + " / " + formatNum(v.maxHp);
+    const hpTxt = (isBoss ? "BOSS " : v.isDuel ? "RIVAL " : "") + formatNum(Math.max(0, v.hp)) + " / " + formatNum(v.maxHp);
     ctx.textAlign = "center";
     ctx.font = "bold " + Math.max(9, Math.round(10 * ly.U)) + "px " + F_UI;
     ctx.fillStyle = "#000000";
@@ -1276,15 +1278,43 @@
     drawSprite(HERO, hx, vy, cell, heroPal);
 
     // Warband on the deck: one small model per hired specialist type.
+    // Berserkers lunge, archers loose arrows at the foe, shieldmaidens raise
+    // a shield during a boss wind-up or enemy swing.
     const units = (G.state && G.state.units) || {};
     const crewCell = cell - 1; // cell is never below 2
+    const fxX = foeX(v);
+    const foeTopY = floorY - Math.round(foeMap(v).length * foeCell(v, ly) * 0.55);
+    const arrows = [];
     let ci = 0;
     for (const t of CREW_TYPES) {
       if ((units[t.key] || 0) <= 0) continue;
-      const ccx = vx + cell * (18 + ci * 13);
+      // compact spacing (12 crew pixels) keeps all three models on the deck
+      // between the chieftain and a boss even on a 320px-wide phone
+      let ccx = vx + cell * 16 + ci * crewCell * 12;
+      if (t.key === "berserker" && !reduced) {
+        const ph = (time * 1.8 + ci * 0.4) % 1;
+        if (ph < 0.25) ccx += Math.round(Math.sin((ph / 0.25) * Math.PI) * crewCell * 2);
+      }
+      if (t.key === "archer") {
+        const ph = (time * 1.15 + ci * 0.3) % 1;
+        if (ph > 0.05 && ph < 0.85) {
+          const f = (ph - 0.05) / 0.8;
+          const sx = ccx + crewCell * 7, sy = floorY - crewCell * 11;
+          arrows.push({ x: Math.round(sx + (fxX - sx) * f), y: Math.round(sy + (foeTopY - sy) * f) });
+        }
+      }
+      const guard = t.key === "shieldmaiden" && !reduced && ((v.isBoss && v.tell > 0) || combat.enemySwing > 0.08);
+      if (guard) ccx += crewCell * 2;
       const cbob = reduced ? 0 : (Math.sin(time * 3 + ci * 1.3) > 0.5 ? 1 : 0);
       pxRect(ccx - crewCell * 6, floorY - 1, crewCell * 12, 3, "rgba(0,0,0,0.4)");
       drawSprite(t.map, ccx, floorY - cbob * crewCell, crewCell);
+      if (guard) {
+        // round shield held up in front
+        const sx = ccx + crewCell * 5, sy = floorY - crewCell * 12;
+        pxRect(sx, sy, crewCell * 5, crewCell * 8, "#492400");
+        pxRect(sx + 1, sy + crewCell, crewCell * 3, crewCell * 6, "#b6dbff");
+        pxRect(sx + 2, sy + crewCell * 3, crewCell, crewCell * 2, "#ffdb24");
+      }
       ci++;
     }
 
@@ -1313,6 +1343,11 @@
       drawSprite(foeMap(v), exx, ey, ecell, WHITE_PAL, true);
       ctx.restore();
     }
+    // archer arrows in flight, drawn above the foe so they stay readable
+    for (const a of arrows) {
+      pxRect(a.x - crewCell * 2, a.y, crewCell * 3, Math.max(1, crewCell >> 1), "#ffdb92");
+      pxRect(a.x + crewCell, a.y - 1, Math.max(1, crewCell >> 1), 3, "#ffffff");
+    }
   }
 
   // ---- Tap sigil: compact rune shield on the tap deck ----------------
@@ -1322,17 +1357,18 @@
     const cy = ly.emblemCy;
     const still = G.state && G.state.settings && (G.state.settings.reducedFx || G.state.settings.batterySaver);
     const pulse = still ? 0 : Math.sin(time * 4) * 0.03; // slow breath: invites the next tap
-    const R0 = ly.R * (v.isBoss ? 1.07 : 1);
+    const big = foeBig(v);
+    const R0 = ly.R * (big ? 1.07 : 1);
     v.wobble *= 0.86;
     v.hitFlash *= 0.86;
     const R = R0 * (1 + v.wobble * 0.12 + pulse);
     const cell = 3;
     const frac = Math.max(0, v.hp / v.maxHp);
-    const main = v.isBoss ? "#db2400" : "#ffdb24";
+    const main = big ? "#db2400" : "#ffdb24";
 
     // stepped pixel disc with runic border
     pxCircle(cx, cy, R * 1.04, "#000000", cell);
-    pxCircle(cx, cy, R, v.isBoss ? "#920000" : "#6d2400", cell);
+    pxCircle(cx, cy, R, big ? "#920000" : "#6d2400", cell);
     pxRing(cx, cy, R * 0.85, R * 0.98, main, cell);
     pxCircle(cx, cy, R * 0.83, "#000024", cell);
     for (let i = 0; i < 8; i++) {
@@ -1352,7 +1388,7 @@
     // centre sprite: skull for bosses, crossed axes for villages; scaled from
     // the resting radius so it always fits inside the dark centre disc
     const scell = Math.max(1, Math.floor((R0 * 1.5) / 16));
-    drawSprite(v.isBoss ? SKULL : AXES, cx, cy + 8 * scell, scell);
+    drawSprite(big ? SKULL : AXES, cx, cy + 8 * scell, scell);
 
     // chunky HP ring
     pxRing(cx, cy, R * 1.06, R * 1.29, "#000000", cell);
@@ -1365,6 +1401,13 @@
       const fracT = 1 - Math.max(0, Math.min(1, v.tell / CONFIG.BOSS_TELL_WARN_S));
       pxRing(cx, cy, R * 1.33, R * 1.46, "#000000", cell);
       pxRing(cx, cy, R * 1.36, R * 1.43, inWin ? "#ffdb24" : "#db2400", cell, fracT);
+      // fast white pulse while the brace window is open
+      if (inWin && !still) {
+        ctx.save();
+        ctx.globalAlpha = 0.45 + Math.sin(time * 24) * 0.35;
+        pxRing(cx, cy, R * 1.48, R * 1.56, "#ffffff", cell);
+        ctx.restore();
+      }
     }
   }
 
@@ -1372,18 +1415,21 @@
   function drawTapHint(ly) {
     if (!G.state) return;
     const still = G.state.settings && (G.state.settings.reducedFx || G.state.settings.batterySaver);
+    const v = G.village;
+    const brace = !!(v && v.isBoss && v.tell > 0 && v.tell <= CONFIG.BOSS_BRACE_WINDOW_S && !v.braced);
+    const label = brace ? "BRACE" : "TAP";
     const cx = W / 2, cy = ly.emblemCy;
     const off = Math.round(ly.R * 1.46) + 10;
-    const a = still ? 0.8 : 0.66 + Math.sin(time * 4) * 0.24;
+    const a = still ? 0.8 : (brace ? 0.72 + Math.sin(time * 22) * 0.28 : 0.66 + Math.sin(time * 4) * 0.24);
     ctx.save();
     ctx.globalAlpha = Math.max(0.3, Math.min(1, a));
-    ctx.fillStyle = "#ffdb24";
+    ctx.fillStyle = brace ? "#ffffff" : "#ffdb24";
     ctx.font = "bold 9px " + F_UI;
     ctx.textBaseline = "middle";
     ctx.textAlign = "right";
-    ctx.fillText("TAP", cx - off - 14, cy + 1);
+    ctx.fillText(label, cx - off - 14, cy + 1);
     ctx.textAlign = "left";
-    ctx.fillText("TAP", cx + off + 14, cy + 1);
+    ctx.fillText(label, cx + off + 14, cy + 1);
     // small pixel chevrons pointing at the sigil
     const lx = cx - off - 8, rx = cx + off;
     ctx.fillRect(lx, cy - 7, 4, 4); ctx.fillRect(lx + 4, cy - 3, 4, 4); ctx.fillRect(lx, cy + 1, 4, 4);

@@ -13,6 +13,26 @@
   const CHALLENGE_BEST_KEY = KEY + ".challenge.best";
   const CHALLENGE_RIVAL_KEY = KEY + ".challenge.rival";
 
+  // Save-shape version. Saves without a version are treated as version 0.
+  // Step N of MIGRATIONS upgrades a version-N save to version N+1. Never edit
+  // a released step; add a new one and raise SAVE_VERSION instead.
+  const SAVE_VERSION = 1;
+  const MIGRATIONS = {
+    // 0 -> 1: saves written before save versioning. They had no music toggle,
+    // no text-size setting, and no rival duel record.
+    0: function (s) {
+      if (s.settings && typeof s.settings === "object") {
+        if (typeof s.settings.music !== "boolean") s.settings.music = true;
+        if (s.settings.textSize !== "large") s.settings.textSize = "normal";
+      }
+      if (s.rival && typeof s.rival === "object") {
+        if (typeof s.rival.duelWins !== "number" || s.rival.duelWins < 0) s.rival.duelWins = 0;
+        if (typeof s.rival.duelRegion !== "number") s.rival.duelRegion = -1;
+      }
+      return s;
+    },
+  };
+
   function defaultRivalId(createdAt) {
     const list = (typeof DATA !== "undefined" && DATA.RIVALS) || [];
     if (!list.length) return "hrafn";
@@ -48,6 +68,7 @@
     return {
       meta: {
         version: CONFIG.VERSION,
+        saveVersion: SAVE_VERSION,
         createdAt: Date.now(),
         playtimeS: 0,
         lastSaved: Date.now(),
@@ -108,7 +129,7 @@
       achievements: [], // unlocked achievement ids
       collection: { jarls: {}, rarity: [0, 0, 0, 0, 0, 0], mods: {}, uniques: {} }, // Hall of Legends
       sagaPath: { claimed: [] }, // Saga Path chapters, in order
-      rival: { id: defaultRivalId(Date.now()), defeats: 0 }, // recurring rival Jarl
+      rival: { id: defaultRivalId(Date.now()), defeats: 0, duelWins: 0, duelRegion: -1 }, // recurring rival Jarl
       chronicle: [], // Saga Chronicle lines { t, text }
       cosmetics: { skin: "default", title: "none" },
       onboarding: { step: 0, dismissed: false },
@@ -118,6 +139,7 @@
       settings: {
         sfx: true, haptics: true, reducedFx: false, notifsBoss: true,
         music: true, autoEquip: false, notifications: false, batterySaver: false,
+        textSize: "normal",
       },
       seenIntro: false,
     };
@@ -130,9 +152,18 @@
 
   // Migrate / heal an older or partial save into the current shape.
   function heal(s) {
+    if (!s || typeof s !== "object") s = {};
+    const incoming = Math.max(0, Math.floor(Number(s.meta && s.meta.saveVersion) || 0));
+    let ver = incoming;
+    while (ver < SAVE_VERSION) {
+      const step = MIGRATIONS[ver];
+      if (step) s = step(s) || s;
+      ver++;
+    }
     const d = defaults();
     const out = Object.assign({}, d, s);
     out.meta = Object.assign({}, d.meta, s.meta || {});
+    out.meta.saveVersion = Math.max(SAVE_VERSION, incoming);
     out.stats = Object.assign({}, d.stats, s.stats || {});
     out.upgrades = Object.assign(freshUpgrades(), s.upgrades || {});
     out.units = Object.assign({ berserker: 0, archer: 0, shieldmaiden: 0 }, s.units || {});
@@ -142,9 +173,11 @@
     out.oathStats = Object.assign({}, s.oathStats || {});
     Object.keys(out.oathStats).forEach(function (k) { if (typeof out.oathStats[k] !== "number" || out.oathStats[k] < 0) out.oathStats[k] = 0; });
     out.offlineGoal = (DATA.AWAY_GOAL_BY_ID && DATA.AWAY_GOAL_BY_ID[s.offlineGoal]) ? s.offlineGoal : "gold";
-    out.rival = Object.assign({ id: defaultRivalId(out.meta.createdAt), defeats: 0 }, s.rival || {});
+    out.rival = Object.assign({ id: defaultRivalId(out.meta.createdAt), defeats: 0, duelWins: 0, duelRegion: -1 }, s.rival || {});
     if (!DATA.RIVAL_BY_ID || !DATA.RIVAL_BY_ID[out.rival.id]) out.rival.id = defaultRivalId(out.meta.createdAt);
     if (typeof out.rival.defeats !== "number" || out.rival.defeats < 0) out.rival.defeats = 0;
+    if (typeof out.rival.duelWins !== "number" || out.rival.duelWins < 0) out.rival.duelWins = 0;
+    if (typeof out.rival.duelRegion !== "number") out.rival.duelRegion = -1;
     out.chronicle = Array.isArray(s.chronicle)
       ? s.chronicle.filter(function (e) { return e && typeof e.text === "string"; }).slice(-80)
       : [];
@@ -166,6 +199,7 @@
     });
     out.totals = Object.assign({}, d.totals, s.totals || {});
     out.settings = Object.assign({}, d.settings, s.settings || {});
+    if (out.settings.textSize !== "large") out.settings.textSize = "normal";
     out.achievements = Array.isArray(s.achievements) ? s.achievements : [];
     out.collection = Object.assign({ jarls: {}, rarity: [0, 0, 0, 0, 0, 0], mods: {} }, s.collection || {});
     if (!out.collection.jarls || typeof out.collection.jarls !== "object") out.collection.jarls = {};
@@ -208,6 +242,7 @@
     const key = storageKeyFor(state);
     try {
       state.meta.lastSaved = Date.now();
+      state.meta.saveVersion = Math.max(SAVE_VERSION, Number(state.meta.saveVersion) || 0);
       const payload = JSON.stringify(state);
       if (key === KEY) {
         // Rolling backup: keep the last valid primary save before overwriting.
@@ -467,7 +502,7 @@
   }
 
   global.State = {
-    defaults, heal, save, load, wipe, exportCode, importCode,
+    SAVE_VERSION, defaults, heal, save, load, wipe, exportCode, importCode,
     freshAbilities, freshSagaUpgrades,
     loadChallenge, weekKey, weekLabel, weekSeed, challengeCode,
     challengeBest, recordChallengeBest, storageKeyFor,
