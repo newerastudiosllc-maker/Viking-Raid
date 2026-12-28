@@ -58,11 +58,188 @@
   };
 
   // ===========================================================
+  //  REGION OATHS, SAGA PATH, RIVAL & CHRONICLE, COSMETICS
+  // ===========================================================
+  Sys.currentOath = function (state) {
+    const s = state || G.state;
+    const id = (s && s.oath) || "none";
+    return (DATA.OATH_BY_ID && DATA.OATH_BY_ID[id]) || DATA.OATHS[0];
+  };
+  function oathFx() {
+    const o = Sys.currentOath();
+    return (o && o.effects) || {};
+  }
+  Sys.abilitySealed = function (id) {
+    return oathFx().sealAbility === id;
+  };
+
+  Sys.pathRevealed = function (feature, state) {
+    const s = state || G.state;
+    if (!s) return true;
+    const claimed = (s.sagaPath && s.sagaPath.claimed) || [];
+    const has = function (id) { return claimed.indexOf(id) >= 0; };
+    if (feature === "storms") {
+      return has("route") || has("cache") || has("sail") ||
+        ((s.routeStats && ((s.routeStats.storm || 0) + (s.routeStats.cursed || 0)) > 0) || (s.highestRegion || 0) >= 1);
+    }
+    if (feature === "weekly") {
+      if (has("cache") || has("warband") || has("sail") ||
+        (s.meta && s.meta.challengeWeek) || (s.totals && (s.totals.challenges || 0) > 0)) return true;
+      // Legacy saves that already played the Weekly Challenge keep the mode visible.
+      try {
+        if (global.State && State.challengeBest && State.loadChallenge) {
+          const wk = State.weekKey();
+          if (State.challengeBest(wk) || State.loadChallenge(wk)) return true;
+        }
+      } catch (e) {}
+      return false;
+    }
+    if (feature === "valhalla") {
+      return has("sail") || (s.saga && s.saga.totalEarned > 0) ||
+        (s.valhalla && ((s.valhalla.ascensions || 0) > 0 || (s.valhalla.marks || 0) > 0));
+    }
+    return true;
+  };
+
+  // Claim Saga Path chapters in order; each completed chapter pays a reward.
+  Sys.checkSagaPath = function () {
+    const s = G.state;
+    if (G.challengeActive) return []; // Weekly Challenge is a closed economy
+    if (!s || !s.sagaPath || !Array.isArray(s.sagaPath.claimed) || !DATA.SAGA_PATH) return [];
+    const newly = [];
+    let guard = 0;
+    while (guard++ < DATA.SAGA_PATH.length) {
+      const next = DATA.SAGA_PATH.find(function (c) { return s.sagaPath.claimed.indexOf(c.id) < 0; });
+      if (!next) break;
+      let done = false;
+      try { done = !!next.check(s); } catch (e) { done = false; }
+      if (!done) break;
+      s.sagaPath.claimed.push(next.id);
+      const r = next.reward || {};
+      if (r.runes) { s.loot.runes += r.runes; s.loot.totalRunes += r.runes; }
+      if (r.shards) s.saga.shards += r.shards;
+      if (r.goldFactor) {
+        const g = Math.ceil(F.villageGold(s.region || 0, 0) * r.goldFactor);
+        s.gold += g; s.totals.goldEarned += g;
+      }
+      newly.push(next);
+    }
+    if (newly.length) G.emit("path", newly);
+    return newly;
+  };
+  Sys.pathStatus = function () {
+    const s = G.state;
+    const claimed = (s && s.sagaPath && s.sagaPath.claimed) || [];
+    let currentFound = false;
+    return DATA.SAGA_PATH.map(function (c, i) {
+      const done = claimed.indexOf(c.id) >= 0;
+      let cls = "locked";
+      if (done) cls = "done";
+      else if (!currentFound) { cls = "current"; currentFound = true; }
+      let progress = done ? 1 : 0;
+      if (!done && cls === "current") {
+        try { progress = Math.max(0, Math.min(1, c.progress ? c.progress(s) : 0)); } catch (e) { progress = 0; }
+      }
+      return { id: c.id, index: i, chapter: c, state: cls, progress: progress };
+    });
+  };
+  Sys.pathClaimed = function (id) {
+    const s = G.state;
+    return !!(s && s.sagaPath && s.sagaPath.claimed && s.sagaPath.claimed.indexOf(id) >= 0);
+  };
+
+  // Recurring rival Jarl + Saga Chronicle
+  Sys.rival = function (state) {
+    const s = state || G.state;
+    const id = (s && s.rival && s.rival.id) || "hrafn";
+    return (DATA.RIVAL_BY_ID && DATA.RIVAL_BY_ID[id]) || DATA.RIVALS[0];
+  };
+  Sys.rivalLine = function (kind, region) {
+    const r = Sys.rival();
+    const lines = (kind === "slain" ? r.slain : r.taunt) || [""];
+    const s = G.state;
+    const n = Math.max(0, (s && s.rival && s.rival.defeats) || 0);
+    const idx = Math.abs(Math.floor(region || 0) + n + (kind === "slain" ? 1 : 0)) % lines.length;
+    return lines[idx];
+  };
+  Sys.addChronicle = function (text, now) {
+    const s = G.state;
+    if (!s || !text) return null;
+    if (!Array.isArray(s.chronicle)) s.chronicle = [];
+    const entry = { t: now != null ? now : Date.now(), text: String(text).slice(0, 180) };
+    s.chronicle.push(entry);
+    if (s.chronicle.length > 80) s.chronicle.splice(0, s.chronicle.length - 80);
+    G.emit("chronicle", entry);
+    return entry;
+  };
+
+  // Cosmetics (earned, no purchase needed)
+  Sys.skinUnlocked = function (id, state) {
+    const s = state || G.state;
+    const def = DATA.SKIN_BY_ID && DATA.SKIN_BY_ID[id];
+    if (!def || !s) return false;
+    try { return !!def.check(s); } catch (e) { return false; }
+  };
+  Sys.currentSkin = function (state) {
+    const s = state || (G && G.state);
+    const id = (s && s.cosmetics && s.cosmetics.skin) || "default";
+    if (DATA.SKIN_BY_ID[id] && (Sys.skinUnlocked(id, s) || id === "default")) return DATA.SKIN_BY_ID[id];
+    return DATA.SKINS[0];
+  };
+  Sys.currentAccent = function () {
+    try { return Sys.currentSkin().accent || "#92dbff"; } catch (e) { return "#92dbff"; }
+  };
+  Sys.equipSkin = function (id) {
+    const s = G.state;
+    if (!s || !DATA.SKIN_BY_ID[id]) return false;
+    if (!Sys.skinUnlocked(id)) return false;
+    if (!s.cosmetics) s.cosmetics = { skin: "default", title: "none" };
+    s.cosmetics.skin = id;
+    G.emit("cosmetic", { kind: "skin", id: id });
+    return true;
+  };
+  Sys.titleUnlocked = function (id, state) {
+    const s = state || G.state;
+    const def = DATA.TITLE_BY_ID && DATA.TITLE_BY_ID[id];
+    if (!def || !s) return false;
+    try { return !!def.check(s); } catch (e) { return false; }
+  };
+  Sys.currentTitle = function () {
+    const s = G.state;
+    const id = (s && s.cosmetics && s.cosmetics.title) || "none";
+    if (DATA.TITLE_BY_ID[id] && Sys.titleUnlocked(id)) return DATA.TITLE_BY_ID[id];
+    return DATA.TITLE_BY_ID.none;
+  };
+  Sys.equipTitle = function (id) {
+    const s = G.state;
+    if (!s || !DATA.TITLE_BY_ID[id]) return false;
+    if (!Sys.titleUnlocked(id)) return false;
+    if (!s.cosmetics) s.cosmetics = { skin: "default", title: "none" };
+    s.cosmetics.title = id;
+    G.emit("cosmetic", { kind: "title", id: id });
+    return true;
+  };
+
+  // ===========================================================
   //  LOOT & EQUIPMENT
   // ===========================================================
   // Sum of equipped affix bonuses (recomputed each recompute()).
+  function applySetBonus(b, bonus) {
+    if (!bonus) return;
+    ["tapPct", "crewPct", "hpPct", "crit", "critDmg", "gold", "tapFlat", "regen", "dmgReduce"].forEach(function (k) {
+      if (typeof bonus[k] === "number") b[k] = (b[k] || 0) + bonus[k];
+    });
+  }
+  function countsEquippedSets(eq) {
+    const counts = {};
+    for (const slot in eq) {
+      const it = eq[slot];
+      if (it && it.set) counts[it.set] = (counts[it.set] || 0) + 1;
+    }
+    return counts;
+  }
   function computeEquipBonus() {
-    const b = { tapPct: 0, crewPct: 0, hpPct: 0, crit: 0, critDmg: 0, gold: 0, regen: 0, tapFlat: 0 };
+    const b = { tapPct: 0, crewPct: 0, hpPct: 0, crit: 0, critDmg: 0, gold: 0, regen: 0, tapFlat: 0, dmgReduce: 0, sets: {} };
     const eq = G.state.loot.equipped;
     for (const slot in eq) {
       const it = eq[slot];
@@ -73,14 +250,46 @@
         b[a.stat] = (b[a.stat] || 0) + v;
       });
     }
+    // gear set bonuses: 2 pieces and 3 pieces
+    const counts = countsEquippedSets(eq);
+    for (const id in counts) {
+      const def = DATA.GEAR_SET_BY_ID && DATA.GEAR_SET_BY_ID[id];
+      if (!def) continue;
+      if (counts[id] >= 2) applySetBonus(b, def.bonus2);
+      if (counts[id] >= 3) applySetBonus(b, def.bonus3);
+    }
+    b.sets = counts;
     return b;
   }
   Sys.equipBonus = computeEquipBonus;
+  Sys.equippedSetCounts = function () {
+    return countsEquippedSets(G.state.loot.equipped);
+  };
+
+  // Special powers from equipped unique relics.
+  function computeEquipPowers() {
+    const powers = {};
+    const eq = G.state.loot.equipped;
+    for (const slot in eq) {
+      const it = eq[slot];
+      if (it && it.unique && DATA.UNIQUE_BY_ID && DATA.UNIQUE_BY_ID[it.unique]) {
+        const p = DATA.UNIQUE_BY_ID[it.unique].power;
+        if (p) powers[p] = true;
+      }
+    }
+    return powers;
+  }
+  Sys.relicPower = function (power) {
+    const d = ensureDerived();
+    return !!(d && d.powers && d.powers[power]);
+  };
 
   Sys.itemPower = function (it) {
     let p = 0;
     it.affixes.forEach(function (a) { p += DATA.affixValue(a, it.level); });
-    return p * (1 + it.rarity * 0.5) * (1 + it.level * 0.1);
+    p = p * (1 + it.rarity * 0.5) * (1 + it.level * 0.1);
+    if (it.unique) p *= 1.25;
+    return p;
   };
 
   Sys.genItem = function (region, opts) {
@@ -105,6 +314,11 @@
       const base = pick.min + rng() * (pick.max - pick.min);
       affixes.push({ stat: pick.id, base: base, rarity: tier });
     }
+    // gear set membership (never for relics; unique relics are rolled separately)
+    let setId = null;
+    if (slot !== "relic" && DATA.GEAR_SETS && DATA.GEAR_SETS.length && rng() < CONFIG.GEAR_SET_CHANCE) {
+      setId = DATA.GEAR_SETS[Math.floor(rng() * DATA.GEAR_SETS.length)].id;
+    }
     return {
       uid: s.loot.uid++,
       slot: slot,
@@ -114,26 +328,70 @@
       affixes: affixes,
       name: DATA.itemName(slot, tier, rng),
       locked: false,
+      set: setId,
     };
+  };
+
+  // --- Unique relics: boss-drop trophies with one special power ----
+  Sys.grantUnique = function (id, region) {
+    const def = DATA.UNIQUE_BY_ID && DATA.UNIQUE_BY_ID[id];
+    const s = G.state;
+    if (!def || !s) return null;
+    const rng = Sys.rand;
+    const pool = DATA.AFFIXES.slice();
+    const affixes = [];
+    for (let i = 0; i < 3 && pool.length; i++) {
+      const pick = pool.splice(Math.floor(rng() * pool.length), 1)[0];
+      affixes.push({ stat: pick.id, base: pick.min + rng() * (pick.max - pick.min), rarity: 3 });
+    }
+    if (!s.collection.uniques) s.collection.uniques = {};
+    s.collection.uniques[def.id] = (s.collection.uniques[def.id] || 0) + 1;
+    return {
+      uid: s.loot.uid++,
+      slot: "relic",
+      rarity: 4,
+      level: 1,
+      region: region || 0,
+      affixes: affixes,
+      name: def.name,
+      locked: true,
+      unique: def.id,
+    };
+  };
+  Sys.rollUnique = function (region, opts) {
+    const s = G.state;
+    if (!s || !DATA.UNIQUE_RELICS) return null;
+    const owned = s.collection.uniques || {};
+    const pool = DATA.UNIQUE_RELICS.filter(function (u) { return !owned[u.id] && (u.minRegion || 0) <= (region || 0); });
+    if (!pool.length) return null;
+    const chance = (opts && opts.chance != null) ? opts.chance : CONFIG.UNIQUE_DROP_CHANCE;
+    if (Sys.rand() > chance) return null;
+    const def = pool[Math.floor(Sys.rand() * pool.length) % pool.length];
+    return Sys.grantUnique(def.id, region);
   };
 
   Sys.rollDrop = function (region, isBoss) {
     const s = G.state;
+    const fx = oathFx();
+    const d = ensureDerived();
     let chance = isBoss ? CONFIG.LOOT_BOSS_DROP_CHANCE : CONFIG.LOOT_DROP_CHANCE;
     chance += s.stats.fot * 0.004; // Fortune = magic find
     const rt = DATA.ROUTE_BY_ID[s.route || "calm"];
     if (rt) chance += rt.dropBonus || 0;
     const st = Sys.activeStorm();
     if (st) chance += st.drop || 0;
+    if (fx.dropMult) chance *= fx.dropMult;
+    if (d && d.powers && d.powers.dropChance) chance *= 1.25;
     if (Sys.rand() > chance) return null;
-    return Sys.genItem(region, { rarityBonus: isBoss ? CONFIG.LOOT_BOSS_RARITY_BONUS : 0 });
+    const rarityBonus = (isBoss ? CONFIG.LOOT_BOSS_RARITY_BONUS : 0) + (isBoss ? (fx.bossRarityBonus || 0) : 0);
+    return Sys.genItem(region, { rarityBonus: rarityBonus });
   };
 
   function findWeakestIndex() {
     const inv = G.state.loot.inventory;
     let worstIdx = -1;
     for (let i = 0; i < inv.length; i++) {
-      if (inv[i].locked) continue; // locked items are never auto-salvaged
+      if (inv[i].locked || inv[i].unique) continue; // locked items and unique relics are never auto-salvaged
       if (worstIdx < 0 || Sys.itemPower(inv[i]) < Sys.itemPower(inv[worstIdx])) worstIdx = i;
     }
     return worstIdx;
@@ -222,7 +480,7 @@
   Sys.sellItem = function (uid) {
     const s = G.state;
     const f = findItem(uid);
-    if (!f || f.loc !== "inv" || f.item.locked) return false;
+    if (!f || f.loc !== "inv" || f.item.locked || f.item.unique) return false;
     const gold = Sys.sellValue(f.item);
     s.gold += gold;
     s.totals.goldEarned += gold;
@@ -233,7 +491,7 @@
   Sys.salvageItem = function (uid) {
     const s = G.state;
     const f = findItem(uid);
-    if (!f || f.loc !== "inv" || f.item.locked) return false;
+    if (!f || f.loc !== "inv" || f.item.locked || f.item.unique) return false;
     const runes = Sys.salvageValue(f.item);
     salvageInternal(f.item);
     s.loot.inventory.splice(f.index, 1);
@@ -444,8 +702,9 @@
       (1 + (s.upgrades.armor || 0) * C.ARMOR_HP_PER_LEVEL) *
       (1 + sagaBonus("hp"));
 
-    // equipment affixes (loot system)
+    // equipment affixes (loot system) + gear set bonuses + relic powers
     const eq = computeEquipBonus();
+    const powers = computeEquipPowers();
 
     // warband specialists (crew units)
     const u = s.units || {};
@@ -460,7 +719,7 @@
       tapDmg: (tapDmg * (1 + eq.tapPct + unitTapPct) + eq.tapFlat) * (1 + boonBonus("dmg")),
       crewDps: crewDmg * (1 + eq.crewPct + unitCrewPct) * (1 + boonBonus("dmg")),
       shipMaxHp: Math.max(1, shipMaxHp * (1 + eq.hpPct)),
-      shipDmgReduce: Math.min(0.85, shipDmgReduce + boonBonus("guard")),
+      shipDmgReduce: Math.min(0.85, shipDmgReduce + boonBonus("guard") + (eq.dmgReduce || 0)),
       regenFrac:
         C.REGEN_BASE_FRAC + (s.upgrades.rations || 0) * C.RATIONS_REGEN_PER_LEVEL + eq.regen + unitRegen,
       critChance: Math.min(C.CRIT_CAP, C.CRIT_BASE_CHANCE + fotEff * C.FOT_CRIT_CHANCE + eq.crit + unitCrit),
@@ -474,6 +733,7 @@
       sagaHp: sagaBonus("hp"),
       sagaGold: sagaBonus("gold"),
       equip: eq,
+      powers: powers,
     };
     G.derived = d;
     G.dirty = false;
@@ -517,6 +777,10 @@
       fury: false,
       hitFlash: 0,
       wobble: 0,
+      // boss heavy-strike warning state
+      tell: 0,
+      tellCd: isBoss ? CONFIG.BOSS_TELL_INTERVAL_S : 0,
+      braced: false,
     };
   };
 
@@ -565,6 +829,9 @@
       if (v.isBoss) G.runtime.bossBanner = 1.5;
       if (region !== prevRegion) G.runtime.regionWipe = 0.7;
     }
+    if (v.isBoss) {
+      G.emit("rivalTaunt", { rival: Sys.rival(), line: Sys.rivalLine("taunt", region), name: v.name, region: region });
+    }
     return v;
   };
 
@@ -575,6 +842,51 @@
     return G.state.shipHp;
   };
 
+  // --- Boss tell / brace (timed defense) ----------------------------
+  // A tap that lands in the final window of a boss's heavy-strike warn
+  // braces the crew: the heavy blow is stopped and the boss staggers.
+  // Braces cost the tap combo, so tap-spam has a real trade-off.
+  Sys.brace = function () {
+    const v = G.village;
+    const rt = G.runtime;
+    if (!v || !v.isBoss || !(v.tell > 0) || v.braced) return false;
+    if (v.tell > CONFIG.BOSS_BRACE_WINDOW_S) return false;
+    v.braced = true;
+    if (rt) { rt.combo = 0; rt.comboTimer = 0; }
+    G.emit("brace", v);
+    return true;
+  };
+  Sys.isBossWarning = function () {
+    const v = G.village;
+    return !!(v && v.isBoss && v.tell > 0);
+  };
+  Sys.inBraceWindow = function () {
+    const v = G.village;
+    return !!(v && v.isBoss && v.tell > 0 && v.tell <= CONFIG.BOSS_BRACE_WINDOW_S && !v.braced);
+  };
+  Sys.bossHeavy = function (v) {
+    v = v || G.village;
+    if (!v) return false;
+    const s = G.state;
+    const d = ensureDerived();
+    const shieldOn = !!(s.abilities.shield && s.abilities.shield.activeLeft > 0);
+    const blocked = v.braced || shieldOn;
+    v.braced = false;
+    if (blocked) {
+      // Oath of the Ironbound: bosses skip their stagger, even when braced.
+      if (!oathFx().noStagger) v.stagger = Math.max(v.stagger || 0, CONFIG.BOSS_STAGGER_S);
+      G.emit("bossBlocked", { village: v, byShield: shieldOn });
+      return true;
+    }
+    const furyMult = v.fury ? CONFIG.BOSS_FURY_DPS_MULT : 1;
+    const reduce = 1 - (d.shipDmgReduce || 0);
+    const hit = v.dps * furyMult * reduce * CONFIG.BOSS_HEAVY_DPS_MULT;
+    s.shipHp -= hit;
+    if (G.runtime) G.runtime.flash = Math.max(G.runtime.flash || 0, 0.45);
+    G.emit("bossHeavy", { village: v, dmg: hit });
+    return false;
+  };
+
   // --- Tap attack ---------------------------------------------------
   Sys.tap = function (px, py) {
     if (G.paused) return;
@@ -583,13 +895,17 @@
     const v = G.village;
     const rt = G.runtime;
 
+    // a well-timed tap braces against a boss heavy strike (no-op otherwise)
+    if (v && v.isBoss) Sys.brace();
+
     // combo build
     rt.combo += 1;
     rt.comboTimer = CONFIG.COMBO_WINDOW_MS / 1000;
     rt.lastTap = performance.now();
     if (rt.combo > rt.maxCombo) { rt.maxCombo = rt.combo; s.totals.maxCombo = rt.maxCombo; }
     const comboMult = Math.min(CONFIG.COMBO_MULT_CAP, 1 + rt.combo * CONFIG.COMBO_MULT_PER_HIT);
-    rt.rage = Math.min(CONFIG.RAGE_CAP, rt.rage + CONFIG.RAGE_PER_TAP);
+    const rageMul = d.powers && d.powers.rageGain ? 1.3 : 1;
+    rt.rage = Math.min(CONFIG.RAGE_CAP, rt.rage + CONFIG.RAGE_PER_TAP * rageMul);
 
     let dmg = d.tapDmg * comboMult * Sys.frenzyDmgMult();
     const _storm = Sys.activeStorm();
@@ -597,6 +913,7 @@
     if (s.abilities.berserk.activeLeft > 0) dmg *= CONFIG.ABILITIES.berserk.mult;
     if (rt.ragBuff > 0) dmg *= CONFIG.RAGNAROK_BUFF_MULT;
     if (v.isBoss && v.stagger > 0) dmg *= CONFIG.BOSS_STAGGER_DMG_MULT;
+    if (v.isBoss && d.powers && d.powers.bossDmg) dmg *= 1.15;
     const hexed = v.mod && v.mod.crit === false;
     const valk = s.abilities.valkyrie.activeLeft > 0;
     let crit = (!hexed || valk) && (Sys.rand() < d.critChance || valk);
@@ -620,6 +937,8 @@
       if (global.SFX && global.SFX.combo) global.SFX.combo(rt.combo);
     }
     if (crit && G.runtime) G.runtime.hitstop = Math.max(G.runtime.hitstop, CONFIG.HITSTOP_CRIT_MS / 1000);
+    if (v.isBoss && G.runtime) G.runtime.hitstop = Math.max(G.runtime.hitstop, CONFIG.HITSTOP_BOSS_MS / 1000 * 0.35);
+    if (G.runtime && v.hp <= 0) G.runtime.hitstop = Math.max(G.runtime.hitstop, v.isBoss ? CONFIG.HITSTOP_BOSS_MS / 1000 : CONFIG.HITSTOP_CLEAR_MS / 1000);
     if (v.hp <= 0) Sys.clearVillage();
   };
 
@@ -641,15 +960,21 @@
     if (!rt || rt.frenzy <= 0) return 1;
     return 1 + rt.frenzy * CONFIG.FRENZY_GOLD_PER_STACK;
   };
+  Sys.frenzyWindowS = function () {
+    const d = G.derived;
+    return CONFIG.FRENZY_WINDOW_S + (d && d.powers && d.powers.frenzyWindow ? CONFIG.UNIQUE_FRENZY_BONUS_S : 0);
+  };
   Sys.rageReady = function () { return Sys.rageFrac() >= 1; };
   Sys.ragnarokActive = function () { const rt = G.runtime; return !!(rt && rt.ragBuff > 0); };
   Sys.unleashRagnarok = function () {
     const rt = G.runtime;
     const s = G.state;
     if (!rt || rt.rage < CONFIG.RAGE_CAP || !G.village) return false;
+    if (oathFx().sealRagnarok) return false;
     const d = G.derived;
     const v = G.village;
-    const dmg = Math.max(v.maxHp * CONFIG.RAGNAROK_DMG_MIN_FRAC, d.crewDps * CONFIG.RAGNAROK_DMG_CREW_SECONDS);
+    let dmg = Math.max(v.maxHp * CONFIG.RAGNAROK_DMG_MIN_FRAC, d.crewDps * CONFIG.RAGNAROK_DMG_CREW_SECONDS);
+    if (d.powers && d.powers.ragnarok) dmg *= 1.35;
     v.hp -= dmg;
     v.hitFlash = 1;
     rt.rage = 0;
@@ -713,28 +1038,58 @@
       crewDps *= 1.6;
       interval *= 0.5;
     }
+        const fx = oathFx();
+    const powers = d.powers || {};
     let crewDmg = crewDps * dt * Sys.frenzyDmgMult();
     const _storm = Sys.activeStorm();
     if (_storm && _storm.dmg !== 1) crewDmg *= _storm.dmg;
     if (rt.ragBuff > 0) crewDmg *= CONFIG.RAGNAROK_BUFF_MULT;
     if (v.isBoss && v.stagger > 0) crewDmg *= CONFIG.BOSS_STAGGER_DMG_MULT;
+    if (v.isBoss && powers.bossDmg) crewDmg *= 1.15;
+
     if (crewDmg > 0) {
       v.hp -= crewDmg;
       v.hitFlash = Math.min(1, v.hitFlash + 0.4);
     }
 
-    // boss fury / stagger mechanic: below 35% HP it staggers (bonus damage
-    // window), then enrages (defenses hit far harder)
+    // boss fury / stagger mechanic: below the fury threshold it staggers
+    // (bonus damage window), then enrages (defenses hit far harder).
+    // The Oath of the Ironbound skips the stagger and enrages early.
     if (v.isBoss) {
       const frac = Math.max(0, v.hp / v.maxHp);
-      if (!v.staggered && !v.fury && frac <= CONFIG.BOSS_FURY_HP_FRAC) {
-        v.stagger = CONFIG.BOSS_STAGGER_S;
-        v.staggered = true;
-        G.emit("bossStagger", v);
+      const furyFrac = fx.furyFrac || CONFIG.BOSS_FURY_HP_FRAC;
+      if (fx.noStagger) {
+        if (!v.fury && frac <= furyFrac) {
+          v.fury = true; v.staggered = true; v.stagger = 0; v.tell = 0; v.braced = false;
+          G.emit("bossFury", v);
+        }
+      } else {
+        if (!v.staggered && !v.fury && frac <= furyFrac) {
+          v.stagger = CONFIG.BOSS_STAGGER_S;
+          v.staggered = true;
+          v.tell = 0;
+          v.tellCd = CONFIG.BOSS_TELL_INTERVAL_S;
+          G.emit("bossStagger", v);
+        }
+        if (v.stagger > 0) {
+          v.stagger = Math.max(0, v.stagger - dt);
+          if (v.stagger === 0 && v.staggered && !v.fury) { v.fury = true; G.emit("bossFury", v); }
+        }
       }
-      if (v.stagger > 0) {
-        v.stagger = Math.max(0, v.stagger - dt);
-        if (v.stagger === 0 && !v.fury) { v.fury = true; G.emit("bossFury", v); }
+      // heavy-strike warning cycle (paused while staggered)
+      if (v.hp > 0) {
+        if (v.tell > 0) {
+          v.tell = Math.max(0, v.tell - dt);
+          if (v.tell === 0) Sys.bossHeavy(v);
+        } else if (v.stagger <= 0) {
+          v.tellCd = Math.max(0, (v.tellCd || 0) - dt);
+          if (v.tellCd <= 0) {
+            v.tellCd = CONFIG.BOSS_TELL_INTERVAL_S;
+            v.tell = CONFIG.BOSS_TELL_WARN_S;
+            v.braced = false;
+            G.emit("bossTell", v);
+          }
+        }
       }
     }
 
@@ -747,9 +1102,10 @@
       s.shipHp -= v.dps * furyMult * reduce * dt;
     }
 
-    // durability regen
-    if (s.shipHp < d.shipMaxHp) {
-      s.shipHp = Math.min(d.shipMaxHp, s.shipHp + d.regenFrac * d.shipMaxHp * dt);
+    // durability regen (sealed by some oaths; Yggdrasil Sprig speeds it up)
+    if (!fx.noAutoHeal && s.shipHp < d.shipMaxHp) {
+      const regenMul = powers.regen ? 1.6 : 1;
+      s.shipHp = Math.min(d.shipMaxHp, s.shipHp + d.regenFrac * d.shipMaxHp * dt * regenMul);
     }
 
     // retreat / clear
@@ -766,7 +1122,11 @@
 
     const storm = Sys.activeStorm();
     const wb = Sys.welcomeBoostMult();
-    const goldGain = Math.ceil(v.gold * G.derived.goldMult * (1 + s.hornGoldBuff) * Sys.frenzyGoldMult() * (storm ? storm.gold : 1) * wb);
+    const fx = oathFx();
+    const powers = (G.derived && G.derived.powers) || {};
+    const wasBoss = v.isBoss;
+    const eliteGold = (fx.goldMult || 1) * (wasBoss && powers.bossGold ? 1.5 : 1);
+    const goldGain = Math.ceil(v.gold * G.derived.goldMult * (1 + s.hornGoldBuff) * Sys.frenzyGoldMult() * (storm ? storm.gold : 1) * wb * eliteGold);
     const xpGain = Math.ceil(v.xp * (storm ? storm.xp : 1) * wb);
     s.gold += goldGain;
     s.xp += xpGain;
@@ -774,7 +1134,6 @@
     s.totals.raids++;
     s.hornGoldBuff = 0;
 
-    const wasBoss = v.isBoss;
     if (wasBoss) s.totals.bosses++;
 
     // Hall of Legends: record the fallen jarl + faced modifier
@@ -787,12 +1146,13 @@
     if (G.runtime) {
       G.runtime.hitstop = Math.max(G.runtime.hitstop, wasBoss ? CONFIG.HITSTOP_BOSS_MS / 1000 : CONFIG.HITSTOP_CLEAR_MS / 1000);
       G.runtime.flash = wasBoss ? 0.55 : 0.25;
-      G.runtime.rage = Math.min(CONFIG.RAGE_CAP, G.runtime.rage + (wasBoss ? CONFIG.RAGE_PER_BOSS : CONFIG.RAGE_PER_CLEAR));
+      const rageMul = powers.rageGain ? 1.3 : 1;
+      G.runtime.rage = Math.min(CONFIG.RAGE_CAP, G.runtime.rage + (wasBoss ? CONFIG.RAGE_PER_BOSS : CONFIG.RAGE_PER_CLEAR) * rageMul);
       // plunder frenzy: chain fast clears to stack the multiplier
       const rt = G.runtime;
       const inWindow = rt.frenzyTimer > 0;
       rt.frenzy = inWindow ? Math.min(CONFIG.FRENZY_MAX_STACKS, rt.frenzy + 1) : 1;
-      rt.frenzyTimer = CONFIG.FRENZY_WINDOW_S;
+      rt.frenzyTimer = Sys.frenzyWindowS();
       if (rt.frenzy >= 2) G.emit("frenzy", rt.frenzy);
       if (rt.frenzy > (s.totals.maxFrenzy || 0)) s.totals.maxFrenzy = rt.frenzy;
     }
@@ -802,7 +1162,8 @@
     Sys.daily("gold", goldGain);
     if (wasBoss) {
       Sys.daily("bosses", 1);
-      const runes = Math.ceil((CONFIG.RUNES_PER_BOSS_BASE + Math.floor(v.region * CONFIG.RUNES_PER_BOSS_REGION)) * (storm ? storm.runes : 1));
+      const runes = Math.ceil((CONFIG.RUNES_PER_BOSS_BASE + Math.floor(v.region * CONFIG.RUNES_PER_BOSS_REGION)) * (storm ? storm.runes : 1)) +
+        (fx.bossRunes || 0) + (powers.bossRunes ? 3 : 0);
       s.loot.runes += runes;
       s.loot.totalRunes += runes;
     }
@@ -813,7 +1174,7 @@
 
     // treasure cache village: bonus plunder + runes (map reward)
     if (Sys.isCacheVillage(v.region, v.index)) {
-      const cacheGold = Math.ceil(F.villageGold(v.region, v.index) * CONFIG.CACHE_GOLD_FACTOR * G.derived.goldMult * wb);
+      const cacheGold = Math.ceil(F.villageGold(v.region, v.index) * CONFIG.CACHE_GOLD_FACTOR * G.derived.goldMult * (fx.goldMult || 1) * wb);
       const cacheRunes = CONFIG.CACHE_RUNES_BASE + Math.floor(v.region * CONFIG.CACHE_RUNES_REGION);
       s.gold += cacheGold;
       s.totals.goldEarned += cacheGold;
@@ -826,17 +1187,34 @@
 
     // region conquered: the Jarl's chest — huge gold + guaranteed item
     if (wasBoss) {
-      const chestGold = Math.ceil(F.villageGold(v.region, v.index) * CONFIG.REGION_CHEST_GOLD_FACTOR * G.derived.goldMult * wb);
+      const chestGold = Math.ceil(F.villageGold(v.region, v.index) * CONFIG.REGION_CHEST_GOLD_FACTOR * G.derived.goldMult * (fx.goldMult || 1) * wb * (fx.chestGoldMult || 1));
       s.gold += chestGold;
       s.totals.goldEarned += chestGold;
-      const chestItem = Sys.genItem(v.region, { rarityBonus: CONFIG.LOOT_BOSS_RARITY_BONUS + CONFIG.REGION_CHEST_RARITY_BONUS });
+      const chestItem = Sys.genItem(v.region, { rarityBonus: CONFIG.LOOT_BOSS_RARITY_BONUS + CONFIG.REGION_CHEST_RARITY_BONUS + (fx.bossRarityBonus || 0) });
       Sys._addItem(chestItem);
       G.emit("regionChest", { gold: chestGold, item: chestItem, region: v.region });
+      // unique relic trophy roll (bosses only)
+      const uniq = Sys.rollUnique(v.region);
+      if (uniq) {
+        Sys._addItem(uniq);
+        G.emit("uniqueDrop", uniq);
+        G.emit("drop", uniq);
+        Sys.addChronicle("Claimed the " + uniq.name + " from " + v.name + " (Region " + (v.region + 1) + ")");
+      }
+      // recurring rival Jarl + chronicle line
+      if (!s.rival) s.rival = { id: "hrafn", defeats: 0 };
+      s.rival.defeats = (s.rival.defeats || 0) + 1;
+      const rival = Sys.rival();
+      const line = Sys.rivalLine("slain", v.region);
+      Sys.addChronicle("Slew " + rival.name + " at " + v.name + " (Region " + (v.region + 1) + ")");
+      G.emit("rivalSlain", { rival: rival, line: line, name: v.name, region: v.region });
     }
 
-    // heal ship on victory
-    const heal = G.derived.shipMaxHp * CONFIG.REGEN_ON_CLEAR_BONUS;
-    s.shipHp = Math.min(G.derived.shipMaxHp, s.shipHp + heal);
+    // heal ship on victory (sealed by the Oath of the Fair Wind)
+    if (!fx.noAutoHeal) {
+      const heal = G.derived.shipMaxHp * CONFIG.REGEN_ON_CLEAR_BONUS;
+      s.shipHp = Math.min(G.derived.shipMaxHp, s.shipHp + heal);
+    }
 
     G.emit("clear", { gold: goldGain, xp: xpGain, boss: wasBoss, name: v.name });
 
@@ -853,8 +1231,9 @@
       s.highestRegion = reg;
       G.emit("newRegion", reg);
     }
-    // entering a new region: offer an expedition route choice
+    // entering a new region: the old oath ends and a new route + oath is offered
     if (idx === 0 && reg >= CONFIG.ROUTE_UNLOCK_REGION) {
+      s.oath = "none";
       G.emit("routeChoice", reg);
     }
 
@@ -862,7 +1241,21 @@
     Sys.setVillage(reg, idx);
   };
 
-  // --- Expedition routes -------------------------------------------
+  // --- Expedition routes & region oaths ----------------------------
+  Sys.chooseOath = function (id) {
+    const o = DATA.OATH_BY_ID && DATA.OATH_BY_ID[id];
+    if (!o) return false;
+    const s = G.state;
+    s.oath = id;
+    if (id !== "none") {
+      if (!s.oathStats) s.oathStats = {};
+      s.oathStats[id] = (s.oathStats[id] || 0) + 1;
+    }
+    Sys.setVillage(s.region, s.villageIndex);
+    G.dirty = true;
+    G.emit("oath", o);
+    return true;
+  };
   Sys.chooseRoute = function (id) {
     const rt = DATA.ROUTE_BY_ID[id];
     if (!rt) return false;
@@ -933,9 +1326,11 @@
     DATA.UPGRADES.forEach(function (u) { s.upgrades[u.id] = 0; });
     s.units = { berserker: 0, archer: 0, shieldmaiden: 0 };
     s.route = "calm";
+    s.oath = "none";
     s.region = 0; s.villageIndex = 0; s.highestRegion = 0;
     s.shipHp = -1; s.hornGoldBuff = 0;
     s.abilities = State.freshAbilities();
+    Sys.addChronicle("Ascended to Valhalla and claimed " + gained + " Mark" + (gained === 1 ? "" : "s"));
     G.dirty = true;
     Sys.init(s);
     G.emit("ascend", gained);
@@ -1165,10 +1560,22 @@
   };
 
   // --- Abilities ---------------------------------------------------
+  Sys.abilityCooldown = function (id) {
+    const def = CONFIG.ABILITIES[id];
+    if (!def) return 0;
+    const d = ensureDerived();
+    const p = (d && d.powers) || {};
+    const fx = oathFx();
+    let cd = def.cooldownS * (fx.cooldownMult || 1);
+    if (id === "horn" && p.hornCd) cd *= 0.75;
+    if (id === "shield" && p.shieldCd) cd *= 0.75;
+    return cd;
+  };
   Sys.abilityReady = function (id) {
     const s = G.state;
     const def = CONFIG.ABILITIES[id];
     if (!def) return false;
+    if (Sys.abilitySealed(id)) return false;
     if (s.level < def.unlockLevel) return false;
     const a = s.abilities[id];
     return a.cdLeft <= 0 && a.activeLeft <= 0;
@@ -1180,7 +1587,7 @@
     if (!def || !Sys.abilityReady(id)) return false;
     const a = s.abilities[id];
     a.activeLeft = def.durationS;
-    a.cdLeft = def.cooldownS;
+    a.cdLeft = Sys.abilityCooldown(id);
     if (s.settings.haptics && navigator.vibrate) navigator.vibrate([10, 30, 20]);
 
     if (id === "horn") {
@@ -1224,12 +1631,14 @@
     DATA.UPGRADES.forEach((u) => (s.upgrades[u.id] = 0));
     s.units = { berserker: 0, archer: 0, shieldmaiden: 0 };
     s.route = "calm";
+    s.oath = "none";
     s.region = 0;
     s.villageIndex = 0;
     s.highestRegion = 0;
     s.shipHp = -1;
     s.hornGoldBuff = 0;
     s.abilities = State.freshAbilities();
+    Sys.addChronicle("Set sail for new lands and earned " + gain + " Saga Shard" + (gain === 1 ? "" : "s"));
     G.dirty = true;
     Sys.init(s);
     G.emit("prestige", gain);
@@ -1274,23 +1683,109 @@
   };
 
   Sys.applyOffline = function (offlineMs, now, opts) {
+    if (G.challengeActive) return null; // no offline progress inside the Weekly Challenge
     const t = now != null ? now : Date.now();
+    const s = G.state;
     const capHours = Sys.offlineCapHours();
     const capped = Math.min(offlineMs, capHours * 3600 * 1000);
     const seconds = capped / 1000;
     if (seconds < 10) return null;
     const d = ensureDerived();
+    const goal = (DATA.AWAY_GOAL_BY_ID && DATA.AWAY_GOAL_BY_ID[s.offlineGoal]) || DATA.AWAY_GOALS[0];
     const crew = d.crewDps * CONFIG.OFFLINE_EFFICIENCY;
     const rawGold = crew * seconds;
-    // 60 villages at 8h, raised in step with Mimir's Vigil so longer breaks pay out more.
-    const cap = F.villageGold(G.state.region, G.state.villageIndex) * 60 * (capHours / CONFIG.OFFLINE_CAP_HOURS);
+    // 60 villages' worth of gold at 8h, raised in step with Mimir's Vigil so
+    // longer breaks pay out more. This is the haul brought home; the march
+    // below handles depth, caches, runes, and gear.
+    const cap = F.villageGold(s.region, s.villageIndex) * 60 * (capHours / CONFIG.OFFLINE_CAP_HOURS);
     const valueCapped = rawGold > cap;
-    const gold = Math.floor(valueCapped ? cap : rawGold);
-    const xp = Math.floor(gold * 0.5);
-    G.state.gold += gold;
-    G.state.xp += xp;
-    G.state.totals.goldEarned += gold;
+    const baseGold = Math.floor(valueCapped ? cap : rawGold);
+    const gold = Math.floor(baseGold * (goal.goldMult || 1));
+    const xp = Math.floor(baseGold * 0.5);
+    s.gold += gold;
+    s.xp += xp;
+    s.totals.goldEarned += gold;
     Sys.checkLevel();
+
+    // --- Real offline raids: the crew marches, clears villages, opens
+    // caches, and finds gear until the time budget or a boss wall stops it.
+    const startRegion = s.region, startIndex = s.villageIndex;
+    const power = Math.max(1e-6, d.crewDps * CONFIG.OFFLINE_EFFICIENCY * (goal.paceMult || 1));
+    const maxClears = Math.max(1, Math.ceil(CONFIG.OFFLINE_MAX_VILLAGES_PER_8H * (capHours / CONFIG.OFFLINE_CAP_HOURS)));
+    const maxDrops = Math.max(1, Math.ceil((goal.maxDrops || 3) * (capHours / CONFIG.OFFLINE_CAP_HOURS)));
+    const roll = function () { return Sys.rand(); };
+    let simR = s.region, simI = s.villageIndex;
+    let remaining = seconds, elapsed = 0;
+    let cleared = 0, caches = 0, bosses = 0, runes = 0, steps = 0;
+    const items = [];
+    const timeline = [];
+    let heldBoss = null;
+    const dropChance = Math.min(1, CONFIG.OFFLINE_DROP_CHANCE * (goal.dropMult || 1));
+    while (remaining > 0 && steps < maxClears && steps < 500) {
+      const sv = Sys.genVillage(simR, simI);
+      let need = sv.maxHp / power;
+      if (sv.isBoss) need *= CONFIG.OFFLINE_BOSS_PREP_MULT;
+      if (remaining < need) {
+        if (sv.isBoss) heldBoss = sv.name;
+        break;
+      }
+      remaining -= need;
+      elapsed += need;
+      steps++;
+      cleared++;
+      if (Sys.isCacheVillage(simR, simI)) {
+        caches++;
+        const cr = CONFIG.CACHE_RUNES_BASE + Math.floor(simR * CONFIG.CACHE_RUNES_REGION);
+        runes += cr;
+        timeline.push({ at: Math.round(elapsed), text: "💰 Plundered the cache at " + sv.name + " (+" + cr + " 🔮)" });
+      }
+      if (sv.isBoss) {
+        bosses++;
+        const br = Math.ceil(CONFIG.RUNES_PER_BOSS_BASE + Math.floor(simR * CONFIG.RUNES_PER_BOSS_REGION));
+        runes += br;
+        timeline.push({ at: Math.round(elapsed), text: "☠ Sacked " + sv.name + " — a Boss Lair fell" });
+      }
+      if (items.length < maxDrops && (sv.isBoss ? roll() < Math.min(1, dropChance * 2) : roll() < dropChance)) {
+        const it = Sys.genItem(simR, { rng: roll, rarityBonus: sv.isBoss ? 1 : 0 });
+        items.push(it);
+        if (it.rarity >= 3) {
+          timeline.push({ at: Math.round(elapsed), text: "🎒 Found " + it.name + " (" + DATA.RARITY[it.rarity].name + ")" });
+        }
+      }
+      let ni = simI + 1, nr = simR;
+      if (ni >= CONFIG.VILLAGES_PER_REGION) { ni = 0; nr += 1; }
+      simR = nr; simI = ni;
+      if (cleared % 5 === 0) timeline.push({ at: Math.round(elapsed), text: "⚔ Cleared " + cleared + " villages in all" });
+    }
+    if (heldBoss) timeline.push({ at: Math.round(elapsed), text: "🛡 Held at the gates of " + heldBoss + " (Boss Lair)" });
+    const crossedRegion = simR !== startRegion;
+    let routeChoice = false;
+    if (cleared > 0) {
+      s.region = simR;
+      s.villageIndex = simI;
+      if (simR > (s.highestRegion || 0)) s.highestRegion = simR;
+      s.totals.raids = (s.totals.raids || 0) + cleared;
+      s.totals.caches = (s.totals.caches || 0) + caches;
+      s.totals.bosses = (s.totals.bosses || 0) + bosses;
+      if (runes > 0) { s.loot.runes += runes; s.loot.totalRunes += runes; }
+      items.forEach(function (it) { addItem(it); });
+      if (bosses > 0) {
+        if (!s.rival) s.rival = { id: "hrafn", defeats: 0 };
+        s.rival.defeats = (s.rival.defeats || 0) + bosses;
+        Sys.addChronicle("Crew sacked " + bosses + " Boss Lair" + (bosses === 1 ? "" : "s") + " while you were away");
+      }
+      // Crossing a region border leaves the old oath behind and offers a fresh
+      // route choice, like clearing the border village in active play.
+      if (crossedRegion) {
+        s.oath = "none";
+        if (s.region >= CONFIG.ROUTE_UNLOCK_REGION) s.route = "calm";
+      }
+      Sys.setVillage(s.region, s.villageIndex);
+      routeChoice = crossedRegion && s.region >= CONFIG.ROUTE_UNLOCK_REGION;
+      if (routeChoice) G.emit("routeChoice", s.region);
+      G.emit("offlineRaids", { cleared: cleared, caches: caches, bosses: bosses });
+    }
+
     let welcomeBoost = null;
     if (!G.challengeActive && offlineMs >= CONFIG.WELCOME_BACK_MIN_HOURS * 3600 * 1000) {
       const w = G.state.welcomeBack || (G.state.welcomeBack = { until: 0, pending: 0 });
@@ -1315,6 +1810,16 @@
       valueCapped: valueCapped,
       capHours: capHours,
       welcomeBoost: welcomeBoost,
+      goal: { id: goal.id, name: goal.name, icon: goal.icon },
+      cleared: cleared,
+      caches: caches,
+      bosses: bosses,
+      runes: runes,
+      items: items.map(function (it) { return { name: it.name, rarity: it.rarity, slot: it.slot, unique: it.unique || null, set: it.set || null }; }),
+      depth: { from: { region: startRegion, index: startIndex }, to: { region: s.region, index: s.villageIndex } },
+      timeline: timeline.slice(-12),
+      heldBoss: heldBoss,
+      routeChoice: routeChoice,
     };
   };
 
@@ -1373,7 +1878,7 @@
     const s = G.state;
     let runes = 0, count = 0;
     for (let i = s.loot.inventory.length - 1; i >= 0; i--) {
-      if (s.loot.inventory[i].locked) continue;
+      if (s.loot.inventory[i].locked || s.loot.inventory[i].unique) continue;
       if (s.loot.inventory[i].rarity < maxRarity) {
         const it = s.loot.inventory.splice(i, 1)[0];
         runes += Sys.salvageValue(it); count++;

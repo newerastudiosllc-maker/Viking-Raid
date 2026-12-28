@@ -177,6 +177,9 @@ function useAbilities() {
   const shipFrac = s.shipHp / d.shipMaxHp;
   const longFight = v.hp > d.crewDps * 8;
 
+  // Timed defense: tap in the final window to brace a boss heavy strike.
+  if (v.isBoss && Sys.inBraceWindow && Sys.inBraceWindow()) Sys.brace();
+
   // Ragnarök: save the rage burst for bosses or long fights.
   if (Sys.rageReady && Sys.rageReady() && (v.isBoss || v.hp > d.crewDps * 25)) {
     if (Sys.unleashRagnarok()) counters.ragnaroks++;

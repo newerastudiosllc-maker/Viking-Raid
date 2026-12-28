@@ -11,6 +11,14 @@
   const BACKUP_KEY = KEY + ".backup";
   const CHALLENGE_KEY = KEY + ".challenge";
   const CHALLENGE_BEST_KEY = KEY + ".challenge.best";
+  const CHALLENGE_RIVAL_KEY = KEY + ".challenge.rival";
+
+  function defaultRivalId(createdAt) {
+    const list = (typeof DATA !== "undefined" && DATA.RIVALS) || [];
+    if (!list.length) return "hrafn";
+    const day = Math.floor((Number(createdAt) || 0) / 86400000);
+    return list[Math.abs(day) % list.length].id;
+  }
 
   function freshSagaUpgrades() {
     const o = {};
@@ -55,6 +63,9 @@
       units: { berserker: 0, archer: 0, shieldmaiden: 0 },
       route: "calm",        // active expedition route for the current region
       routeStats: { storm: 0, cursed: 0 }, // lifetime risky-route picks
+      oath: "none",         // active region oath (rule twist) for the current region
+      oathStats: {},        // lifetime oath picks by id
+      offlineGoal: "gold",  // away goal: gold | depth | loot
       saga: {
         shards: 0,
         totalEarned: 0,
@@ -82,6 +93,7 @@
         maxCombo: 0,
         caches: 0,
         maxFrenzy: 0,
+        challenges: 0,
       },
       loot: {
         inventory: [],
@@ -94,7 +106,11 @@
         uid: 1,
       },
       achievements: [], // unlocked achievement ids
-      collection: { jarls: {}, rarity: [0, 0, 0, 0, 0, 0], mods: {} }, // Hall of Legends
+      collection: { jarls: {}, rarity: [0, 0, 0, 0, 0, 0], mods: {}, uniques: {} }, // Hall of Legends
+      sagaPath: { claimed: [] }, // Saga Path chapters, in order
+      rival: { id: defaultRivalId(Date.now()), defeats: 0 }, // recurring rival Jarl
+      chronicle: [], // Saga Chronicle lines { t, text }
+      cosmetics: { skin: "default", title: "none" },
       onboarding: { step: 0, dismissed: false },
       welcomeBack: { until: 0, pending: 0 }, // boost end time + deferred boost time (ms)
       streakRepair: { week: "", used: 0 }, // daily streak repairs used this UTC week
@@ -122,6 +138,24 @@
     out.units = Object.assign({ berserker: 0, archer: 0, shieldmaiden: 0 }, s.units || {});
     if (typeof out.route !== "string" || !out.route) out.route = "calm";
     out.routeStats = Object.assign({ storm: 0, cursed: 0 }, s.routeStats || {});
+    out.oath = (typeof s.oath === "string" && DATA.OATH_BY_ID && DATA.OATH_BY_ID[s.oath]) ? s.oath : "none";
+    out.oathStats = Object.assign({}, s.oathStats || {});
+    Object.keys(out.oathStats).forEach(function (k) { if (typeof out.oathStats[k] !== "number" || out.oathStats[k] < 0) out.oathStats[k] = 0; });
+    out.offlineGoal = (DATA.AWAY_GOAL_BY_ID && DATA.AWAY_GOAL_BY_ID[s.offlineGoal]) ? s.offlineGoal : "gold";
+    out.rival = Object.assign({ id: defaultRivalId(out.meta.createdAt), defeats: 0 }, s.rival || {});
+    if (!DATA.RIVAL_BY_ID || !DATA.RIVAL_BY_ID[out.rival.id]) out.rival.id = defaultRivalId(out.meta.createdAt);
+    if (typeof out.rival.defeats !== "number" || out.rival.defeats < 0) out.rival.defeats = 0;
+    out.chronicle = Array.isArray(s.chronicle)
+      ? s.chronicle.filter(function (e) { return e && typeof e.text === "string"; }).slice(-80)
+      : [];
+    const sp = s.sagaPath || {};
+    const claimed = Array.isArray(sp.claimed) ? sp.claimed : [];
+    const ordered = (DATA.SAGA_PATH || []).filter(function (c) { return claimed.indexOf(c.id) >= 0; }).map(function (c) { return c.id; });
+    out.sagaPath = { claimed: ordered };
+    const cos = Object.assign({ skin: "default", title: "none" }, s.cosmetics || {});
+    if (!DATA.SKIN_BY_ID || !DATA.SKIN_BY_ID[cos.skin]) cos.skin = "default";
+    if (!DATA.TITLE_BY_ID || !DATA.TITLE_BY_ID[cos.title]) cos.title = "none";
+    out.cosmetics = { skin: cos.skin, title: cos.title };
     out.saga = Object.assign({}, d.saga, s.saga || {});
     out.saga.upgrades = Object.assign(freshSagaUpgrades(), (s.saga && s.saga.upgrades) || {});
     out.valhalla = Object.assign({ marks: 0, totalMarks: 0, ascensions: 0, shardsAtAscend: 0, boons: {} }, s.valhalla || {});
@@ -137,6 +171,7 @@
     if (!out.collection.jarls || typeof out.collection.jarls !== "object") out.collection.jarls = {};
     if (!Array.isArray(out.collection.rarity) || out.collection.rarity.length !== 6) out.collection.rarity = [0, 0, 0, 0, 0, 0];
     if (!out.collection.mods || typeof out.collection.mods !== "object") out.collection.mods = {};
+    if (!out.collection.uniques || typeof out.collection.uniques !== "object") out.collection.uniques = {};
     out.onboarding = Object.assign({}, d.onboarding, s.onboarding || {});
     // loot
     out.loot = Object.assign({}, d.loot, s.loot || {});
@@ -265,6 +300,7 @@
       localStorage.removeItem(BACKUP_KEY);
       localStorage.removeItem(CHALLENGE_KEY);
       localStorage.removeItem(CHALLENGE_BEST_KEY);
+      localStorage.removeItem(CHALLENGE_RIVAL_KEY);
     } catch (e) {}
   }
 
@@ -336,6 +372,76 @@
     return cur;
   }
 
+  // Parse a shared VRWC score code, e.g. "VRWC-261221-R3-V5-L12".
+  // Returns { code, week, highestRegion, villageIndex, level } or null.
+  function parseChallengeCode(code) {
+    if (code == null) return null;
+    const m = String(code).trim().toUpperCase().match(/^VRWC-(\d{2})(\d{2})(\d{2})-R(\d{1,4})-V(\d{1,3})-L(\d{1,5})$/);
+    if (!m) return null;
+    const year = 2000 + Number(m[1]);
+    const month = Number(m[2]);
+    const day = Number(m[3]);
+    if (month < 1 || month > 12 || day < 1 || day > 31) return null;
+    const d = new Date(Date.UTC(year, month - 1, day));
+    if (d.getUTCFullYear() !== year || d.getUTCMonth() !== month - 1 || d.getUTCDate() !== day) return null;
+    const r = Number(m[4]), v = Number(m[5]), l = Number(m[6]);
+    if (!(r >= 1) || !(v >= 1) || !(l >= 1)) return null;
+    const week = year + "-" + String(month).padStart(2, "0") + "-" + String(day).padStart(2, "0");
+    return {
+      code: "VRWC-" + m[1] + m[2] + m[3] + "-R" + r + "-V" + v + "-L" + l,
+      week: week, highestRegion: r - 1, villageIndex: v - 1, level: l,
+    };
+  }
+  function challengeScoreOf(x) {
+    return ((x && x.highestRegion) || 0) * 1e6 + ((x && x.villageIndex) || 0) * 1e3 + ((x && x.level) || 1);
+  }
+
+  // --- Rivals (a friend's score code to race, stored per week) -------
+  function challengeRivals() {
+    try {
+      const raw = localStorage.getItem(CHALLENGE_RIVAL_KEY);
+      const o = raw ? JSON.parse(raw) : {};
+      return o && typeof o === "object" ? o : {};
+    } catch (e) { return {}; }
+  }
+  function challengeRival(week) {
+    const r = challengeRivals()[week];
+    return r && typeof r === "object" ? r : null;
+  }
+  function setChallengeRival(week, code, label) {
+    const parsed = typeof code === "string" ? parseChallengeCode(code) : code;
+    if (!week || !parsed || parsed.week !== week) return null;
+    const all = challengeRivals();
+    const entry = {
+      week: week, code: parsed.code,
+      highestRegion: parsed.highestRegion, villageIndex: parsed.villageIndex, level: parsed.level,
+      label: label ? String(label).slice(0, 16) : "", at: Date.now(),
+    };
+    all[week] = entry;
+    const keys = Object.keys(all).sort();
+    while (keys.length > 8) delete all[keys.shift()];
+    try { localStorage.setItem(CHALLENGE_RIVAL_KEY, JSON.stringify(all)); } catch (e) {}
+    return entry;
+  }
+  function clearChallengeRival(week) {
+    const all = challengeRivals();
+    if (!(week in all)) return false;
+    delete all[week];
+    try { localStorage.setItem(CHALLENGE_RIVAL_KEY, JSON.stringify(all)); } catch (e) {}
+    return true;
+  }
+  // Flag a rival as beaten once per week when a run passes their score.
+  function checkRivalBeaten(week, result) {
+    const all = challengeRivals();
+    const r = all[week];
+    if (!r || !result || r.beatAt) return null;
+    if (!(challengeScoreOf(result) > challengeScoreOf(r))) return null;
+    r.beatAt = Date.now();
+    all[week] = r;
+    try { localStorage.setItem(CHALLENGE_RIVAL_KEY, JSON.stringify(all)); } catch (e) {}
+    return r;
+  }
+
   // --- Export / import (base64 backup code) -------------------------
   function exportCode(state) {
     try {
@@ -365,6 +471,8 @@
     freshAbilities, freshSagaUpgrades,
     loadChallenge, weekKey, weekLabel, weekSeed, challengeCode,
     challengeBest, recordChallengeBest, storageKeyFor,
-    KEYS: { KEY: KEY, BACKUP_KEY: BACKUP_KEY, CHALLENGE_KEY: CHALLENGE_KEY, CHALLENGE_BEST_KEY: CHALLENGE_BEST_KEY },
+    parseChallengeCode, challengeScoreOf,
+    challengeRival, setChallengeRival, clearChallengeRival, checkRivalBeaten,
+    KEYS: { KEY: KEY, BACKUP_KEY: BACKUP_KEY, CHALLENGE_KEY: CHALLENGE_KEY, CHALLENGE_BEST_KEY: CHALLENGE_BEST_KEY, CHALLENGE_RIVAL_KEY: CHALLENGE_RIVAL_KEY },
   };
 })(typeof window !== "undefined" ? window : this);

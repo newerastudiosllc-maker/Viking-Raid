@@ -98,6 +98,11 @@
       setTimeout(function () { tone(f, 0.2, "triangle", 0.18); }, i * 80);
     });
   };
+  SFX.warn = function () {
+    tone(180, 0.18, "square", 0.12, 120);
+    setTimeout(function () { tone(180, 0.18, "square", 0.12, 120); }, 260);
+  };
+  SFX.block = function () { noise(0.12, 0.22, 2600); tone(720, 0.18, "triangle", 0.2, 520); };
 
   // ---- Generative ambient music -----------------------------------
   const Music = (global.Music = {});

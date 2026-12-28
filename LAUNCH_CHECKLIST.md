@@ -41,9 +41,15 @@ Legend: ✅ already done in this repo · 🔲 your action · 💰 may cost money
 | "New version ready" reload notice when the offline cache updates | ✅ |
 | Returning-player catch-up (welcome-back boost, Mimir's Vigil offline cap boon, weekly streak repair) | ✅ |
 | Weekly Saga Challenge (deterministic seed, shareable score code) | ✅ |
+| Weekly Challenge rival codes (paste a friend's code; race track + map flag; no server) | ✅ |
+| Guided first-week Saga Path (8 chapters, rewards, staged reveals) | ✅ |
+| Real offline raids + Away Goals (Gold/Depth/Loot) with report timeline | ✅ |
+| Boss heavy-strike tell + tap-to-brace / Shield Wall block + stagger | ✅ |
+| Unique relics (10), gear sets (3, 2- and 3-piece bonuses), region oaths (5) | ✅ |
+| Recurring rival Jarl, Saga Chronicle, earned ship skins (5) and titles (6) | ✅ |
 | Optimized WebP runtime art (~1.6 MB vs ~27 MB PNG) | ✅ |
 | Automated balance bot (`npm run balance`) — plays to region 12 using abilities, enchanting, prestige, and Valhalla | ✅ |
-| Tests (`npm test` → 302 checks, 0 errors) | ✅ |
+| Tests (`npm test` → 435 checks: 351 logic + 84 DOM, 0 errors) | ✅ |
 | Balance gate in CI (`npm run balance -- --strict`) | ✅ |
 
 ---
@@ -137,7 +143,7 @@ npx cap open android             # opens the project in Android Studio
 | # | Feature | Where | What you need | Notes |
 |---|---|---|---|---|
 | 7.1 | ☁️ **Cloud save** | Firebase project → Firestore + Auth | A free **Firebase** project; copy `js/cloud-config.example.js` → `js/cloud-config.js` with your web config; enable Anonymous auth; add Firestore rules from README | **Code is already included** (`js/cloud.js`, Settings → Cloud Save). Sync codes let two devices share a save without email. Update **Data safety** (5.4) if enabled. |
-| 7.2 | 🏆 **Achievements & leaderboards** | Google Play Console → Play Games Services → set up | Link your app; define achievements (e.g. "First Boss", "Reach Region 5", "Mythic drop") + a "Deepest Region" leaderboard | Integrates via the `@capacitor-community/gameservices`-style plugin or a Cordova bridge; call from `systems.js` event hooks (`clear`, `newRegion`, `prestige`, `drop`). |
+| 7.2 | 🏆 **Achievements & leaderboards** | Google Play Console → Play Games Services → set up | Link your app; define achievements (e.g. "First Boss", "Reach Region 5", "Mythic drop") + a "Deepest Region" leaderboard | Integrates via the `@capacitor-community/gameservices`-style plugin or a Cordova bridge; call from `systems.js` event hooks (`clear`, `newRegion`, `prestige`, `drop`). **In-game rival codes already ship without a backend** (paste a friend's `VRWC-…` code in the Weekly Challenge); Play Games leaderboards are the optional next step. |
 | 7.3 | 🔔 **Remote push notifications** (optional) | Firebase Cloud Messaging | FCM setup + a Capacitor push plugin | **Not needed for reminders:** local daily-quest, Rune Storm, and Away Report reminders already ship via `@capacitor/local-notifications` (Android 13 asks for notification permission on first enable). Remote push is only for messages sent from a server. |
 
 Cloud save code (`js/cloud.js` + Settings UI) and local reminders (`js/notify.js`) are already wired in. Play Games achievements (7.2) and remote push (7.3) still need their projects/plugins if you want them.

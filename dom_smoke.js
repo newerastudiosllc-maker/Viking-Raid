@@ -622,6 +622,7 @@ check("away report shows welcome-back boost, cap, and streak repair hint", () =>
     if (banner.style.display !== "flex" || banner.textContent.indexOf("WELCOME BACK") < 0 || banner.textContent.indexOf("+50%") < 0) throw new Error("boost banner missing: " + banner.textContent);
   } finally {
     window.UI.closeModal("modalOffline");
+    window.UI.closeModal("modalRoute");
     G().state = real;
     window.Sys.init(real);
     window.UI.setTab("raid");
@@ -633,7 +634,11 @@ check("daily modal repairs a broken streak once per week", () => {
   const real = G().state;
   const st = window.State.defaults();
   window.Sys.init(st);
-  const day0 = Date.UTC(2026, 11, 21, 12);
+  // Use the Monday of the real current UTC week so repairDailyStreak() (which
+  // reads Date.now()) and the offered repair week always agree.
+  const nowD = new Date();
+  const nowDay = nowD.getUTCDay() || 7;
+  const day0 = Date.UTC(nowD.getUTCFullYear(), nowD.getUTCMonth(), nowD.getUTCDate() - (nowDay - 1), 12);
   window.Sys.dailyRollover(day0);
   st.dailies.streak = 3;
   st.dailies.quests.forEach((q) => { q.claimed = true; });
@@ -658,6 +663,327 @@ check("daily modal repairs a broken streak once per week", () => {
     window.UI.closeModal("modalDaily");
     G().state = real;
     window.Sys.init(real);
+    window.UI.setTab("raid");
+    window.UI.update();
+  }
+});
+
+// =====================================================================
+//  NEW UI: Saga Path, oaths, away goals/report, rival race, hall, relics
+// =====================================================================
+check("saga path modal lists chapters and gates weekly & storms", () => {
+  const real = G().state;
+  const st = window.State.defaults(); st.level = 5;
+  window.Sys.init(st);
+  const origStorm = window.Sys.activeStorm;
+  // A recorded weekly best from earlier tests must not reveal the banner for this fresh save.
+  const origBest = window.State.challengeBest, origLoadCh = window.State.loadChallenge;
+  window.State.challengeBest = function () { return null; };
+  window.State.loadChallenge = function () { return null; };
+  try {
+    window.UI.setTab("saga");
+    window.UI.refreshSaga();
+    if (doc.getElementById("weeklyBanner").style.display !== "none") throw new Error("weekly banner shown before it is revealed");
+    if (!doc.getElementById("valhallaBox").classList.contains("path-locked")) throw new Error("Valhalla shown before it is revealed");
+    // storm banner stays hidden until the route chapter is claimed
+    window.Sys.activeStorm = function () { return window.DATA.STORMS[0]; };
+    window.UI.update();
+    if (doc.getElementById("stormBanner").style.display !== "none") throw new Error("storm banner shown before route chapter");
+    st.sagaPath.claimed = ["first", "forge", "boss", "route"];
+    window.UI.update();
+    if (doc.getElementById("stormBanner").style.display === "none") throw new Error("storm banner hidden after route chapter");
+    window.Sys.activeStorm = origStorm;
+    window.UI.update();
+    // cache chapter reveals the Weekly Challenge
+    window.UI.refreshSaga();
+    if (doc.getElementById("weeklyBanner").style.display !== "none") throw new Error("weekly banner shown before cache chapter");
+    st.sagaPath.claimed = ["first", "forge", "boss", "route", "cache"];
+    window.UI.refreshSaga();
+    if (doc.getElementById("weeklyBanner").style.display === "none") throw new Error("weekly banner hidden after cache chapter");
+    if (!doc.getElementById("valhallaBox").classList.contains("path-locked")) throw new Error("Valhalla shown before sail chapter");
+    // modal
+    st.sagaPath.claimed = [];
+    click("#pathBtn");
+    if (!doc.getElementById("modalPath").classList.contains("show")) throw new Error("path modal not shown");
+    const chs = doc.querySelectorAll("#pathList .path-ch");
+    if (chs.length !== window.DATA.SAGA_PATH.length) throw new Error("expected " + window.DATA.SAGA_PATH.length + " chapters, got " + chs.length);
+    if (doc.querySelectorAll("#pathList .path-ch.current").length !== 1 || doc.querySelector("#pathList .path-ch.current").textContent.indexOf("First Blood") < 0) throw new Error("first chapter not current");
+    if (doc.getElementById("pathCount").textContent !== "0/" + window.DATA.SAGA_PATH.length) throw new Error("bad path count: " + doc.getElementById("pathCount").textContent);
+    st.totals.raids = 3;
+    window.UI.showPath();
+    if (doc.querySelectorAll("#pathList .path-ch.done").length !== 1) throw new Error("claimed chapter not marked done");
+    if (doc.getElementById("pathCount").textContent !== "1/" + window.DATA.SAGA_PATH.length) throw new Error("path count not updated: " + doc.getElementById("pathCount").textContent);
+    click("#pathClose");
+    if (doc.getElementById("modalPath").classList.contains("show")) throw new Error("path modal did not close");
+  } finally {
+    window.Sys.activeStorm = origStorm;
+    window.State.challengeBest = origBest;
+    window.State.loadChallenge = origLoadCh;
+    window.UI.closeModal("modalPath");
+    G().state = real;
+    window.Sys.init(real);
+    window.UI.setTab("raid");
+    window.UI.update();
+  }
+});
+
+check("route modal oath cards apply a region oath and seal abilities in the HUD", () => {
+  const real = G().state;
+  const st = window.State.defaults(); st.level = 20;
+  window.Sys.init(st);
+  try {
+    window.UI.showRouteChoice();
+    const oaths = doc.querySelectorAll("#oathList .oath-card");
+    if (oaths.length !== window.DATA.OATHS.length) throw new Error("expected " + window.DATA.OATHS.length + " oath cards, got " + oaths.length);
+    if (doc.querySelectorAll("#routeList .route-card").length !== 3) throw new Error("route cards changed");
+    click('#oathList .oath-card[data-oath="openhand"]');
+    if (window.UI._pendingOath !== "openhand") throw new Error("oath not selected: " + window.UI._pendingOath);
+    if (!doc.querySelector('#oathList .oath-card[data-oath="openhand"]').classList.contains("selected")) throw new Error("selected oath not highlighted");
+    if (doc.getElementById("oathHint").textContent.indexOf("Open Hand") < 0) throw new Error("oath hint not updated: " + doc.getElementById("oathHint").textContent);
+    click('#routeList .route-card[data-route="calm"]');
+    if (st.route !== "calm" || st.oath !== "openhand") throw new Error("route/oath not applied: " + st.route + "/" + st.oath);
+    if (window.Sys.currentOath().id !== "openhand") throw new Error("current oath wrong: " + window.Sys.currentOath().id);
+    if (doc.getElementById("modalRoute").classList.contains("show")) throw new Error("route modal did not close");
+    window.UI.update();
+    if (doc.getElementById("regionBadge").textContent.indexOf("Open Hand") < 0) throw new Error("oath missing from HUD badge: " + doc.getElementById("regionBadge").textContent);
+    const shieldBtn = doc.querySelector('#abilities .ab-btn[data-ab="shield"]');
+    if (!shieldBtn || !shieldBtn.classList.contains("sealed")) throw new Error("sealed shield button not marked");
+    if (shieldBtn.querySelector(".ab-lock").textContent !== "OATH") throw new Error("sealed label wrong: " + shieldBtn.querySelector(".ab-lock").textContent);
+    if (st.abilities.shield.activeLeft > 0) throw new Error("sealed ability activated");
+    // switching back to no oath clears the seal
+    st.oath = "none";
+    window.Sys.recompute();
+    window.UI.update();
+    if (shieldBtn.classList.contains("sealed")) throw new Error("seal not cleared");
+  } finally {
+    window.UI.closeModal("modalRoute");
+    G().state = real;
+    window.Sys.init(real);
+    window.UI.setTab("raid");
+    window.UI.update();
+  }
+});
+
+check("away goal buttons in settings switch the crew focus", () => {
+  const real = G().state;
+  const st = window.State.defaults();
+  window.Sys.init(st);
+  try {
+    window.UI.refreshAwayGoals();
+    const btns = doc.querySelectorAll("#awayGoalRow .goal-btn");
+    if (btns.length !== 3) throw new Error("expected 3 goal buttons, got " + btns.length);
+    if (!doc.querySelector('#awayGoalRow .goal-btn[data-agoal="gold"]').classList.contains("on")) throw new Error("gold goal not active by default");
+    click('#awayGoalRow .goal-btn[data-agoal="loot"]');
+    if (st.offlineGoal !== "loot") throw new Error("goal not saved: " + st.offlineGoal);
+    if (!doc.querySelector('#awayGoalRow .goal-btn[data-agoal="loot"]').classList.contains("on")) throw new Error("goal not highlighted");
+    if (doc.querySelector('#awayGoalRow .goal-btn[data-agoal="gold"]').classList.contains("on")) throw new Error("old goal still highlighted");
+    if (doc.getElementById("awayGoalNote").textContent.indexOf("treasure") < 0) throw new Error("goal note not updated: " + doc.getElementById("awayGoalNote").textContent);
+  } finally {
+    G().state = real;
+    window.Sys.init(real);
+    window.UI.refreshAwayGoals();
+    window.UI.setTab("raid");
+    window.UI.update();
+  }
+});
+
+check("away report shows goal, march summary, loot and timeline", () => {
+  const real = G().state;
+  const st = window.State.defaults(); st.level = 20;
+  window.Sys.init(st);
+  try {
+    st.units = { berserker: 5000, archer: 5000, shieldmaiden: 5000 };
+    st.offlineGoal = "loot";
+    window.Sys.recompute();
+    const rep = window.Sys.applyOffline(4 * 3600 * 1000, Date.UTC(2026, 11, 27, 12));
+    if (!rep || !rep.heldBoss || rep.items.length < 1) throw new Error("unexpected offline report: " + JSON.stringify(rep && { cleared: rep.cleared, items: rep.items.length, held: rep.heldBoss }));
+    window.UI.showOffline(rep);
+    if (!doc.getElementById("modalOffline").classList.contains("show")) throw new Error("offline modal not shown");
+    const txt = doc.getElementById("offReport").textContent;
+    if (txt.indexOf("Loot") < 0) throw new Error("goal missing from report: " + txt);
+    if (txt.indexOf("Gold plundered") < 0 || txt.indexOf("Experience") < 0) throw new Error("core rows missing");
+    if (txt.indexOf("Villages cleared") < 0 || txt.indexOf("Caches opened") < 0 || txt.indexOf("Boss lairs sacked") < 0 || txt.indexOf("Runes found") < 0) throw new Error("march rows missing: " + txt);
+    if (txt.indexOf("Loot brought home") < 0 || !doc.querySelector("#offReport .off-items .off-item")) throw new Error("loot list missing");
+    if (txt.indexOf("Now at") < 0) throw new Error("depth row missing: " + txt);
+    if (txt.indexOf("Held at the gates") < 0) throw new Error("boss wall note missing: " + txt);
+    const tls = doc.querySelectorAll("#offReport .off-timeline .off-tl");
+    if (tls.length < 2) throw new Error("timeline missing: " + tls.length);
+    if (!tls[0].querySelector("span") || !tls[0].querySelector("span").textContent) throw new Error("timeline timestamp missing");
+  } finally {
+    window.UI.closeModal("modalOffline");
+    window.UI.closeModal("modalRoute");
+    G().state = real;
+    window.Sys.init(real);
+    window.UI.setTab("raid");
+    window.UI.update();
+  }
+});
+
+check("weekly challenge rival code adds race markers, note and map flag", () => {
+  const real = G().state;
+  const st = window.State.defaults();
+  window.Sys.init(st);
+  try {
+    const week = window.State.weekKey();
+    window.State.recordChallengeBest(week, { highestRegion: 1, villageIndex: 4, level: 12 });
+    const bestCode = window.State.challengeBest(week).code;
+    window.UI.openModal("modalChallenge");
+    window.UI.refreshChallenge();
+    const input = doc.getElementById("rivalCode");
+    const note = () => doc.getElementById("rivalNote").textContent;
+    if (!doc.querySelector("#challengeRace .race-mark.best")) throw new Error("personal best marker missing");
+    if (doc.querySelector("#challengeRace .race-mark.rival")) throw new Error("rival marker shown before a code is set");
+    if (note().indexOf("Paste a friend") < 0) throw new Error("empty rival note wrong: " + note());
+    // set a valid rival code (same score as the best => dead even)
+    input.value = bestCode;
+    click("#rivalSet");
+    const rv = window.State.challengeRival(week);
+    if (!rv || rv.code !== bestCode) throw new Error("rival not stored: " + JSON.stringify(rv));
+    if (input.value !== "") throw new Error("input not cleared after setting rival");
+    if (!doc.querySelector("#challengeRace .race-mark.rival")) throw new Error("rival marker missing after set");
+    if (note().indexOf("Racing " + bestCode) < 0 || note().indexOf("Dead even") < 0) throw new Error("rival note wrong: " + note());
+    if (doc.getElementById("rivalClear").style.display === "none") throw new Error("clear button hidden with a rival");
+    // invalid and past-week codes are rejected without replacing the rival
+    input.value = "NOT-A-CODE";
+    click("#rivalSet");
+    if (window.State.challengeRival(week).code !== bestCode) throw new Error("invalid code replaced rival");
+    input.value = "VRWC-200101-R1-V1-L1";
+    click("#rivalSet");
+    if (window.State.challengeRival(week).code !== bestCode) throw new Error("old week code replaced rival");
+    input.value = "";
+    // Saga chart shows the race too
+    click("#mapBtn");
+    if (!doc.querySelector("#mapRace .race-mark.rival") || !doc.querySelector("#mapRace .race-mark.best")) throw new Error("map race flags missing");
+    if (doc.querySelector("#mapRace .rl-rival").textContent.indexOf("Region 2") < 0) throw new Error("map rival label wrong: " + doc.querySelector("#mapRace .rl-rival").textContent);
+    click("#mapClose");
+    // clearing removes the rival and its marker
+    click("#rivalClear");
+    if (window.State.challengeRival(week) !== null) throw new Error("rival not cleared");
+    if (doc.getElementById("rivalClear").style.display !== "none") throw new Error("clear button still shown");
+    if (doc.querySelector("#challengeRace .race-mark.rival")) throw new Error("rival marker still shown after clear");
+    if (!doc.querySelector("#challengeRace .race-mark.best")) throw new Error("best marker lost after clear");
+  } finally {
+    window.UI.closeModal("modalChallenge");
+    window.UI.closeModal("modalMap");
+    const wk = window.State.weekKey();
+    if (window.State.challengeRival(wk)) window.State.clearChallengeRival(wk);
+    G().state = real;
+    window.Sys.init(real);
+    window.UI.setTab("raid");
+    window.UI.update();
+  }
+});
+
+check("hall shows rival, unique relics, skins, titles and chronicle", () => {
+  const real = G().state;
+  const st = window.State.defaults(); st.level = 20;
+  window.Sys.init(st);
+  try {
+    st.collection.uniques = { fenrir_fang: 1 };
+    st.totals.bosses = 3;
+    st.rival.defeats = 1;
+    st.chronicle = [{ t: Date.UTC(2026, 11, 21, 12), text: "Slew Jarl Test" }];
+    click("#hallBtn");
+    if (!doc.getElementById("modalHall").classList.contains("show")) throw new Error("hall not shown");
+    const rtxt = doc.getElementById("hallRival").textContent;
+    if (rtxt.indexOf("Jarl") < 0 || rtxt.indexOf("defeated 1 time") < 0) throw new Error("rival card wrong: " + rtxt);
+    if (doc.getElementById("hallUniqueCount").textContent !== "1/" + window.DATA.UNIQUE_RELICS.length) throw new Error("unique count wrong: " + doc.getElementById("hallUniqueCount").textContent);
+    if (doc.querySelectorAll("#hallUniques .hall-chip").length !== window.DATA.UNIQUE_RELICS.length) throw new Error("unique chips missing");
+    if (doc.querySelectorAll("#hallUniques .hall-chip:not(.locked)").length !== 1) throw new Error("unlocked unique count wrong");
+    const frost = doc.querySelector('#hallSkins .skin-btn[data-skin="frostwolf"]');
+    if (!frost || frost.disabled) throw new Error("Frostwolf skin should be unlocked at 3 bosses");
+    const locked = doc.querySelector('#hallSkins .skin-btn[data-skin="golden"]');
+    if (!locked || !locked.disabled) throw new Error("Goldenthane skin should be locked at 3 bosses");
+    frost.dispatchEvent(new window.Event("click", { bubbles: true }));
+    if (st.cosmetics.skin !== "frostwolf") throw new Error("skin not equipped: " + st.cosmetics.skin);
+    if (window.Sys.currentAccent() !== "#dbdbff") throw new Error("accent not switched: " + window.Sys.currentAccent());
+    if (doc.body.style.getPropertyValue("--accent") !== "#dbdbff") throw new Error("accent CSS var not set: " + doc.body.style.getPropertyValue("--accent"));
+    // Jarlbane title unlocks at 10 bosses
+    const lockTitle = doc.querySelector('#hallTitles .title-btn[data-title="jarlbane"]');
+    if (!lockTitle || !lockTitle.disabled) throw new Error("Jarlbane title should be locked at 3 bosses");
+    st.totals.bosses = 10;
+    window.UI.showHall();
+    const tb = doc.querySelector('#hallTitles .title-btn[data-title="jarlbane"]');
+    if (!tb || tb.disabled) throw new Error("Jarlbane title not unlocked at 10 bosses");
+    tb.dispatchEvent(new window.Event("click", { bubbles: true }));
+    if (st.cosmetics.title !== "jarlbane") throw new Error("title not equipped: " + st.cosmetics.title);
+    if (doc.getElementById("hallChronicle").textContent.indexOf("Slew Jarl Test") < 0) throw new Error("chronicle line missing");
+    if (doc.getElementById("hallTitleCount").textContent.indexOf("/") < 0) throw new Error("title count missing");
+    click("#hallClose");
+    if (doc.getElementById("modalHall").classList.contains("show")) throw new Error("hall did not close");
+  } finally {
+    window.UI.closeModal("modalHall");
+    G().state = real;
+    window.Sys.init(real);
+    window.UI.applyComfort();
+    window.UI.setTab("raid");
+    window.UI.update();
+  }
+});
+
+check("unique relic and gear set details show in item detail", () => {
+  const real = G().state;
+  const st = window.State.defaults(); st.level = 20;
+  window.Sys.init(st);
+  try {
+    const uniq = window.Sys.grantUnique("fenrir_fang", 0);
+    window.Sys._addItem(uniq);
+    const setWeapon = { uid: st.loot.uid++, slot: "weapon", rarity: 2, level: 1, region: 0, affixes: [{ stat: "tapPct", base: 0.05, rarity: 2 }], name: "Wolfsea Axe", locked: false, set: "wolfsea" };
+    window.Sys._addItem(setWeapon);
+    st.loot.equipped.helm = { uid: st.loot.uid++, slot: "helm", rarity: 2, level: 1, region: 0, affixes: [], name: "Wolfsea Helm", locked: false, set: "wolfsea" };
+    st.loot.equipped.armor = { uid: st.loot.uid++, slot: "armor", rarity: 2, level: 1, region: 0, affixes: [], name: "Wolfsea Armor", locked: false, set: "wolfsea" };
+    window.Sys.recompute();
+    window.UI.setTab("loot");
+    window.UI.refreshLoot();
+    click('#invList .inv-item[data-uid="' + uniq.uid + '"]');
+    const dtxt1 = doc.getElementById("itemDetail").textContent;
+    if (dtxt1.indexOf("Unique power") < 0 || dtxt1.indexOf(window.DATA.UNIQUE_BY_ID.fenrir_fang.powerText) < 0) throw new Error("unique power missing: " + dtxt1);
+    if (dtxt1.indexOf("Unique") < 0 || !doc.querySelector("#itemDetail .detail-power")) throw new Error("unique tag missing");
+    const sub1 = doc.querySelector("#invList .inv-item[data-uid=\"" + uniq.uid + "\"] .inv-sub");
+    if (!sub1 || sub1.textContent.indexOf("💠") < 0) throw new Error("inventory sub missing unique mark");
+    click('#invList .inv-item[data-uid="' + setWeapon.uid + '"]');
+    const dtxt2 = doc.getElementById("itemDetail").textContent;
+    if (dtxt2.indexOf("Wolfsea Raider") < 0 || !doc.querySelector("#itemDetail .detail-set")) throw new Error("set block missing: " + dtxt2);
+    if (dtxt2.indexOf("2/3 equipped") < 0) throw new Error("set count wrong: " + dtxt2);
+    if (!doc.querySelector("#itemDetail .set-bonus.on")) throw new Error("active 2-piece bonus not highlighted");
+    if (dtxt2.indexOf("+10% Tap & Crew damage") < 0) throw new Error("set bonus text missing: " + dtxt2);
+  } finally {
+    G().state = real;
+    window.Sys.init(real);
+    window.UI.setTab("raid");
+    window.UI.update();
+  }
+});
+
+check("weekly challenge runs count only after real progress", () => {
+  const before = G().state.totals.challenges || 0;
+  window.confirm = () => true;
+  try {
+    window.UI.setTab("saga");
+    if (doc.getElementById("weeklyBanner").style.display === "none") throw new Error("weekly banner hidden even with a recorded best");
+    click("#challengeOpen");
+    click("#challengeGo");
+    if (!G().challengeActive) throw new Error("challenge not started");
+    if (doc.getElementById("pathBtn").style.display !== "none") throw new Error("Saga Path button visible during a challenge");
+    // leaving with zero clears does not count as playing the Weekly Saga
+    click("#challengeExit");
+    if (G().challengeActive) throw new Error("still in challenge after instant exit");
+    if ((G().state.totals.challenges || 0) !== before) throw new Error("instant exit counted as a run: " + G().state.totals.challenges + " vs " + before);
+    if (G().state.chronicle.some((e) => e.text.indexOf("Weekly Saga") >= 0)) throw new Error("instant exit wrote a chronicle line");
+    // a run with at least one cleared village counts
+    click('#tabs .tab[data-tab="saga"]');
+    click("#challengeOpen");
+    click("#challengeGo");
+    G().village.hp = 0;
+    window.Sys.clearVillage();
+    click("#challengeExit");
+    if (G().challengeActive) throw new Error("still in challenge after played exit");
+    if ((G().state.totals.challenges || 0) !== before + 1) throw new Error("played run not counted: " + G().state.totals.challenges + " before " + before);
+    if (!G().state.chronicle.some((e) => e.text.indexOf("Weekly Saga") >= 0)) throw new Error("played run chronicle line missing");
+    if (doc.getElementById("pathBtn").style.display === "none") throw new Error("Saga Path button still hidden after leaving the challenge");
+  } finally {
+    window.confirm = () => false;
+    window.UI.closeModal("modalChallenge");
     window.UI.setTab("raid");
     window.UI.update();
   }

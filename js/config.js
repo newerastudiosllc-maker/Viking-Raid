@@ -224,6 +224,22 @@
     BOSS_STAGGER_DMG_MULT: 2,
     BOSS_FURY_DPS_MULT: 2.5,
 
+    // --- Boss tells & timed defense ----------------------------------
+    BOSS_TELL_INTERVAL_S: 8,        // seconds between heavy-strike warnings
+    BOSS_TELL_WARN_S: 1.6,          // warning time before the heavy blow lands
+    BOSS_BRACE_WINDOW_S: 0.5,       // final part of the warning where a tap braces
+    BOSS_HEAVY_DPS_MULT: 4,         // unblocked heavy blow = N seconds of boss defense DPS
+
+    // --- Unique relics & gear sets -----------------------------------
+    UNIQUE_DROP_CHANCE: 0.25,       // boss kill chance to drop an undiscovered unique relic
+    GEAR_SET_CHANCE: 0.14,          // drop chance for a normal item to belong to a gear set
+    UNIQUE_FRENZY_BONUS_S: 4,       // extra Plunder Frenzy window seconds (Frost-Heart Core)
+
+    // --- Offline raids (away progress) -------------------------------
+    OFFLINE_MAX_VILLAGES_PER_8H: 60, // hard cap on villages cleared per 8h of capped offline time
+    OFFLINE_BOSS_PREP_MULT: 2.5,     // boss lairs take extra prep time on the auto-raid
+    OFFLINE_DROP_CHANCE: 0.22,       // per cleared village base chance to find gear while away
+
     // --- Weekly Saga Challenge (deterministic, local, no server) --------
     CHALLENGE_START_GOLD: 150,        // small head start so everyone can buy an upgrade
 

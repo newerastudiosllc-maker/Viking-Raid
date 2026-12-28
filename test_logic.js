@@ -104,7 +104,7 @@ ok("offline gives gold", rep.gold > 0);
 
 console.log("\n== Loot & equipment ==");
 const S = G.state; // operate on the live state (earlier sections may have re-init'd)
-ok("fresh loot state exists", !!S.loot && S.loot.runes === 0 && Array.isArray(S.loot.inventory));
+ok("fresh loot state exists", !!S.loot && typeof S.loot.runes === "number" && S.loot.runes >= 0 && Array.isArray(S.loot.inventory));
 ok("equipped has 4 slots", Object.keys(S.loot.equipped).length === 4);
 const item = Sys.genItem(0, {});
 ok("item generated with affixes", !!item && item.affixes.length >= 1 && !!item.name);
@@ -816,6 +816,430 @@ console.log("\n== Weekly Saga Challenge ==");
     ok("new week records the prior unfinished run", !!priorBest && priorBest.highestRegion === 4 && priorBest.villageIndex === 6 && priorBest.level === 22 && priorBest.raids === 50 && priorBest.bosses === 4);
     ok("challenge save moves to the new week", State.loadChallenge(wkA) === null && !!State.loadChallenge(wkB));
   })();
+  State.wipe();
+})();
+
+// =====================================================================
+//  NEW SYSTEMS: boss tells, Saga Path, offline raids, rivals, relics,
+//  gear sets, oaths, cosmetics, achievements
+// =====================================================================
+(function () {
+  console.log("\n== Boss tell, brace & heavy strikes ==");
+  State.wipe();
+  let s = State.defaults();
+  s.level = 30; s.stats.vit = 50;
+  Sys.init(s);
+  const normalV = Sys.genVillage(0, 0);
+  ok("normal villages have no tell timer", normalV.isBoss === false && normalV.tell === 0 && normalV.tellCd === 0);
+  s.region = 1; s.villageIndex = CONFIG.BOSS_INDEX;
+  Sys.setVillage(1, CONFIG.BOSS_INDEX);
+  const v = G.village;
+  let tells = 0, blocked = 0, heavies = 0, braces = 0, lastBlocked = null;
+  G.on("bossTell", function () { tells++; });
+  G.on("bossBlocked", function (p) { blocked++; lastBlocked = p; });
+  G.on("bossHeavy", function () { heavies++; });
+  G.on("brace", function () { braces++; });
+  ok("boss is ready to warn when the fight starts", v.isBoss === true && v.tell === 0 && Math.abs(v.tellCd - CONFIG.BOSS_TELL_INTERVAL_S) < 1e-9 && Sys.isBossWarning() === false);
+  let guard = 0;
+  while (v.tell === 0 && guard++ < 300) { s.shipHp = G.derived.shipMaxHp; Sys.tick(0.1); }
+  ok("boss raises a heavy-strike warning on its timer", tells === 1 && v.tell > 0 && Sys.isBossWarning() === true);
+  ok("warning starts outside the brace window", Sys.inBraceWindow() === false && Sys.brace() === false && braces === 0);
+  G.runtime.combo = 5; G.runtime.comboTimer = 2;
+  guard = 0;
+  while (!Sys.inBraceWindow() && guard++ < 100) { s.shipHp = G.derived.shipMaxHp; Sys.tick(0.1); }
+  ok("warning reaches the final brace window", Sys.inBraceWindow() === true && v.tell > 0 && v.tell <= CONFIG.BOSS_BRACE_WINDOW_S);
+  ok("a tap in the window braces the crew and resets combo", Sys.brace() === true && v.braced === true && braces === 1 && G.runtime.combo === 0);
+  ok("brace can only trigger once per warning", Sys.brace() === false && Sys.inBraceWindow() === false);
+  guard = 0;
+  while (v.tell > 0.02 && guard++ < 50) { Sys.tick(0.02); }
+  s.shipHp = G.derived.shipMaxHp;
+  Sys.tick(0.1);
+  const lostBlocked = G.derived.shipMaxHp - s.shipHp;
+  ok("a braced heavy strike is blocked and staggers the boss", blocked === 1 && heavies === 0 && v.stagger > 0 && lastBlocked && lastBlocked.byShield === false);
+  ok("blocked heavy strike costs only chip damage", lostBlocked < v.dps * 0.5);
+  // unbraced heavy strike hits hard
+  v.hp = v.maxHp; v.stagger = 0; v.staggered = false; v.fury = false; v.tell = 0.05; v.braced = false;
+  s.abilities.shield = { cdLeft: 0, activeLeft: 0 };
+  s.shipHp = G.derived.shipMaxHp;
+  const dps1 = v.dps;
+  Sys.tick(0.1);
+  const lostHeavy = G.derived.shipMaxHp - s.shipHp;
+  ok("an unbraced heavy strike hits the longship hard", heavies === 1 && lostHeavy > dps1 * 3.5 && v.stagger === 0);
+  // Shield Wall also blocks the heavy strike
+  v.tell = 0.05; v.braced = false; v.stagger = 0;
+  s.abilities.shield = { cdLeft: 0, activeLeft: 5 };
+  s.shipHp = G.derived.shipMaxHp;
+  Sys.tick(0.1);
+  ok("Shield Wall blocks the heavy strike while active", blocked === 2 && heavies === 1 && lastBlocked.byShield === true && v.stagger > 0);
+  // tapping inside the window braces automatically (no separate button)
+  v.tell = 0.3; v.braced = false; v.hp = v.maxHp; G.runtime.combo = 0;
+  Sys.tap(10, 10);
+  ok("tapping the boss during the window braces automatically", v.braced === true && braces === 2);
+  v.braced = false; v.tell = 0;
+
+  console.log("\n== Saga Path ==");
+  State.wipe();
+  s = State.defaults();
+  Sys.init(s);
+  ok("fresh path starts empty", s.sagaPath.claimed.length === 0 && Sys.pathStatus().length === DATA.SAGA_PATH.length);
+  ok("storms, weekly and valhalla are hidden at the start", Sys.pathRevealed("storms") === false && Sys.pathRevealed("weekly") === false && Sys.pathRevealed("valhalla") === false);
+  const ps0 = Sys.pathStatus();
+  ok("only the first chapter is current, rest locked", ps0[0].state === "current" && ps0[1].state === "locked" && ps0[0].chapter.id === "first");
+  s.totals.raids = 3;
+  let nw = Sys.checkSagaPath();
+  ok("first chapter claims at 3 raids", nw.length === 1 && nw[0].id === "first" && Sys.pathClaimed("first"));
+  ok("first chapter pays gold", s.gold === Math.ceil(F.villageGold(0, 0) * 8));
+  s.totals.raids = 50;
+  nw = Sys.checkSagaPath();
+  ok("path waits on the next chapter in order", nw.length === 0 && !Sys.pathClaimed("forge"));
+  s.upgrades.axe = 3;
+  let cur = Sys.pathStatus().find(function (x) { return x.state === "current"; });
+  ok("current chapter shows live progress", cur && cur.id === "forge" && Math.abs(cur.progress - 0.6) < 0.01);
+  s.upgrades.axe = 5;
+  const runesBeforeForge = s.loot.runes;
+  nw = Sys.checkSagaPath();
+  ok("forge chapter claims and pays runes", nw.length === 1 && nw[0].id === "forge" && s.loot.runes === runesBeforeForge + 5);
+  s.totals.bosses = 1;
+  Sys.checkSagaPath();
+  ok("boss chapter claims", Sys.pathClaimed("boss"));
+  ok("storms stay hidden until the route chapter", Sys.pathRevealed("storms") === false);
+  s.highestRegion = 1;
+  Sys.checkSagaPath();
+  ok("route chapter claims at first new region", Sys.pathClaimed("route"));
+  ok("route chapter reveals storms", Sys.pathRevealed("storms") === true);
+  ok("weekly is still hidden after route", Sys.pathRevealed("weekly") === false);
+  s.totals.caches = 1;
+  Sys.checkSagaPath();
+  ok("cache chapter claims", Sys.pathClaimed("cache"));
+  ok("cache chapter reveals the Weekly Challenge", Sys.pathRevealed("weekly") === true);
+  s.units.berserker = 1;
+  Sys.checkSagaPath();
+  ok("warband chapter claims", Sys.pathClaimed("warband"));
+  const runesBeforeSail = s.loot.runes;
+  s.saga.totalEarned = 10;
+  Sys.checkSagaPath();
+  ok("sail chapter claims and pays runes", Sys.pathClaimed("sail") && s.loot.runes === runesBeforeSail + 12);
+  ok("sail chapter reveals Valhalla", Sys.pathRevealed("valhalla") === true);
+  const shardsBeforeWeekly = s.saga.shards;
+  s.totals.challenges = 1;
+  nw = Sys.checkSagaPath();
+  ok("weekly chapter finishes the path with shards", nw.length === 1 && nw[0].id === "weekly" && s.saga.shards === shardsBeforeWeekly + 2);
+  ok("finished path has no current chapter", Sys.pathStatus().every(function (x) { return x.state === "done"; }));
+  ok("re-checking a finished path is a no-op", Sys.checkSagaPath().length === 0);
+
+  console.log("\n== Offline away goals & march ==");
+  const NOW_SUN = Date.UTC(2026, 11, 27, 12);
+  const bigCrew = { berserker: 5000, archer: 5000, shieldmaiden: 5000 };
+  function offlineRun(goal, ms) {
+    State.wipe();
+    const st2 = State.defaults();
+    Sys.init(st2);
+    st2.units = Object.assign({}, bigCrew);
+    st2.offlineGoal = goal;
+    Sys.recompute();
+    return { s: st2, rep: Sys.applyOffline(ms || 4 * 3600 * 1000, NOW_SUN) };
+  }
+  const og = offlineRun("gold"), od = offlineRun("depth"), ol = offlineRun("loot");
+  ok("away report names the goal", og.rep.goal.id === "gold" && od.rep.goal.id === "depth" && ol.rep.goal.id === "loot");
+  ok("gold goal pays the most gold", og.rep.gold > od.rep.gold && og.rep.gold > ol.rep.gold);
+  ok("loot goal trades gold for more gear", ol.rep.gold < og.rep.gold && ol.rep.items.length > og.rep.items.length);
+  ok("depth goal clears farther than gold goal", od.rep.cleared > og.rep.cleared && od.rep.depth.to.region >= 3);
+  ok("real offline march clears villages, caches and lairs", od.rep.cleared > 0 && od.rep.caches >= 2 && od.rep.bosses >= 2 && od.rep.runes > 0);
+  ok("march counts toward lifetime totals", od.s.totals.raids === od.rep.cleared && od.s.totals.caches === od.rep.caches && od.s.totals.bosses === od.rep.bosses);
+  ok("march advances the save position", od.s.region === od.rep.depth.to.region && od.s.villageIndex === od.rep.depth.to.index && od.s.highestRegion >= od.s.region);
+  ok("march brings home loot", og.rep.items.length >= 1 && og.s.loot.inventory.length === og.rep.items.length);
+  ok("march stops at a boss wall and reports it", !!od.rep.heldBoss && od.rep.timeline.some(function (e) { return e.text.indexOf("Held at the gates") >= 0; }));
+  ok("timeline entries have increasing times inside the break", od.rep.timeline.length >= 3 && od.rep.timeline.every(function (e, i, a) { return e.at >= 0 && e.at <= od.rep.seconds && (i === 0 || e.at >= a[i - 1].at); }));
+  // weak fresh crew cannot pass the boss lair while away
+  State.wipe();
+  s = State.defaults();
+  Sys.init(s);
+  s.region = 0; s.villageIndex = CONFIG.BOSS_INDEX;
+  Sys.setVillage(0, CONFIG.BOSS_INDEX);
+  const weak = Sys.applyOffline(5 * 60 * 1000, NOW_SUN);
+  ok("weak crew waits at the boss wall", !!weak.heldBoss && weak.cleared === 0 && s.villageIndex === CONFIG.BOSS_INDEX && s.totals.raids === 0);
+  ok("held boss still pays the base haul", weak.gold === Math.floor(Math.floor(G.derived.crewDps * CONFIG.OFFLINE_EFFICIENCY * 300) * 1.3));
+
+  console.log("\n== Weekly Challenge rival codes ==");
+  State.wipe();
+  const parsed = State.parseChallengeCode("vrwc-261221-r3-v5-l12");
+  ok("rival code parses lowercase input", !!parsed && parsed.week === "2026-12-21" && parsed.highestRegion === 2 && parsed.villageIndex === 4 && parsed.level === 12);
+  ok("rival code rejects bad input", State.parseChallengeCode("hello") === null && State.parseChallengeCode("VRWC-261221-R0-V1-L1") === null && State.parseChallengeCode("VRWC-261321-R1-V1-L1") === null && State.parseChallengeCode(null) === null);
+  ok("no rival exists for a fresh week", State.challengeRival("2026-12-21") === null);
+  const rv = State.setChallengeRival("2026-12-21", parsed);
+  ok("rival is stored per week", !!rv && State.challengeRival("2026-12-21").code === "VRWC-261221-R3-V5-L12" && State.challengeRival("2026-12-28") === null);
+  ok("score ordering: deeper region beats deeper village", State.challengeScoreOf({ highestRegion: 3, villageIndex: 0, level: 1 }) > State.challengeScoreOf({ highestRegion: 2, villageIndex: 9, level: 99 }));
+  ok("a losing run does not beat a rival", State.checkRivalBeaten("2026-12-28", { highestRegion: 9, villageIndex: 9, level: 99 }) === null);
+  ok("a shallower run does not beat the rival", State.checkRivalBeaten("2026-12-21", { highestRegion: 2, villageIndex: 3, level: 99 }) === null);
+  const beaten = State.checkRivalBeaten("2026-12-21", { highestRegion: 2, villageIndex: 6, level: 10 });
+  ok("a deeper village beats the rival once", !!beaten && beaten.beatAt > 0 && State.challengeRival("2026-12-21").beatAt > 0);
+  ok("a beaten rival is not flagged twice", State.checkRivalBeaten("2026-12-21", { highestRegion: 2, villageIndex: 9, level: 99 }) === null);
+  ok("clearing a rival works", State.clearChallengeRival("2026-12-21") === true && State.challengeRival("2026-12-21") === null);
+  State.wipe();
+  ok("wipe clears stored rival codes", State.challengeRival("2026-12-21") === null);
+
+  console.log("\n== Unique relics & gear sets ==");
+  State.wipe();
+  s = State.defaults();
+  s.level = 30;
+  Sys.init(s);
+  const u0 = Sys.rollUnique(0, { chance: 1 });
+  ok("boss roll can grant a unique relic", !!u0 && u0.unique === "fenrir_fang" && u0.slot === "relic" && u0.rarity === 4 && u0.locked === true && u0.affixes.length === 3);
+  ok("unique relic is recorded in the collection", s.collection.uniques[u0.unique] === 1);
+  ok("an owned relic never drops again", Sys.rollUnique(0, { chance: 1 }) === null && s.collection.uniques.fenrir_fang === 1);
+  ok("a failed roll grants nothing", Sys.rollUnique(2, { chance: -1 }) === null);
+  const u1 = Sys.rollUnique(2, { chance: 1 });
+  ok("later regions unlock more relics", !!u1 && DATA.UNIQUE_BY_ID[u1.unique].minRegion <= 2);
+  const plain = { slot: "relic", rarity: 4, level: 1, region: 0, affixes: u0.affixes.slice(), unique: undefined };
+  ok("unique relic adds item power", Math.abs(Sys.itemPower(u0) - Sys.itemPower(plain) * 1.25) < 1e-6);
+  Sys._addItem(u0);
+  ok("unique relic equips and grants its power", Sys.equipItem(u0.uid) === true && Sys.relicPower("bossDmg") === true && G.derived.powers.bossDmg === true);
+  // gear sets (normal slots only)
+  State.wipe();
+  s = State.defaults();
+  s.level = 30;
+  Sys.init(s);
+  const crewBase = G.derived.crewDps;
+  function setPiece(slot, setId) {
+    return { uid: s.loot.uid++, slot: slot, rarity: 2, level: 1, region: 0, affixes: [], name: "Test " + setId, locked: false, set: setId };
+  }
+  s.loot.equipped.weapon = setPiece("weapon", "wolfsea");
+  Sys.recompute();
+  ok("one set piece gives no set bonus", Sys.equippedSetCounts().wolfsea === 1 && Math.abs(G.derived.crewDps - crewBase) < 1e-9);
+  s.loot.equipped.helm = setPiece("helm", "wolfsea");
+  Sys.recompute();
+  ok("two set pieces activate the 2-piece bonus", Sys.equippedSetCounts().wolfsea === 2 && G.derived.crewDps > crewBase * 1.09);
+  const goldMultBefore = G.derived.goldMult;
+  const critBefore = G.derived.critChance;
+  s.loot.equipped.armor = setPiece("armor", "wolfsea");
+  Sys.recompute();
+  ok("three set pieces activate the 3-piece bonus", G.derived.goldMult > goldMultBefore * 1.14 && G.derived.critChance > critBefore);
+
+  console.log("\n== Region oaths ==");
+  State.wipe();
+  s = State.defaults();
+  s.level = 40;
+  Sys.init(s);
+  Sys.recompute();
+  const baseCd = Sys.abilityCooldown("shield");
+  ok("no oath leaves Shield Wall usable", Sys.abilitySealed("shield") === false && Sys.abilityReady("shield") === true && Sys.currentOath().id === "none");
+  ok("shield activation starts its full cooldown", Sys.activateAbility("shield") === true && Math.abs(s.abilities.shield.cdLeft - baseCd) < 1e-6);
+  s.oath = "redmist"; Sys.recompute(); s.abilities.shield = { cdLeft: 0, activeLeft: 0 };
+  ok("redmist shortens cooldowns by 25%", Math.abs(Sys.abilityCooldown("shield") - baseCd * 0.75) < 1e-6 && Sys.activateAbility("shield") === true && Math.abs(s.abilities.shield.cdLeft - baseCd * 0.75) < 1e-6);
+  s.oath = "openhand"; Sys.recompute(); s.abilities.shield = { cdLeft: 0, activeLeft: 0 };
+  ok("openhand seals Shield Wall", Sys.abilitySealed("shield") === true && Sys.abilityReady("shield") === false && Sys.activateAbility("shield") === false);
+  // Ragnarok seal
+  s.oath = "none"; Sys.recompute(); G.runtime.rage = CONFIG.RAGE_CAP; G.village.hp = G.village.maxHp;
+  ok("ragnarok fires normally with no oath", Sys.unleashRagnarok() === true && G.runtime.rage === 0);
+  s.oath = "redmist"; Sys.recompute(); G.runtime.rage = CONFIG.RAGE_CAP; G.village.hp = G.village.maxHp;
+  ok("redmist seals Ragnarok", Sys.unleashRagnarok() === false && G.runtime.rage === CONFIG.RAGE_CAP);
+  // Ironbound: no stagger, early fury
+  s.region = 1; s.villageIndex = CONFIG.BOSS_INDEX;
+  Sys.setVillage(1, CONFIG.BOSS_INDEX);
+  s.oath = "ironbound"; Sys.recompute();
+  let bv = G.village; bv.hp = bv.maxHp * 0.49;
+  Sys.tick(0.02);
+  ok("ironbound bosses skip stagger and enrage at 50%", bv.fury === true && bv.staggered === true && bv.stagger === 0 && bv.tell === 0);
+  // normal boss staggers first
+  Sys.setVillage(1, CONFIG.BOSS_INDEX);
+  s.oath = "none"; Sys.recompute();
+  bv = G.village; bv.hp = bv.maxHp * 0.29;
+  Sys.tick(0.02);
+  ok("normal bosses stagger before enraging", bv.stagger > 0 && bv.staggered === true && bv.fury === false);
+  // Open Hand: +2 boss runes, +30% chest gold
+  State.wipe();
+  s = State.defaults(); s.level = 30; s.stats.vit = 500; Sys.init(s);
+  s.region = 1; s.villageIndex = CONFIG.BOSS_INDEX;
+  s.oath = "openhand"; Sys.recompute();
+  Sys.setVillage(1, CONFIG.BOSS_INDEX);
+  bv = G.village;
+  const runesBeforeBoss = s.loot.runes, goldBeforeBoss = s.gold;
+  const stormNow = Sys.activeStorm();
+  const expectedRunes = Math.ceil((CONFIG.RUNES_PER_BOSS_BASE + Math.floor(1 * CONFIG.RUNES_PER_BOSS_REGION)) * (stormNow ? stormNow.runes : 1));
+  const gmB = G.derived.goldMult, wbB = Sys.welcomeBoostMult();
+  const expectedClearGold = Math.ceil(bv.gold * gmB * (stormNow ? stormNow.gold : 1) * wbB);
+  const expectedChestGold = Math.ceil(F.villageGold(1, CONFIG.BOSS_INDEX) * CONFIG.REGION_CHEST_GOLD_FACTOR * gmB * wbB * 1.3);
+  bv.hp = 0; Sys.clearVillage();
+  ok("openhand pays +2 boss runes", s.loot.runes - runesBeforeBoss === expectedRunes + 2);
+  ok("openhand boosts the Jarl's chest by 30%", s.gold - goldBeforeBoss === expectedClearGold + expectedChestGold);
+  ok("leaving the region offers a fresh route and ends the oath", s.region === 2 && s.villageIndex === 0 && s.oath === "none");
+  ok("chooseOath records the pick", Sys.chooseOath("fairwind") === true && s.oath === "fairwind" && s.oathStats.fairwind === 1 && Sys.currentOath().id === "fairwind");
+  // Fair Wind: no auto-heal, +15% gold
+  State.wipe();
+  s = State.defaults(); s.level = 30; Sys.init(s);
+  const gmF = G.derived.goldMult;
+  s.oath = "fairwind"; Sys.recompute();
+  const fv = G.village;
+  s.shipHp = 40;
+  const goldBeforeF = s.gold;
+  const stormF = Sys.activeStorm();
+  const expF = Math.ceil(fv.gold * gmF * 1.15 * (stormF ? stormF.gold : 1) * Sys.welcomeBoostMult());
+  fv.hp = 0; Sys.clearVillage();
+  ok("fairwind seals auto-heal on clear", s.shipHp === 40);
+  ok("fairwind adds +15% gold plunder", s.gold - goldBeforeF === expF);
+  // prestige ends the oath
+  s.highestRegion = CONFIG.SAGA_MIN_REGION;
+  Sys.doPrestige();
+  ok("prestige ends the active oath", s.oath === "none");
+
+  console.log("\n== Rival Jarl & Saga Chronicle ==");
+  State.wipe();
+  s = State.defaults(); s.level = 30; Sys.init(s);
+  ok("a fresh save has a named rival Jarl", !!s.rival.id && Sys.rival().name.indexOf("Jarl") === 0 && Sys.rival().id === s.rival.id);
+  ok("rival choice is stable for the same creation day", State.heal(Object.assign({}, s, { rival: undefined, meta: Object.assign({}, s.meta) })).rival.id === s.rival.id || State.defaults().rival.id === s.rival.id);
+  let tauntEv = null, slainEv = null;
+  G.on("rivalTaunt", function (p) { tauntEv = p; });
+  G.on("rivalSlain", function (p) { slainEv = p; });
+  s.region = 1; s.villageIndex = CONFIG.BOSS_INDEX;
+  Sys.setVillage(1, CONFIG.BOSS_INDEX);
+  ok("entering a boss lair triggers a rival taunt", !!tauntEv && tauntEv.rival.id === s.rival.id && typeof tauntEv.line === "string" && tauntEv.line.length > 5);
+  const defBefore = s.rival.defeats;
+  G.village.hp = 0; Sys.clearVillage();
+  ok("clearing a boss lair records a rival defeat", s.rival.defeats === defBefore + 1);
+  ok("boss clear emits a rival slain line", !!slainEv && slainEv.rival.id === s.rival.id && typeof slainEv.line === "string");
+  ok("chronicle records the rival and the lair", s.chronicle.length >= 1 && s.chronicle.some(function (e) { return e.text.indexOf("Slew " + Sys.rival().name) === 0; }));
+  const chronLen = s.chronicle.length;
+  Sys.addChronicle("Test line");
+  ok("chronicle appends lines and caps at 80", s.chronicle.length === chronLen + 1 && (function () { for (let i = 0; i < 100; i++) Sys.addChronicle("x" + i); return s.chronicle.length === 80; })());
+
+  console.log("\n== Cosmetics (skins & titles) ==");
+  State.wipe();
+  s = State.defaults(); s.level = 1; Sys.init(s);
+  ok("default skin is unlocked and others are locked", Sys.skinUnlocked("default") === true && Sys.skinUnlocked("frostwolf") === false && Sys.skinUnlocked("ember") === false);
+  ok("equipSkin refuses a locked skin", Sys.equipSkin("frostwolf") === false && s.cosmetics.skin === "default");
+  s.totals.bosses = 3;
+  ok("3 bosses unlock the Frostwolf skin", Sys.skinUnlocked("frostwolf") === true && Sys.equipSkin("frostwolf") === true && Sys.currentSkin().id === "frostwolf" && Sys.currentAccent() === "#dbdbff");
+  s.saga.totalEarned = 5;
+  ok("prestige unlocks the Ember-Tide skin", Sys.skinUnlocked("ember") === true);
+  s.totals.caches = 25;
+  ok("25 caches unlock the Goldenthane skin", Sys.skinUnlocked("golden") === true);
+  s.collection.uniques = { fenrir_fang: 1, draupnir: 1 };
+  ok("two unique relics unlock the Runebound skin", Sys.skinUnlocked("runebound") === true);
+  ok("titles start locked except none", Sys.titleUnlocked("none") === true && Sys.titleUnlocked("jarlbane") === false && Sys.equipTitle("jarlbane") === false && Sys.currentTitle().id === "none");
+  s.totals.bosses = 10;
+  ok("10 bosses unlock and equip Jarlbane", Sys.titleUnlocked("jarlbane") === true && Sys.equipTitle("jarlbane") === true && Sys.currentTitle().id === "jarlbane");
+  s.totals.raids = 50;
+  ok("50 raids unlock Shield of the Shore", Sys.titleUnlocked("shore") === true);
+  s.totals.challenges = 1;
+  ok("a challenge run unlocks Saga-Bound", Sys.titleUnlocked("sagabound") === true);
+  s.level = 50;
+  ok("level 50 unlocks Living Legend", Sys.titleUnlocked("legend") === true);
+  ok("titles cannot unlock from a bad id", Sys.equipTitle("nope") === false && Sys.equipSkin("nope") === false);
+
+  console.log("\n== State heal for the new fields ==");
+  const badS = State.defaults();
+  badS.meta.createdAt = Date.UTC(2026, 11, 21, 12);
+  badS.sagaPath = { claimed: ["weekly", "first", "weekly", "nope"] };
+  badS.rival = { id: "nobody", defeats: -5 };
+  badS.cosmetics = { skin: "hacker", title: "nope" };
+  badS.offlineGoal = "bogus"; badS.oath = "zzz"; badS.oathStats = { openhand: 2, bad: "x" };
+  badS.chronicle = [{ t: 1, text: "kept" }, { bad: true }, null];
+  const h = State.heal(badS);
+  ok("heal orders and dedupes saga path", JSON.stringify(h.sagaPath.claimed) === JSON.stringify(["first", "weekly"]));
+  ok("heal repairs rival, oath, goal and cosmetics", h.rival.id === "hrafn" && h.rival.defeats === 0 && h.oath === "none" && h.offlineGoal === "gold" && h.cosmetics.skin === "default" && h.cosmetics.title === "none");
+  ok("heal drops malformed chronicle lines", h.chronicle.length === 1 && h.chronicle[0].text === "kept");
+  ok("heal zeroes bad oath counters", h.oathStats.bad === 0 && h.oathStats.openhand === 2);
+  const legacy = State.defaults();
+  delete legacy.oath; delete legacy.oathStats; delete legacy.offlineGoal; delete legacy.rival; delete legacy.chronicle; delete legacy.cosmetics; delete legacy.sagaPath; delete legacy.totals.challenges; delete legacy.collection.uniques;
+  const lh = State.heal(legacy);
+  ok("legacy saves gain safe defaults", lh.oath === "none" && lh.offlineGoal === "gold" && !!lh.rival.id && Array.isArray(lh.chronicle) && lh.cosmetics.skin === "default" && JSON.stringify(lh.sagaPath.claimed) === "[]" && lh.totals.challenges === 0 && typeof lh.collection.uniques === "object");
+
+  console.log("\n== New achievements ==");
+  State.wipe();
+  s = State.defaults(); s.level = 30; Sys.init(s);
+  s.collection.uniques = { fenrir_fang: 1 };
+  s.rival.defeats = 1;
+  s.totals.challenges = 1;
+  s.sagaPath.claimed = DATA.SAGA_PATH.map(function (c) { return c.id; });
+  s.oathStats = { openhand: 1 };
+  s.loot.equipped.weapon = setPiece("weapon", "wolfsea");
+  s.loot.equipped.helm = setPiece("helm", "wolfsea");
+  s.loot.equipped.armor = setPiece("armor", "wolfsea");
+  const nwAch = Sys.checkAchievements().map(function (a) { return a.id; });
+  ok("new achievements unlock from deeds", ["unique_1", "set_3", "oath_1", "rival_1", "path_done"].every(function (id) { return nwAch.indexOf(id) >= 0; }));
+  ok("new achievements are paid and never repeat", Sys.checkAchievements().length === 0);
+  State.wipe();
+})();
+
+// =====================================================================
+//  REGRESSIONS: run-boundary integrity, unique protection, legacy saves
+// =====================================================================
+(function () {
+  console.log("\n== Challenge isolation, offline crossing & regressions ==");
+  // 1. Saga Path and offline progress are disabled inside the Weekly Challenge
+  State.wipe();
+  const wk = "2026-12-21";
+  const ch = Sys.startChallenge(wk);
+  ch.totals.raids = 5; ch.totals.bosses = 1; ch.totals.caches = 1; ch.totals.challenges = 1;
+  ch.highestRegion = 1; ch.upgrades.axe = 5; ch.saga.totalEarned = 10;
+  const chGold = ch.gold, chRunes = ch.loot.runes, chShards = ch.saga.shards;
+  Sys.init(ch);
+  ok("Saga Path does nothing inside the Challenge", Sys.checkSagaPath().length === 0 && ch.sagaPath.claimed.length === 0);
+  ok("Challenge gold, runes and shards are untouched by the path", ch.gold === chGold && ch.loot.runes === chRunes && ch.saga.shards === chShards);
+  ok("offline progress is refused inside the Challenge", Sys.applyOffline(4 * 3600 * 1000, Date.UTC(2026, 11, 27, 12)) === null);
+  State.wipe();
+
+  // 2. Offline march crossing regions resets oath/route and offers a route choice
+  const st = State.defaults();
+  st.level = 30; st.units = { berserker: 5000, archer: 5000, shieldmaiden: 5000 };
+  st.region = 1; st.villageIndex = 8; st.highestRegion = 1; st.oath = "fairwind"; st.route = "cursed"; st.offlineGoal = "depth";
+  Sys.init(st);
+  Sys.recompute();
+  let rcRegion = null;
+  G.on("routeChoice", function (r) { rcRegion = r; });
+  const defBefore = st.rival.defeats;
+  const rep = Sys.applyOffline(4 * 3600 * 1000, Date.UTC(2026, 11, 27, 12));
+  ok("offline march crosses into a new region", !!rep && rep.depth.to.region > 1 && rep.cleared > 0);
+  ok("crossing a region ends the offline oath", st.oath === "none" && Sys.currentOath().id === "none");
+  ok("crossing a region returns to the calm route", st.route === "calm");
+  ok("crossing emits a fresh route choice for the new region", rep.routeChoice === true && rcRegion === st.region);
+  ok("offline boss kills count toward the rival", st.rival.defeats === defBefore + rep.bosses && rep.bosses >= 1);
+  ok("offline boss kills write a chronicle line", st.chronicle.some(function (e) { return e.text.indexOf("while you were away") >= 0; }));
+  ok("a march within one region keeps its oath", (function () {
+    State.wipe();
+    const s2 = State.defaults();
+    Sys.init(s2);
+    s2.oath = "redmist"; s2.route = "calm"; s2.region = 0; s2.villageIndex = 0;
+    Sys.recompute();
+    const r2 = Sys.applyOffline(3 * 60 * 1000, Date.UTC(2026, 11, 27, 12));
+    return !!r2 && r2.depth.to.region === 0 && s2.oath === "redmist" && r2.routeChoice === false;
+  })());
+  State.wipe();
+
+  // 3. Legacy saves with a weekly best still see the Weekly Challenge
+  State.wipe();
+  State.recordChallengeBest(State.weekKey(), { highestRegion: 1, villageIndex: 2, level: 5 });
+  const legacy = State.defaults();
+  Sys.init(legacy);
+  ok("a recorded weekly best reveals the Weekly Challenge", legacy.totals.challenges === 0 && legacy.sagaPath.claimed.length === 0 && Sys.pathRevealed("weekly") === true);
+  State.wipe();
+
+  // 4. Unique relics cannot be sold, salvaged or auto-salvaged
+  const su = State.defaults(); su.level = 20; Sys.init(su);
+  const fang = Sys.rollUnique(0, { chance: 1 });
+  Sys._addItem(fang);
+  ok("unique relic starts locked", fang.locked === true);
+  Sys.toggleLock(fang.uid);
+  ok("an unlocked unique still cannot be sold or salvaged", Sys.sellItem(fang.uid) === false && Sys.salvageItem(fang.uid) === false && su.loot.inventory.length === 1);
+  const bulk = Sys.salvageBelowRarity(6);
+  ok("bulk salvage skips unique relics", bulk.count === 0 && su.loot.inventory.some(function (i) { return i.uid === fang.uid; }));
+  ok("unique relic stays recorded after refused actions", su.collection.uniques.fenrir_fang === 1);
+  // 5. Oath of the Ironbound: braced bosses still skip stagger
+  State.wipe();
+  const sb = State.defaults(); sb.level = 30; sb.stats.vit = 50; Sys.init(sb);
+  sb.region = 1; sb.villageIndex = CONFIG.BOSS_INDEX;
+  Sys.setVillage(1, CONFIG.BOSS_INDEX);
+  sb.oath = "ironbound"; Sys.recompute();
+  const bv = G.village;
+  let blockedEv = null;
+  G.on("bossBlocked", function (p) { blockedEv = p; });
+  sb.shipHp = G.derived.shipMaxHp;
+  bv.tell = 0.05; bv.braced = true; bv.stagger = 0; bv.fury = false; bv.hp = bv.maxHp * 0.65;
+  Sys.tick(0.1);
+  ok("ironbound blocks heavy strikes without granting a stagger", !!blockedEv && bv.braced === false && bv.stagger === 0);
+  // 6. Rival code bounds and week validation
+  ok("rival codes reject oversized numbers", State.parseChallengeCode("VRWC-261221-R99999-V1-L1") === null && State.parseChallengeCode("VRWC-261221-R1-V1000-L1") === null && State.parseChallengeCode("VRWC-261221-R1-V1-L999999") === null);
+  ok("rival codes reject a mismatch between code week and target week", State.setChallengeRival("2026-12-28", State.parseChallengeCode("VRWC-261221-R1-V1-L1")) === null && State.challengeRival("2026-12-28") === null);
   State.wipe();
 })();
 

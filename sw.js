@@ -2,7 +2,7 @@
    VIKING RAID — service worker (offline app shell)
    New Era Studios LLC
    ============================================================ */
-const CACHE = "viking-raid-v12";
+const CACHE = "viking-raid-v26";
 const SHELL = [
   "./",
   "./index.html",
@@ -49,6 +49,18 @@ const SHELL = [
   "./assets/icons/tab_hero.webp",
   "./assets/icons/tab_loot.webp",
   "./assets/icons/tab_saga.webp",
+  "./assets/icons/ui_map.webp",
+  "./assets/icons/ui_path.webp",
+  "./assets/icons/ui_scroll.webp",
+  "./assets/icons/ui_gear.webp",
+  "./assets/icons/ui_coin.webp",
+  "./assets/icons/ui_gem.webp",
+  "./assets/icons/ui_sword.webp",
+  "./assets/icons/ui_axe.webp",
+  "./assets/icons/ui_anchor.webp",
+  "./assets/fonts/PixelifySans.ttf",
+  "./assets/fonts/Silkscreen-Regular.ttf",
+  "./assets/fonts/Silkscreen-Bold.ttf",
 ];
 
 self.addEventListener("install", (e) => {

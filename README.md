@@ -25,7 +25,7 @@ ever-greater power. The world scales endlessly — there is always a harder shor
 
 ## 🧩 Progression depth (the advanced systems)
 
-- **🎒 Loot & rarity** — Villages and Boss Lairs drop equippable gear across **6 rarity tiers** (Common → Mythic), each with 1–4 rolled affixes (tap dmg, crew dmg, ship HP, crit, crit dmg, gold, regen, flat power). Fortune acts as **Magic Find**, shifting drops toward higher rarities. Four slots: Weapon, Helm, Armor, Relic.
+- **🎒 Loot & rarity** — Villages and Boss Lairs drop equippable gear across **6 rarity tiers** (Common → Mythic), each with 1–4 rolled affixes (tap dmg, crew dmg, ship HP, crit, crit dmg, gold, regen, flat power). Fortune acts as **Magic Find**, shifting drops toward higher rarities. Four slots: Weapon, Helm, Armor, Relic. **Unique relics** (10 named trophies, boss drops only, never duplicated) carry one special power such as +15% boss damage or faster Raid Horn recharge. Normal gear can roll as part of one of **3 gear sets** (Wolfsea Raider, Hearth-Warden, Stormcaller) with 2-piece and 3-piece bonuses.
 - **🔮 Rune-crafting / Enchanting** — Salvage unwanted items into **Runes** (also dropped by bosses), then spend Runes + gold to **Enchant** any item, raising its level and scaling every affix. A second resource economy layered on top of gold.
 - **📜 Daily Saga Quests** — Three rotating daily objectives (raid, defeat bosses, strike, plunder, forge, enchant) with progress tracking, a **streak** system, and rewards in runes, gold, and Saga shards. Resets at UTC midnight. A 📜 button in the HUD shows a badge when a quest is claimable. If a streak breaks, you can repair it **once per UTC week** from the Daily Quests window; the offer stays open through that week until used.
 
@@ -40,12 +40,17 @@ Every equipment bonus feeds directly back into the derived-stat formulas, so the
 - **🔔 Local reminders** — optional reminders for daily quest resets, the Friday Rune Storm, and the Away Report after 2 hours away. Uses Capacitor Local Notifications on Android and the browser Notification API on web. No server or push service. On Android, schedules repeat even while the app is closed (14 days of daily reminders and 8 weeks of storm reminders are laid out each time the app opens, and refreshed on each open). On the web, reminders fire only while the page or installed app stays open, and are rebuilt on each open.
 - **Accessibility & comfort** — **Reduce Motion** turns off screen shake, burst particles, flashes, and ambient CSS animation; **Battery Saver** caps visual rendering at 30fps (on any screen refresh rate), lowers pixel density, and thins weather; **Haptics** can be turned off; every rarity has a distinct glyph (● ◆ ▲ ★ ✦ ✹) so rarity never depends on color alone.
 - **Next goal guide** — a small card on the raid screen points to the closest ability, unit, or Set Sail unlock, region boss, or upgrade. Its button jumps straight to the right tab or opens the Saga Chart.
-- **Returning-player catch-up** — a break of 24h or more grants a 30-minute **Welcome-back boost** (+50% gold and XP from raids); its timer starts when you begin play. **Mimir's Vigil** (Valhalla boon) adds +8h to the offline progress cap per rank, up to 32h, and raises offline rewards in step. A broken daily streak can be repaired once per UTC week in the Daily Quests window; the offer stays open through that week until used, and the repair restores the streak you had before the break.
+- **Returning-player catch-up** — a break of 24h or more grants a 30-minute **Welcome-back boost** (+50% gold and XP from raids); its timer starts when you begin play. **Mimir's Vigil** (Valhalla boon) adds +8h to the offline progress cap per rank, up to 32h, and raises offline rewards in step. You can also choose an **Away Goal** in Settings (Gold, Depth, or Loot) to steer what the crew does while you are gone. A broken daily streak can be repaired once per UTC week in the Daily Quests window; the offer stays open through that week until used, and the repair restores the streak you had before the break.
 - **Android Back button** — Back closes the onboarding coach, the top open window (Settings, Saga Chart, Daily Quests, and other modals), or a non-Raid tab. On the Raid screen, Back asks before leaving the app, then saves your progress. Uses `@capacitor/app` on Android.
 - **New version ready notice** — the game checks for a new offline cache at launch and whenever the app returns to the foreground. When one finishes installing, a "New version ready — Reload" bar stays in the HUD until you reload. Reload saves your progress, waits for the new service worker to take control, then reloads once. First installs show no notice. This notice is for the web/PWA build; native Android updates come from the Play Store.
 - **Loot lock & comparison** — lock items so bulk salvage and auto-salvage skip them. Selecting an item shows the real change to Tap Damage, Crew DPS, Longship HP, Crit, Gold, Regen, and Damage Reduction before you equip it.
-- **⚔ Weekly Saga Challenge** — a fresh deterministic run each UTC week with the same starting gold and seeded world for everyone. No offline progress and no prestige: the score is how deep you raid. Best runs are kept per week and produce a shareable code such as `VRWC-261221-R4-V7-L18`.
-- **Optimized art** — runtime scenes, portraits, logo, map, and icons ship as WebP (~1.6 MB total instead of ~27 MB of PNG). The PNG sources were removed; `scripts/screenshot.js` now reads the WebP files.
+- **⚔ Weekly Saga Challenge + rivals** — a fresh deterministic run each UTC week with the same starting gold and seeded world for everyone. No offline progress and no prestige: the score is how deep you raid. Best runs are kept per week and produce a shareable code such as `VRWC-261221-R4-V7-L18`. Paste a friend's code (current week only) to race their run on a two-lane track in the challenge window and the Saga Chart; a red rival flag shows their depth beside your faint personal-best flag. No server is needed. A run is a closed economy: Saga Path rewards and offline progress are off during the challenge, and only a run with at least one cleared village counts toward titles, achievements, and the Saga Path.
+- **🛤 Saga Path** — the guided first week. Eight chapters unlock in order (first raid, Forge, first Jarl, first route, cache, warband, Set Sail, Weekly Saga), each with a goal, a progress bar, and a reward in gold, runes, or shards. Chapters reveal systems as they become relevant: Rune Storms after the route chapter, the Weekly Challenge after the cache chapter, Valhalla after the first prestige. The 🛤 HUD button opens the chapter list.
+- **🤝 Region oaths** — at every route choice (new region, from region 2) swear an optional oath that twists the rules for that region: Open Hand seals Shield Wall for +2 boss runes and +30% chest gold; Red Mist seals Ragnarök for 25% shorter cooldowns; Ironbound bosses skip stagger and enrage at 50% (boss loot +1 rarity); Fair Wind seals auto-heal for +25% drops and +15% gold. Oaths end when the region's boss falls or on prestige.
+- **🏴 Rival Jarl & Saga Chronicle** — every save has a recurring rival Jarl (Hrafn, Sigrun, or Bjarke) who taunts you at boss lairs and returns with a new line every time you slay him. Boss kills (in play or sacked by the crew while away) and finished Weekly runs write lines into the Saga Chronicle in the Hall of Legends. Unique relics are locked trophies: they cannot be sold or salvaged.
+- **🎨 Earned ship skins & titles** — five longship accent skins (Storm-Grey, Frostwolf, Ember-Tide, Goldenthane, Runebound) and six titles unlock from deeds (bosses, caches, prestige, unique relics, challenge runs, level 50). Equip them in the Hall; the skin accent recolours combat effects too. No purchases.
+- **🎒 Away goals & real offline raids** — pick how the crew raids while you are gone in Settings: Gold (+30% gold, slower march), Depth (+50% march pace), or Loot (+60% gear drops, −10% gold). The crew now really marches: it clears villages, opens caches, sacks boss lairs, collects runes and gear until the time budget or a boss wall stops it (it never auto-fights a boss it cannot finish). If the crew crosses into a new region it ends your old oath, returns to the calm route, and offers a fresh route choice when you return. The Away Report lists the goal, cleared villages, caches, lairs, runes, loot brought home, your new position, the boss holding you back, and a timestamped timeline.
+- **Sega Genesis (16-bit) pixel-art look** — the whole game is styled as a Mega Drive cartridge. Scenes and the Saga map are 160×287 pixel art, the logo 144×78, the old hero portrait 72×128, ability/unit icons 32×32, route icons 56×56, tab icons 24×24 and HUD icons 12×12, all quantised to the Mega Drive 9-bit palette (512 colours, 3 bits per channel, ordered dithering) and shipped as small lossless WebP files (the painted sources stay in git history; `scripts/genesis-art.py` re-quantises each image in its `JOBS` list from the pre-Genesis originals and rewrites it in `assets/` in place, so run it after any art change). The canvas draws hand-made shaded sprites — a 32×32 horned chieftain (fur mantle, round shield, bearded axe), a 32×32 iron raider, a 36×36 boss warlord with a great double axe, plus the longship bar, skull/crossed-axes emblems and stepped pixel rings — with nearest-neighbour scaling. On the raid screen the village name and HP bar sit in a plate under the HUD; the hero and foe fight in front of the open scene, above a quiet dark deck strip at the bottom. The tap sigil and the longship bar sit in that strip, just above the Next Goal card, so the thumb that taps there stays below the fighters and the scene. Damage numbers pop on the raider, and the boss banner, boss state pill, combo meter and Plunder Frenzy stack under the plate. Combat and emblem effects use flat Mega Drive colours (only the short full-screen frenzy/flash/region-wipe overlays still fade). The UI uses local `Pixelify Sans` + `Silkscreen` pixel fonts (SIL OFL, in `assets/fonts/`), square corners, deep-blue panels with gold bevels, chunky drop shadows and Mega Drive colours, with no web fonts fetched. Fully offline.
 - **Automated balance bot** — `npm run balance` simulates an active player through 12 regions: upgrades and units, abilities and Ragnarök, enchanting, prestige into Saga, and ascension into Valhalla for boons. It flags stalls, retreat-heavy walls, and trivial early regions. CI runs it with `--strict` so a stall, wall, or easy early region fails the build.
 
 ---
@@ -53,10 +58,10 @@ Every equipment bonus feeds directly back into the derived-stat formulas, so the
 ## 🎬 Game feel & polish (the AAA pass)
 
 - **Combo system** — rapid taps build a combo meter (up to **3× tap damage**) with an escalating heat display and milestone bursts; rewards active play over pure idle.
-- **Juice** — hit-stop on crits/boss kills, screen shake, coin-and-shard bursts on plunder, a cracking emblem as a target weakens, a dramatic **boss-intro banner**, region-transition wipes, and a golden **level-up shockwave**.
+- **Juice** — hit-stop on crits/boss kills, screen shake, coin-and-shard bursts on plunder, a shrinking HP ring on the target as it weakens, a dramatic **boss-intro banner**, region-transition wipes, and a golden **level-up shockwave**.
 - **Living world** — each region has its own **weather** (drifting snow, rain, glowing embers, mist, lightning-split storms) rendered as canvas particles.
 - **Onboarding** — a 6-step first-time coach that teaches raiding, the Forge, Hero stats, loot, and prestige.
-- **Achievements** — 14 meta milestones (First Blood, Giantslayer, Mythic Fortune, Living Legend…) with rune/shard/gold rewards and a 🏆 gallery.
+- **Achievements** — 27 meta milestones (First Blood, Giantslayer, Mythic Fortune, Living Legend, Legacy Hunter, Full Regalia, Oath Sworn, Rival's Bane…) with rune/shard/gold rewards and a 🏆 gallery.
 - **Quality of life** — **auto-equip best**, **bulk salvage** below a rarity, **auto-equip new drops**, and one-tap **stat presets** (Tap / Crew / Tank / Balanced).
 - **Generative ambient music** — a procedural Norse drone with bell motifs (WebAudio, no files), plus combo-escalation SFX.
 
@@ -67,6 +72,7 @@ Every equipment bonus feeds directly back into the derived-stat formulas, so the
 - **Village modifiers** — every fight can roll an affix that changes the encounter: **Wealthy/Golden** (bonus gold), **Stalwart** (fortified HP), **Frenzy/Bloodthirsty/Raging** (deadlier defenses), **Swift**, **Plagued**, or **Hexed** (no crits — but double gold). Chance scales with region depth; bosses always carry one. Shown as a badge on the target and in the HUD.
 - **Ragnarök ultimate** — a **Rage meter** charges from tapping and clearing villages. When full, unleash a screen-shaking burst of damage **plus an 8-second 2× power buff**. A dedicated glowing button with a live charge readout.
 - **Boss Fury / Stagger** — below 35% HP a boss **staggers** (a burst window where it takes double damage), then **enrages** — its defenses hit far harder, so time your **Shield Wall**. Reactive boss fights, not just bigger HP pools.
+- **Boss heavy strikes & brace** — every 8s a boss winds up for 1.6s (shrinking ring and a red `⚠ HEAVY STRIKE x.xs` pill). Tap in the final 0.5s to **brace** — or have Shield Wall active — to block the blow (worth 4s of boss defenses) and stagger the boss. A brace resets your tap combo, so tap-spam and perfect defense trade off.
 - **Warband Specialists** — hire elite crew units with gold (Forge tab): **Berserkers** (+2% Crew DPS each, Lv 6), **Archers** (+2% Tap damage & +0.05% Crit each, Lv 10), and **Shieldmaidens** (−0.8% ship damage taken & +0.04% regen each, capped at −60%, Lv 14). Painted portrait cards with x1/x10/MAX hiring; counts reset on prestige for a fresh build each Saga.
 - **Expedition Routes** — entering each new region (from region 2 on), chart your course: **Calm Passage** (safe), **Storm Strait** (+40% enemy attack, but +65% gold / +30% XP / +6% drops), or **Cursed Channel** (+60% village HP & +25% attack, but 2.2× gold / +50% XP / +12% drops). The route shapes every raid in that region, shows in the HUD, resets to Calm on prestige, and feeds two achievements (Storm Chaser, Grave Robber).
 - **Saga Chart (region map)** — a 🗺️ HUD button opens the voyage trail through the current region on an aged Norse sea chart: conquered villages, your position (pulsing), scouting fog (you see 2 villages ahead — bosses always loom visible), **💰 treasure caches** (2 per region, deterministic; bonus plunder ≈ 6 villages of gold + runes), and the boss lair. Clearing the boss opens **the Jarl's Chest** — a huge gold payout plus a guaranteed high-rarity item — and teases the next region. The map button glows gold when a cache is within scouting range, cache villages carry a bobbing 💰 marker on the raid screen, and a "CACHE" tag appears in the HUD.
@@ -80,10 +86,10 @@ Every equipment bonus feeds directly back into the derived-stat formulas, so the
 
 ## 🎮 How to play
 
-- **Tap the raid target** to strike it (your Tap Damage). Your **Warband** auto-attacks for continuous DPS.
+- **Tap the raid target** — any tap on the raid screen counts: the scene, the dark deck strip at the bottom (easiest for the thumb) or the Next Goal card. The rune sigil sits on that deck strip, with the longship bar under it. Each tap deals your Tap Damage and pops the number on the raider. Your **Warband** auto-attacks for continuous DPS.
 - Drain a village's health to **plunder** gold & XP, then the next, harder target appears.
 - The **10th target of each region is a Boss Lair** — huge HP, huge rewards.
-- Watch your **Longship durability** (bottom bar). Enemy defenses drain it; if it hits 0 you **retreat** and must re-take the village. Reinforce with **Armor** & **Rations**, or tap **⚓ Repair**.
+- Watch your **Longship durability** (bar on the deck strip at the bottom). Enemy defenses drain it; if it hits 0 you **retreat** and must re-take the village. Reinforce with **Armor** & **Rations**, or tap **⚓ Repair**.
 - Spend gold in **🔨 The Forge** on 7 compounding upgrades (buy ×1 / ×10 / MAX).
 - Level up in **🧔 Hero** and spend stat points; unlock & fire **Abilities** (🔥 Berserker, 🛡️ Shield Wall, 📯 Raid Horn, ⚡ Valkyrie's Wrath).
 - Reach Region 3 to **🌀 Set Sail** (prestige): reset progress for **💎 Saga Shards** that buy **permanent** multipliers.
@@ -120,8 +126,8 @@ python3 -m http.server 8080
 ```bash
 npm install            # pulls jsdom for the DOM test
 npm test               # runs both suites
-#   • test_logic.js  — 226 core-simulation assertions (combat, leveling, upgrades, loot, runes, daily quests, combo, achievements, modifiers, Ragnarök, boss mechanics, warband units, expedition routes, saga chart map, plunder frenzy, hall of legends, rune storms, valhalla ascension, returning-player catch-up, prestige, offline, save backup/recovery, loot locks/compare, weekly challenge)
-#   • dom_smoke.js   — 76 full-runtime checks in a real DOM (jsdom) with mocked canvas/audio
+#   • test_logic.js  — 351 core-simulation assertions (combat, leveling, upgrades, loot, runes, daily quests, combo, achievements, modifiers, Ragnarök, boss mechanics, boss tells/brace, warband units, expedition routes, region oaths, saga chart map, plunder frenzy, hall of legends, rune storms, valhalla ascension, returning-player catch-up, prestige, offline goals & march, save backup/recovery, loot locks/compare, unique relics & gear sets, weekly challenge, rival codes, rival Jarl & chronicle, skins & titles, challenge isolation & offline region crossing)
+#   • dom_smoke.js   — 84 full-runtime checks in a real DOM (jsdom) with mocked canvas/audio
 npm run balance        # optional balance report (bot plays to region 12 through prestige and Valhalla; add --strict to fail on stalls, walls, or easy early regions)
 ```
 
@@ -180,12 +186,26 @@ npx cap open android
 
 Then upload the `.aab` to the **Google Play Console** under your **New Era Studios LLC** developer account.
 
+**Command-line build (no Android Studio):** with JDK 17 and Android SDK platform 34 + build-tools 34.0.0 installed and `ANDROID_HOME` set:
+
+```bash
+npm run build:web
+npx cap sync android
+cd android && ./gradlew assembleDebug bundleRelease
+# → app/build/outputs/apk/debug/app-debug.apk        (debug-signed, sideload for device tests)
+# → app/build/outputs/bundle/release/app-release.aab (unsigned: sign with your upload keystore)
+```
+
+The Android project is generated (gitignored), so run `npx cap add android` first on a fresh checkout. `dist/` is a scratch drop for built artifacts and is not committed. Release bundles from Gradle are **unsigned** until you add your upload keystore (`jarsigner -verify` reports "jar is unsigned"); the debug APK is only for test phones and emulators.
+
+> **Old WebView compatibility:** Android WebView older than Chromium 87 ignores the CSS `inset` shorthand and older than 84 ignores flexbox `gap`. Keep explicit `top/right/bottom/left` edges on full-screen layers (`#stage`, `#splash`, `.modal`), and add plain margins where spacing matters.
+
 > **Local reminders:** `npm install` now includes `@capacitor/local-notifications`. `npx cap add android` / `npx cap sync android` registers it automatically. Reminders are local device notifications only — no Firebase Cloud Messaging or server is needed.
 
 **Before release, update the Android identity in `capacitor.config.json`:**
 - `appId` — `com.newerastudios.vikingraid` (reverse-DNS package name)
 - `appName` — `Viking Raid`
-- App version lives in `package.json` → `version` and is read during the native build.
+- App version: set `versionName` (and bump `versionCode` for every upload) in `android/app/build.gradle`, and keep it in step with `package.json` → `version`. The native build does not read `package.json`.
 - Sign the AAB with your upload keystore (keep `*.keystore` / `keystore.properties` out of git — they're in `.gitignore`).
 
 > The Capacitor WebView serves the bundled `www/` files locally, so the app is **fully offline** with no service-worker dependency.
@@ -197,15 +217,15 @@ Then upload the `.aab` to the **Google Play Console** under your **New Era Studi
 ```
 Viking-Raid/
 ├─ index.html               # App shell: splash, HUD, canvas, tabs, modals
-├─ style.css                # Norse-themed mobile UI
+├─ style.css                # Genesis-themed mobile UI (pixel fonts, Mega Drive palette, gold bevels)
 ├─ manifest.webmanifest     # PWA manifest (installable, offline)
 ├─ sw.js                    # Service worker (offline app shell)
 ├─ capacitor.config.json    # Android packaging config (Play Store)
 ├─ assets/                  # AI-generated art — runtime scenes (6 regions + boss lair,
 │                           #   hero, logo, PWA icons) + packaging sources
 │                           #   (icon-only/foreground/background, splash, splash-dark)
-├─ assets/icons/            # Game-ready UI icons: 5 ability medallions + 5 tab glyphs
-│                           #   (raw/ holds the AI sources; scripts/process-icons.js rebuilds)
+├─ assets/icons/            # Pixel UI icons: 5 ability, 3 unit, 3 route, 5 tab + 9 HUD glyphs
+│                           #   (Genesis versions generated by scripts/genesis-art.py; run it last)
 ├─ js/
 │  ├─ config.js             # ⚙️ All balance constants & formula helpers (TUNE HERE)
 │  ├─ data.js               # Static defs: stats, upgrades, saga, regions, names
@@ -220,8 +240,10 @@ Viking-Raid/
 │  ├─ back.js               # Android Back button (Capacitor App plugin)
 │  ├─ update.js             # Service-worker update notice + safe reload
 │  └─ main.js               # Bootstrap, fixed-timestep loop, event wiring
+├─ assets/fonts/            # Local OFL pixel fonts: Pixelify Sans + Silkscreen (with licences)
 ├─ scripts/build-web.js     # Copies the game into ./www for Capacitor
 ├─ scripts/balance-sim.js   # Automated balance bot / wall detector
+├─ scripts/genesis-art.py   # Genesis art pass: quantises runtime art (from git commit f888bd7) to the Mega Drive 9-bit palette + HUD pixel icons
 ├─ test_logic.js            # Headless core-logic tests
 └─ dom_smoke.js             # Full-runtime DOM smoke test (jsdom)
 ```
@@ -236,6 +258,9 @@ All balance lives in **`js/config.js`**. Key levers:
 - `VILLAGE_FIRST_REGION_HP_MULT` (0.35) — makes the first shore shorter before the climb starts.
 - `VILLAGE_HP_PER_INDEX` (0.2) — extra health for later villages in a region, including the boss.
 - `BOSS_HP_MULT` (12) — boss health multiplier over a normal village.
+- `BOSS_TELL_INTERVAL_S` (8), `BOSS_TELL_WARN_S` (1.6), `BOSS_BRACE_WINDOW_S` (0.5), `BOSS_HEAVY_DPS_MULT` (4) — boss heavy-strike timing, brace window, and unblocked hit size.
+- `UNIQUE_DROP_CHANCE` (0.25), `GEAR_SET_CHANCE` (0.14) — unique relic and gear set drop rates. Unique relic affixes roll at Epic tier so the first relic does not flatten the early regions.
+- `OFFLINE_MAX_VILLAGES_PER_8H` (60), `OFFLINE_BOSS_PREP_MULT` (2.5), `OFFLINE_DROP_CHANCE` (0.22) — offline march cap, how much boss HP the crew needs before it will attack a lair, and gear find rate while away.
 - `VILLAGE_*_GROWTH` — gold/XP/dps curves.
 - `XP_GROWTH` (1.165) — leveling pace.
 - `UPG_COST_GROWTH` — how fast upgrades get expensive.
@@ -261,19 +286,25 @@ save always faces the same sequence — fair and reproducible.
 - ✅ Returning-player catch-up: welcome-back boost, Mimir's Vigil boon, weekly streak repair
 - ✅ Loot lock + real stat comparison
 - ✅ Weekly Saga Challenge with deterministic seed and shareable score code
+- ✅ Weekly Challenge rival codes (race a friend's run, no server) + personal-best flag on the Saga Chart
+- ✅ Guided first-week Saga Path with rewards and staged reveals
+- ✅ Real offline raids: Away Goals (Gold/Depth/Loot), march with caches/lairs/loot, report timeline
+- ✅ Unique relics (10 boss-drop trophies with special powers) + gear set bonuses (3 sets, 2- and 3-piece)
+- ✅ Region oaths (5 rule twists per region) + recurring rival Jarl + Saga Chronicle
+- ✅ Earned cosmetics: 5 ship skins and 6 titles (no purchases)
 - ✅ WebP runtime art pass + automated balance bot
 
 **Planned next:**
-- Leaderboards / async "raiding rivals" (Play Games Services)
-- Set bonuses (equipping multiple items from a "set")
+- Play Games Services leaderboards & achievements (needs Play Console setup)
 - Event regions & limited-time bosses
 - Localized strings (i18n)
+- Optional paid supporter pack / cosmetic store (Google Play Billing; cosmetics in the game stay earnable)
 
 ---
 
 ## 📜 Credits & license
 
 - **Game design & code:** New Era Studios LLC
-- **Art:** AI-generated Norse illustrations
-- **Fonts:** Cinzel / Cinzel Decorative (Google Fonts)
+- **Art:** AI-generated Norse illustrations, restyled into 16-bit Sega Genesis pixel art
+- **Fonts:** Pixelify Sans (© The Pixelify Sans Project Authors) and Silkscreen (© The Silkscreen Project Authors), SIL Open Font License 1.1 — licence texts in `assets/fonts/`
 - Proprietary — **All rights reserved, © New Era Studios LLC.** Not for redistribution.

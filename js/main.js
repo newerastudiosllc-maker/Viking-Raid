@@ -55,6 +55,9 @@
     lastFrame = performance.now();
     requestAnimationFrame(loop);
 
+    // If the crew crossed into a new region while away, offer the route choice
+    // first so it sits under the Away Report.
+    if (offlineReport && offlineReport.routeChoice) setTimeout(function () { UI.showRouteChoice(); }, 450);
     if (offlineReport) setTimeout(function () { UI.showOffline(offlineReport); }, 600);
   }
 
@@ -125,6 +128,42 @@
     });
     G.on("bossStagger", function () { SFX.ability(); UI.toast("💥 BOSS STAGGERED — burst it down!", 2200); });
     G.on("bossFury", function () { SFX.retreat(); UI.toast("😡 The Boss ENRAGES — raise shields!", 2400); });
+    G.on("bossTell", function () { if (SFX.warn) SFX.warn(); });
+    G.on("brace", function () { if (SFX.upgrade) SFX.upgrade(); });
+    G.on("bossBlocked", function (d) {
+      if (window.Render && Render.swingEnemy) Render.swingEnemy();
+      if (SFX.block) SFX.block();
+      UI.toast(d && d.byShield ? "🛡 SHIELD WALL BLOCKS IT — boss staggered!" : "🛡 BRACED! Heavy strike stopped — boss staggered!", 2200);
+    });
+    G.on("bossHeavy", function (d) {
+      if (window.Render && Render.swingEnemy) Render.swingEnemy();
+      if (G.fx && G.fx.shake) G.fx.shake(9);
+      SFX.retreat();
+      UI.toast("💥 Heavy strike lands! −" + Render.formatNum((d && d.dmg) || 0) + " ship HP — tap late to brace!", 2400);
+    });
+    G.on("path", function (list) {
+      SFX.achievement();
+      (list || []).forEach(function (c) { UI.toast("🛤️ Saga Path: " + c.title + " — reward claimed!", 3200); });
+      if (UI.refreshSaga) UI.refreshSaga();
+    });
+    G.on("uniqueDrop", function (it) {
+      SFX.boss();
+      const def = DATA.UNIQUE_BY_ID[it.unique];
+      UI.toast("💠 UNIQUE RELIC: " + it.name + (def ? " — " + def.powerText : ""), 4400);
+    });
+    G.on("rivalTaunt", function (d) {
+      if (!d || !d.rival) return;
+      // wait for the boss intro banner to finish before the taunt toast drops in
+      setTimeout(function () { UI.toast(d.rival.icon + " " + d.rival.name + ': "' + d.line + '"', 2800); }, 1700);
+    });
+    G.on("rivalSlain", function (d) {
+      if (!d || !d.rival) return;
+      setTimeout(function () { UI.toast(d.rival.icon + " " + d.rival.name + ': "' + d.line + '"', 3200); }, 1800);
+    });
+    G.on("oath", function (o) {
+      if (o && o.id !== "none") UI.toast(o.icon + " " + o.name + " sworn — " + o.desc, 3400);
+    });
+    G.on("cosmetic", function () { if (UI.applyComfort) UI.applyComfort(); });
     G.on("drop", function (it) {
       const R = DATA.RARITY[it.rarity];
       if (it.rarity >= 3) {
@@ -192,6 +231,7 @@
     if (frameCount % 120 === 0) {
       Sys.dailyRollover();      // detect midnight while playing
       Sys.checkAchievements();  // unlock milestone rewards
+      if (Sys.checkSagaPath) Sys.checkSagaPath(); // guided first-week chapters
     }
     if (!throttled) { UI.update(); lastRenderAt = now; }
     requestAnimationFrame(loop);

@@ -6,7 +6,7 @@
     name="viewport"
     content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
   />
-  <meta name="theme-color" content="#0a0d14" />
+  <meta name="theme-color" content="#002492" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -16,9 +16,8 @@
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="icon" type="image/png" href="assets/icon-192.png" />
   <link rel="apple-touch-icon" href="assets/icon-192.png" />
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;700;900&family=Cinzel+Decorative:wght@700;900&display=swap" rel="stylesheet" />
+  <link rel="preload" href="assets/fonts/PixelifySans.ttf" as="font" type="font/ttf" crossorigin />
+  <link rel="preload" href="assets/fonts/Silkscreen-Regular.ttf" as="font" type="font/ttf" crossorigin />
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
@@ -26,9 +25,8 @@
   <div id="splash">
     <div class="splash-inner">
       <img class="splash-logo" src="assets/logo.webp" alt="Viking Raid" />
-      <h1 class="splash-title">VIKING<br />RAID</h1>
       <p class="splash-tag">Plunder. Level. Set sail for new lands.</p>
-      <button id="splashStart" class="splash-start">⚔ TAP TO BEGIN</button>
+      <button id="splashStart" class="splash-start">TAP TO BEGIN</button>
       <div class="splash-studio">NEW ERA STUDIOS LLC</div>
     </div>
   </div>
@@ -41,20 +39,21 @@
       </div>
       <div class="hud-right">
         <div id="levelBadge" class="level-badge">LVL 1</div>
-        <button id="mapBtn" class="icon-btn" aria-label="Saga chart">🗺️</button>
-        <button id="dailyBtn" class="icon-btn" aria-label="Daily quests">📜</button>
-        <button id="menuBtn" class="icon-btn" aria-label="Menu">⚙</button>
+        <button id="mapBtn" class="icon-btn" aria-label="Saga chart"><img class="px-ico" src="assets/icons/ui_map.webp" alt="" /></button>
+        <button id="pathBtn" class="icon-btn" aria-label="Saga Path"><img class="px-ico" src="assets/icons/ui_path.webp" alt="" /></button>
+        <button id="dailyBtn" class="icon-btn" aria-label="Daily quests"><img class="px-ico" src="assets/icons/ui_scroll.webp" alt="" /></button>
+        <button id="menuBtn" class="icon-btn" aria-label="Menu"><img class="px-ico" src="assets/icons/ui_gear.webp" alt="" /></button>
       </div>
     </div>
     <div class="xp-track"><div id="xpFill" class="xp-fill"></div><span id="xpText" class="xp-text">0 / 0 XP</span></div>
     <div class="hud-row bot">
-      <div id="gold" class="res">🪙 0</div>
+      <div id="gold" class="res"><img class="px-ico" src="assets/icons/ui_coin.webp" alt="" /><span id="goldVal">0</span></div>
       <div id="combatStrip" class="combat-strip">
-        <span id="tapVal">⚔ 0</span><span id="crewVal">🪓 0/s</span>
+        <span class="stat-pair"><img class="px-ico" src="assets/icons/ui_sword.webp" alt="" /><span id="tapVal">0</span></span><span class="stat-pair"><img class="px-ico" src="assets/icons/ui_axe.webp" alt="" /><span id="crewVal">0/s</span></span>
       </div>
-      <div id="shards" class="res shard">💎 0</div>
+      <div id="shards" class="res shard"><img class="px-ico" src="assets/icons/ui_gem.webp" alt="" /><span id="shardVal">0</span></div>
     </div>
-    <button id="repairBtn" class="repair-btn" style="display:none">⚓ Repair</button>
+    <button id="repairBtn" class="repair-btn" style="display:none"><img class="px-ico" src="assets/icons/ui_anchor.webp" alt="" /> REPAIR</button>
     <div id="stormBanner" class="storm-banner" style="display:none">
       <span id="stormIcon"></span><span id="stormName"></span><span id="stormTimer"></span>
     </div>
@@ -79,7 +78,7 @@
 
   <!-- ===================== NEXT GOAL ===================== -->
   <aside id="nextGoal" class="next-goal" aria-label="Next goal">
-    <span id="ngIcon" class="ng-icon" aria-hidden="true">🎯</span>
+    <span id="ngIcon" class="ng-icon" aria-hidden="true"><img class="px-ico" src="assets/icons/ui_map.webp" alt="" /></span>
     <div class="ng-copy">
       <div class="ng-label">Next goal · <span id="ngKind">Unlock</span></div>
       <div id="ngTitle" class="ng-title"></div>
@@ -93,7 +92,7 @@
     <!-- FORGE -->
     <div id="panelForge" class="panel-pane">
       <div class="panel-head">
-        <h2>🔨 The Forge</h2>
+        <h2><img class="px-ico" src="assets/icons/tab_forge.webp" alt="" /> The Forge</h2>
         <button id="buyMode" class="buy-mode">x1</button>
       </div>
       <div id="forgeList" class="list"></div>
@@ -102,7 +101,7 @@
     </div>
     <!-- HERO -->
     <div id="panelHero" class="panel-pane">
-      <div class="panel-head"><h2>🧔 Chieftain</h2>
+      <div class="panel-head"><h2><img class="px-ico" src="assets/icons/tab_hero.webp" alt="" /> Chieftain</h2>
         <span id="unspentPts" class="unspent">0 pts</span>
         <button id="hallBtn" class="icon-btn small" aria-label="Hall of Legends">🏛️</button>
         <button id="achBtn" class="icon-btn small" aria-label="Achievements">🏆</button></div>
@@ -115,7 +114,7 @@
     </div>
     <!-- LOOT -->
     <div id="panelLoot" class="panel-pane">
-      <div class="panel-head"><h2>🎒 Hoard</h2>
+      <div class="panel-head"><h2><img class="px-ico" src="assets/icons/tab_loot.webp" alt="" /> Hoard</h2>
         <span class="res-mini">🔮 <span id="lootRunes">0</span> runes</span></div>
       <div id="equipSlots" class="equip-slots"></div>
       <div id="itemDetail" class="item-detail"></div>
@@ -129,8 +128,8 @@
     </div>
     <!-- SAGA -->
     <div id="panelSaga" class="panel-pane">
-      <div class="panel-head"><h2>🌀 Saga of Legends</h2></div>
-      <div class="weekly-banner">
+      <div class="panel-head"><h2><img class="px-ico" src="assets/icons/tab_saga.webp" alt="" /> Saga of Legends</h2></div>
+      <div class="weekly-banner" id="weeklyBanner">
         <div class="weekly-copy">
           <b>⚔ Weekly Saga Challenge</b>
           <span id="challengeBannerText">Same start for everyone. How deep can you raid?</span>
@@ -148,6 +147,7 @@
       </div>
       <h3 class="sub-head">Permanent Boons</h3>
       <div id="sagaList" class="list"></div>
+      <div id="valhallaBox">
       <h3 class="sub-head">⚡ Valhalla</h3>
       <div class="valhalla-banner">
         <p>When your legend grows vast, <b>ascend to Valhalla</b>: sacrifice your entire Saga — shards and boons — for <b>⚡ Marks of Valhalla</b> and godly powers that never reset.</p>
@@ -159,6 +159,7 @@
         <button id="valAscend" class="prestige-btn valhalla-btn">ASCEND TO VALHALLA</button>
       </div>
       <div id="boonList" class="list"></div>
+      </div>
     </div>
   </div>
 
@@ -197,12 +198,21 @@
     <div class="modal-card">
       <h2>🏛️ Hall of Legends <span id="hallScore" class="ach-count"></span></h2>
       <div class="hall-sub">Your saga, carved in stone. Every jarl slain, every treasure claimed.</div>
+      <div id="hallRival" class="hall-rival"></div>
+      <h3>💠 Unique Relics <span id="hallUniqueCount" class="hall-count"></span></h3>
+      <div id="hallUniques" class="hall-row"></div>
       <h3>☠ Jarls Slain <span id="hallJarlCount" class="hall-count"></span></h3>
       <div id="hallJarls" class="hall-grid"></div>
       <h3>💎 Rarities Discovered <span id="hallRarityCount" class="hall-count"></span></h3>
       <div id="hallRarities" class="hall-row"></div>
       <h3>⚜️ Village Curses Broken <span id="hallModCount" class="hall-count"></span></h3>
       <div id="hallMods" class="hall-row"></div>
+      <h3>🚩 Ship Skins <span id="hallSkinCount" class="hall-count"></span></h3>
+      <div id="hallSkins" class="skin-row"></div>
+      <h3>📜 Titles <span id="hallTitleCount" class="hall-count"></span></h3>
+      <div id="hallTitles" class="hall-row"></div>
+      <h3>📖 Saga Chronicle <span id="hallChronicleCount" class="hall-count"></span></h3>
+      <div id="hallChronicle" class="hall-chronicle"></div>
       <button id="hallClose" class="btn-primary">Close</button>
     </div>
   </div>
@@ -212,11 +222,22 @@
     <div class="modal-card map-card">
       <h2>🗺️ Saga Chart <span id="mapRegionName" class="map-region"></span></h2>
       <div class="map-sub">Your voyage through this land. <b id="mapProgress"></b></div>
+      <div id="mapRace" class="map-race"></div>
       <div id="mapTrail" class="map-trail"></div>
       <div class="map-legend">
         <span>⚔ village</span><span>💰 treasure cache</span><span>☠ boss lair</span><span>🌫 uncharted</span>
       </div>
       <button id="mapClose" class="btn-primary">Back to the Raid</button>
+    </div>
+  </div>
+
+  <!-- ===================== SAGA PATH MODAL ===================== -->
+  <div id="modalPath" class="modal">
+    <div class="modal-card path-card">
+      <h2>🛤️ Saga Path <span id="pathCount" class="ach-count"></span></h2>
+      <div class="hall-sub">Your first week as a raider. Each chapter teaches one system and pays a reward.</div>
+      <div id="pathList" class="path-list"></div>
+      <button id="pathClose" class="btn-primary">Close</button>
     </div>
   </div>
 
@@ -226,6 +247,9 @@
       <h2>🧭 Chart Your Course</h2>
       <div class="route-sub">A new region lies ahead. Choose your passage — it shapes every raid in this land.</div>
       <div id="routeList"></div>
+      <h3 class="oath-head">Swear a Region Oath <span class="muted">optional rule twist</span></h3>
+      <div id="oathList" class="oath-list"></div>
+      <div id="oathHint" class="oath-hint">Pick an oath, then a route to sail. The oath lasts until this region's boss falls.</div>
     </div>
   </div>
 
@@ -264,6 +288,9 @@
       <button id="setBattery" class="toggle">🔋 Battery Saver</button>
       <button id="setNotify" class="toggle">🔔 Reminders</button>
       <hr />
+      <h3>⛵ Away Goal</h3>
+      <div id="awayGoalRow" class="goal-row"></div>
+      <div id="awayGoalNote" class="cloud-note"></div>
       <h3>Save Data</h3>
       <div id="backupInfo" class="save-note"></div>
       <textarea id="exportCode" readonly placeholder="Your save code appears here"></textarea>
@@ -294,6 +321,13 @@
       <h2>⚔ Weekly Saga Challenge</h2>
       <div id="challengeSummary" class="challenge-sub"></div>
       <div id="challengeStats" class="saga-stats challenge-stats"></div>
+      <div id="challengeRace" class="challenge-race"></div>
+      <div class="rival-row">
+        <input id="rivalCode" class="cloud-input rival-input" maxlength="40" placeholder="Rival code: VRWC-…" autocomplete="off" autocapitalize="characters" spellcheck="false" />
+        <button id="rivalSet" class="btn-ghost" type="button">🏁 Race</button>
+        <button id="rivalClear" class="btn-ghost" type="button" style="display:none">Clear</button>
+      </div>
+      <div id="rivalNote" class="rival-note"></div>
       <div id="challengeCodeBox" class="challenge-code" style="display:none"></div>
       <button id="challengeGo" class="btn-primary">Start This Week's Challenge</button>
       <button id="challengeShare" class="btn-ghost challenge-share" style="display:none">📋 Copy Score Code</button>

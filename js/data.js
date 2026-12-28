@@ -13,28 +13,28 @@
         id: "str",
         name: "Strength",
         icon: "⚔️",
-        color: "#e0533d",
+        color: "#db4949",
         desc: "Increases Tap damage. Your blade strikes harder.",
       },
       {
         id: "led",
         name: "Leadership",
         icon: "🪓",
-        color: "#d6a13a",
+        color: "#db9249",
         desc: "Empowers your Warband. Each point adds Crew damage.",
       },
       {
         id: "vit",
         name: "Vitality",
         icon: "❤️",
-        color: "#3da8e0",
+        color: "#49b6db",
         desc: "Reinforces the Longship. More durability against defenses.",
       },
       {
         id: "fot",
         name: "Fortune",
         icon: "🍀",
-        color: "#5fd17a",
+        color: "#6ddb6d",
         desc: "Luck of the gods. Raises crit chance and gold plundered.",
       },
     ],
@@ -249,22 +249,22 @@
     ],
 
     REGIONS: [
-      { name: "The Frozen Shore",   art: "scene_frozen_shore", tint: "#1b2a3a", weather: "snow" },
-      { name: "Whispering Fjords",  art: "scene_fjords",       tint: "#243440", weather: "mist" },
-      { name: "Ironwood Forest",    art: "scene_forest",       tint: "#16241a", weather: "embers" },
-      { name: "Blackpine Marches",  art: "scene_marches",      tint: "#1a2230", weather: "rain" },
-      { name: "Stormhold Keep",     art: "scene_fortress",     tint: "#10131f", weather: "storm" },
-      { name: "Thunder Cliffs",     art: "scene_cliffs",       tint: "#0e1322", weather: "storm" },
+      { name: "The Frozen Shore",   art: "scene_frozen_shore", tint: "#242449", weather: "snow" },
+      { name: "Whispering Fjords",  art: "scene_fjords",       tint: "#242449", weather: "mist" },
+      { name: "Ironwood Forest",    art: "scene_forest",       tint: "#242424", weather: "embers" },
+      { name: "Blackpine Marches",  art: "scene_marches",      tint: "#242424", weather: "rain" },
+      { name: "Stormhold Keep",     art: "scene_fortress",     tint: "#002424", weather: "storm" },
+      { name: "Thunder Cliffs",     art: "scene_cliffs",       tint: "#002424", weather: "storm" },
     ],
 
     // --- Weather profiles (rendered as canvas particles) -------------
     WEATHER: {
       clear:  { count: 0,   color: "#ffffff", speed: 0,    wind: 0,    len: 0,  glow: false, lightning: false },
       mist:   { count: 0,   color: "#ffffff", speed: 0,    wind: 0,    len: 0,  glow: false, lightning: false },
-      rain:   { count: 110, color: "#9fd0ff", speed: 1.7,  wind: 0.55, len: 16, glow: false, lightning: false },
+      rain:   { count: 110, color: "#92dbff", speed: 1.7,  wind: 0.55, len: 16, glow: false, lightning: false },
       snow:   { count: 80,  color: "#ffffff", speed: 0.55, wind: 0.22, len: 0,  glow: true,  lightning: false },
-      embers: { count: 60,  color: "#ff9a3c", speed: -0.5, wind: -0.3, len: 0,  glow: true,  lightning: false },
-      storm:  { count: 150, color: "#9fb8d8", speed: 2.1,  wind: 0.9,  len: 22, glow: false, lightning: true },
+      embers: { count: 60,  color: "#ff9249", speed: -0.5, wind: -0.3, len: 0,  glow: true,  lightning: false },
+      storm:  { count: 150, color: "#92b6db", speed: 2.1,  wind: 0.9,  len: 22, glow: false, lightning: true },
     },
     weatherFor(region) {
       const w = DATA.regionArt(region).weather;
@@ -303,12 +303,12 @@
     // --- Equipment rarities (index === tier) -------------------------
     // glyph: distinct shape so rarity never depends on color alone (color-blind safe)
     RARITY: [
-      { id: 0, name: "Common",    glyph: "●", color: "#9aa0a6", affixes: 1, mult: 0.90, sell: 1,   weight: 1000 },
-      { id: 1, name: "Uncommon",  glyph: "◆", color: "#5fd17a", affixes: 2, mult: 1.15, sell: 3,   weight: 520 },
-      { id: 2, name: "Rare",      glyph: "▲", color: "#56b4e6", affixes: 2, mult: 1.50, sell: 9,   weight: 230 },
-      { id: 3, name: "Epic",      glyph: "★", color: "#b06ce0", affixes: 3, mult: 2.00, sell: 24,  weight: 85 },
-      { id: 4, name: "Legendary", glyph: "✦", color: "#e8a23a", affixes: 3, mult: 2.80, sell: 60,  weight: 24 },
-      { id: 5, name: "Mythic",    glyph: "✹", color: "#ff5a3c", affixes: 4, mult: 3.90, sell: 160, weight: 5 },
+      { id: 0, name: "Common",    glyph: "●", color: "#9292b6", affixes: 1, mult: 0.90, sell: 1,   weight: 1000 },
+      { id: 1, name: "Uncommon",  glyph: "◆", color: "#6ddb6d", affixes: 2, mult: 1.15, sell: 3,   weight: 520 },
+      { id: 2, name: "Rare",      glyph: "▲", color: "#49b6db", affixes: 2, mult: 1.50, sell: 9,   weight: 230 },
+      { id: 3, name: "Epic",      glyph: "★", color: "#b66ddb", affixes: 3, mult: 2.00, sell: 24,  weight: 85 },
+      { id: 4, name: "Legendary", glyph: "✦", color: "#db9249", affixes: 3, mult: 2.80, sell: 60,  weight: 24 },
+      { id: 5, name: "Mythic",    glyph: "✹", color: "#ff4949", affixes: 4, mult: 3.90, sell: 160, weight: 5 },
     ],
 
     // --- Affixes (rollable bonuses on items) -------------------------
@@ -362,6 +362,11 @@
       { id: "cache_25",   name: "Hoard Whisperer",      icon: "🗝️", desc: "Plunder 25 treasure caches.",     check: (s) => ((s.totals && s.totals.caches) || 0) >= 25, reward: { shards: 4 } },
       { id: "frenzy_3",   name: "Blood Rush",           icon: "🔥", desc: "Reach Plunder Frenzy x3.",        check: (s) => ((s.totals && s.totals.maxFrenzy) || 0) >= 3, reward: { runes: 8 } },
       { id: "frenzy_5",   name: "Unstoppable Tide",     icon: "🌋", desc: "Reach MAX Plunder Frenzy (x5).",  check: (s) => ((s.totals && s.totals.maxFrenzy) || 0) >= 5, reward: { shards: 3 } },
+      { id: "unique_1",   name: "Legacy Hunter",        icon: "🏺", desc: "Find a unique relic.",            check: (s) => Object.keys((s.collection && s.collection.uniques) || {}).length >= 1, reward: { runes: 12 } },
+      { id: "set_3",      name: "Full Regalia",         icon: "⚜️", desc: "Equip 3 pieces of one gear set.", check: (s) => { const eq = (s.loot && s.loot.equipped) || {}; const c = {}; for (const k in eq) { const it = eq[k]; if (it && it.set) { c[it.set] = (c[it.set] || 0) + 1; if (c[it.set] >= 3) return true; } } return false; }, reward: { shards: 2 } },
+      { id: "oath_1",     name: "Oath Sworn",           icon: "🤝", desc: "Swear a region oath.",            check: (s) => Object.keys(s.oathStats || {}).some((k) => (s.oathStats[k] || 0) > 0), reward: { runes: 8 } },
+      { id: "rival_1",    name: "Rival's Bane",         icon: "🏁", desc: "Defeat your rival Jarl at a Boss Lair.", check: (s) => ((s.rival && s.rival.defeats) || 0) >= 1, reward: { runes: 8 } },
+      { id: "path_done",  name: "Path Walker",          icon: "🛤️", desc: "Finish every Saga Path chapter.", check: (s) => ((s.sagaPath && s.sagaPath.claimed) || []).length >= DATA.SAGA_PATH.length, reward: { shards: 2 } },
     ],
 
     // --- Village modifiers (per-fight affixes; hp/dps/gold/xp are multipliers) ---
@@ -402,6 +407,132 @@
       { id: "hire",     track: "hires",     verb: "Hire",        noun: "specialists", goal: 8,  reward: { runes: 4 } },
       { id: "cache",    track: "caches",    verb: "Plunder",     noun: "treasure caches", goal: 2, reward: { runes: 5 } },
     ],
+
+    // --- Region oaths: pick one per region for a rule twist -----------
+    OATHS: [
+      { id: "none", name: "No Oath", icon: "🕊️", desc: "Swear no oath. Standard rules in this region.", flavor: "The gods ask nothing of you here.", effects: {} },
+      { id: "openhand", name: "Oath of the Open Hand", icon: "✋", desc: "Shield Wall is sealed here. Bosses drop +2 runes and their chests pay +30% gold.", flavor: "An open hand holds more than a shield.", effects: { sealAbility: "shield", bossRunes: 2, chestGoldMult: 1.3 } },
+      { id: "redmist", name: "Oath of the Red Mist", icon: "🔥", desc: "Ragnarök is sealed here. Ability cooldowns are 25% shorter.", flavor: "No thunder from the sky. Only steel.", effects: { sealRagnarok: true, cooldownMult: 0.75 } },
+      { id: "ironbound", name: "Oath of the Ironbound", icon: "⚔️", desc: "Bosses skip their stagger and enrage at 50% health. Boss loot gains +1 rarity.", flavor: "No mercy given. None asked.", effects: { noStagger: true, furyFrac: 0.5, bossRarityBonus: 1 } },
+      { id: "fairwind", name: "Oath of the Fair Wind", icon: "🌬️", desc: "Your longship stops healing on its own here. Loot drops +25% and gold plunder +15%.", flavor: "A kind wind, if you can stomach it.", effects: { noAutoHeal: true, dropMult: 1.25, goldMult: 1.15 } },
+    ],
+    OATH_BY_ID: {},
+
+    // --- Away goals: choose how the crew raids while you are gone -----
+    AWAY_GOALS: [
+      { id: "gold",  name: "Gold",  icon: "🪙", desc: "Crew focuses on plunder: +30% gold, clears fewer villages.", goldMult: 1.3, paceMult: 0.85, dropMult: 1.0, maxDrops: 3 },
+      { id: "depth", name: "Depth", icon: "⚔️", desc: "Crew pushes forward: +50% raid pace to open caches and boss lairs.", goldMult: 1.0, paceMult: 1.5, dropMult: 1.0, maxDrops: 3 },
+      { id: "loot",  name: "Loot",  icon: "🎒", desc: "Crew hunts treasure: more gear drops, but −10% gold.", goldMult: 0.9, paceMult: 1.0, dropMult: 1.6, maxDrops: 6 },
+    ],
+    AWAY_GOAL_BY_ID: {},
+
+    // --- Saga Path: the guided first week (chapters unlock in order) ---
+    SAGA_PATH: [
+      { id: "first", icon: "⚔️", title: "First Blood", text: "Tap the shore to raid your first villages. Rapid taps build a combo that multiplies damage.", goal: "Raid 3 villages", reward: { goldFactor: 8 },
+        check: (s) => (s.totals.raids || 0) >= 3, progress: (s) => Math.min(1, (s.totals.raids || 0) / 3) },
+      { id: "forge", icon: "🔨", title: "Fire and Iron", text: "Spend gold in the Forge. Upgrades stack through the whole run.", goal: "Buy 5 Forge upgrades", reward: { runes: 5 },
+        check: (s) => Object.keys(s.upgrades || {}).reduce((n, k) => n + (s.upgrades[k] || 0), 0) >= 5,
+        progress: (s) => Math.min(1, Object.keys(s.upgrades || {}).reduce((n, k) => n + (s.upgrades[k] || 0), 0) / 5) },
+      { id: "boss", icon: "☠️", title: "The First Jarl", text: "Each region ends at a Boss Lair. Watch for the heavy-strike warning — tap late to brace, or raise Shield Wall.", goal: "Defeat a Boss Lair", reward: { goldFactor: 12 },
+        check: (s) => (s.totals.bosses || 0) >= 1, progress: (s) => Math.min(1, s.totals.bosses || 0) },
+      { id: "route", icon: "🧭", title: "Chart Your Course", text: "A new region offers a route and an oath. Routes trade safety for gold. Oaths change a rule.", goal: "Enter a new region and pick a route", reward: { runes: 6 },
+        check: (s) => ((s.routeStats && ((s.routeStats.storm || 0) + (s.routeStats.cursed || 0)) > 0) || (s.highestRegion || 0) >= 1),
+        progress: (s) => ((s.highestRegion || 0) >= 1 ? 1 : Math.min(0.9, (s.region || 0) / 2)) },
+      { id: "cache", icon: "💰", title: "Hidden Hoard", text: "Two villages in every region hide a treasure cache. The Saga Chart shows the way. This chapter also reveals the Weekly Challenge.", goal: "Plunder a treasure cache", reward: { runes: 8 },
+        check: (s) => (s.totals.caches || 0) >= 1, progress: (s) => Math.min(1, (s.totals.caches || 0) / 1) },
+      { id: "warband", icon: "⚜️", title: "Raise the Warband", text: "Hire specialists in the Forge tab — Berserkers, Archers, and Shieldmaidens reshape your build.", goal: "Hire your first specialist", reward: { goldFactor: 10 },
+        check: (s) => (((s.units && s.units.berserker) || 0) + ((s.units && s.units.archer) || 0) + ((s.units && s.units.shieldmaiden) || 0)) >= 1,
+        progress: (s) => ((((s.units && s.units.berserker) || 0) + ((s.units && s.units.archer) || 0) + ((s.units && s.units.shieldmaiden) || 0)) >= 1 ? 1 : 0) },
+      { id: "sail", icon: "🌀", title: "Set Sail", text: "Conquer Region 3, then Set Sail to earn Saga Shards and permanent boons. This chapter reveals Valhalla.", goal: "Prestige once", reward: { runes: 12 },
+        check: (s) => ((s.saga && s.saga.totalEarned) || 0) > 0, progress: (s) => Math.min(1, (s.highestRegion || 0) / CONFIG.SAGA_MIN_REGION) },
+      { id: "weekly", icon: "🏁", title: "Weekly Saga", text: "The Weekly Saga Challenge gives everyone the same start. Finish a run, then paste a friend's score code to race them.", goal: "Play a Weekly Challenge run", reward: { shards: 2 },
+        check: (s) => (s.totals.challenges || 0) >= 1, progress: (s) => Math.min(1, s.totals.challenges || 0) },
+    ],
+
+    // --- Rival Jarls: a recurring face at every boss lair -------------
+    RIVALS: [
+      { id: "hrafn", name: "Jarl Hrafn the Unbroken", icon: "🪓",
+        taunt: [
+          "Back again, raider? My hall still stands.",
+          "You sail far for a corpse, raider.",
+          "I remember your axe. I will remember your fall.",
+          "The sea spat you back to my shore? Good.",
+        ],
+        slain: [
+          "Not again… I will rebuild. I always do.",
+          "You win this tide, raider — the next one is mine.",
+          "Strike true. I will return with a colder wind.",
+        ] },
+      { id: "sigrun", name: "Jarl Sigrun Sea-Wolf", icon: "🐺",
+        taunt: [
+          "The wolf smells your longships, raider.",
+          "Another summer, another raid. Come, then.",
+          "My pack has not eaten since your last visit.",
+        ],
+        slain: [
+          "The pack will remember you, raider.",
+          "The sea keeps its promises. So do I.",
+        ] },
+      { id: "bjarke", name: "Jarl Bjarke Ironhand", icon: "🛡️",
+        taunt: [
+          "Iron does not bend, raider. Neither do I.",
+          "You dented my shield once. Once.",
+          "Come break your axe on my wall again.",
+        ],
+        slain: [
+          "A good blow. Mind the edge on your way out.",
+          "I will forge a new shield, and a new grudge.",
+        ] },
+    ],
+    RIVAL_BY_ID: {},
+
+    // --- Unique relics: rare named drops with one special rule -------
+    UNIQUE_RELICS: [
+      { id: "fenrir_fang",  name: "Fenrir's Fang",      icon: "🐺", power: "bossDmg",      powerText: "Deals +15% damage to Boss Lairs.",            minRegion: 0 },
+      { id: "gjallarhorn",  name: "Gjallarhorn",        icon: "📯", power: "hornCd",       powerText: "Raid Horn recharges 25% faster.",            minRegion: 1 },
+      { id: "aegishjalmur", name: "Aegishjalmur",       icon: "🛡️", power: "shieldCd",     powerText: "Shield Wall recharges 25% faster.",          minRegion: 1 },
+      { id: "frost_heart",  name: "Frost-Heart Core",   icon: "❄️", power: "frenzyWindow", powerText: "Plunder Frenzy lasts 4 seconds longer.",     minRegion: 1 },
+      { id: "draugr_eye",   name: "Draugr's Eye",       icon: "👁️", power: "rageGain",     powerText: "Rage builds 30% faster.",                    minRegion: 2 },
+      { id: "draupnir",     name: "Draupnir",           icon: "💍", power: "bossGold",     powerText: "Boss victories pay +50% gold.",              minRegion: 2 },
+      { id: "seidr_mask",   name: "Seidr Mask",         icon: "🎭", power: "dropChance",   powerText: "+25% chance to find loot.",                  minRegion: 2 },
+      { id: "runestone",    name: "Sundered Runestone", icon: "🪨", power: "bossRunes",    powerText: "Bosses drop +3 runes.",                      minRegion: 3 },
+      { id: "yggdrasil",    name: "Yggdrasil Sprig",    icon: "🌿", power: "regen",        powerText: "Longship regeneration is 60% faster.",       minRegion: 3 },
+      { id: "surts_cinder", name: "Surt's Cinder",      icon: "🔥", power: "ragnarok",     powerText: "Ragnarök deals +35% damage.",                minRegion: 4 },
+    ],
+    UNIQUE_BY_ID: {},
+
+    // --- Gear sets: matching drop pieces unlock set bonuses -----------
+    GEAR_SETS: [
+      { id: "wolfsea", name: "Wolfsea Raider", icon: "🐺",
+        bonus2: { desc: "+10% Tap & Crew damage", tapPct: 0.10, crewPct: 0.10 },
+        bonus3: { desc: "+15% Gold find & +6% Crit chance", gold: 0.15, crit: 0.06 } },
+      { id: "hearth", name: "Hearth-Warden", icon: "🔥",
+        bonus2: { desc: "+15% Longship HP", hpPct: 0.15 },
+        bonus3: { desc: "-10% ship damage taken & +0.4%/s regen", dmgReduce: 0.10, regen: 0.004 } },
+      { id: "storm", name: "Stormcaller", icon: "🌩️",
+        bonus2: { desc: "+15% Crew damage", crewPct: 0.15 },
+        bonus3: { desc: "+20% Crit damage & +12% Tap damage", critDmg: 0.20, tapPct: 0.12 } },
+    ],
+    GEAR_SET_BY_ID: {},
+
+    // --- Cosmetics: earned ship skins (accent colour) and titles ------
+    SKINS: [
+      { id: "default",   name: "Storm-Grey Longship",  icon: "🛶", accent: "#92dbff", desc: "The plain colours of your first crew.", check: () => true },
+      { id: "frostwolf", name: "Frostwolf Drakkar",    icon: "🐺", accent: "#dbdbff", desc: "Pale frost and steel.", check: (s) => (s.totals.bosses || 0) >= 3 },
+      { id: "ember",     name: "Ember-Tide Longship",  icon: "🔥", accent: "#ff6d49", desc: "A smouldering keel.", check: (s) => ((s.saga && s.saga.totalEarned) || 0) > 0 },
+      { id: "golden",    name: "Goldenthane Galleon",  icon: "👑", accent: "#ffdb49", desc: "Gilded prow.", check: (s) => (s.totals.caches || 0) >= 25 },
+      { id: "runebound", name: "Runebound Knarr",      icon: "🔮", accent: "#b692ff", desc: "Glows with rune light.", check: (s) => Object.keys((s.collection && s.collection.uniques) || {}).length >= 2 },
+    ],
+    SKIN_BY_ID: {},
+    TITLES: [
+      { id: "none", name: "No title", check: () => true },
+      { id: "shore", name: "Shield of the Shore", check: (s) => (s.totals.raids || 0) >= 50 },
+      { id: "jarlbane", name: "Jarlbane", check: (s) => (s.totals.bosses || 0) >= 10 },
+      { id: "hoardkeeper", name: "Hoard-Keeper", check: (s) => (s.totals.caches || 0) >= 25 },
+      { id: "sagabound", name: "Saga-Bound", check: (s) => (s.totals.challenges || 0) >= 1 },
+      { id: "legend", name: "Living Legend", check: (s) => (s.level || 1) >= 50 },
+    ],
+    TITLE_BY_ID: {},
 
 
     // Deterministic-ish RNG helpers (seedable for stable village names per save)
@@ -471,6 +602,13 @@
   DATA.UNITS.forEach((u) => (DATA.UNIT_BY_ID[u.id] = u));
   DATA.ROUTES.forEach((r) => (DATA.ROUTE_BY_ID[r.id] = r));
   DATA.BOONS.forEach((b) => (DATA.BOON_BY_ID[b.id] = b));
+  DATA.OATHS.forEach((o) => (DATA.OATH_BY_ID[o.id] = o));
+  DATA.AWAY_GOALS.forEach((g) => (DATA.AWAY_GOAL_BY_ID[g.id] = g));
+  DATA.RIVALS.forEach((r) => (DATA.RIVAL_BY_ID[r.id] = r));
+  DATA.UNIQUE_RELICS.forEach((u) => (DATA.UNIQUE_BY_ID[u.id] = u));
+  DATA.GEAR_SETS.forEach((g) => (DATA.GEAR_SET_BY_ID[g.id] = g));
+  DATA.SKINS.forEach((k) => (DATA.SKIN_BY_ID[k.id] = k));
+  DATA.TITLES.forEach((t) => (DATA.TITLE_BY_ID[t.id] = t));
 
   global.DATA = DATA;
 })(typeof window !== "undefined" ? window : this);
