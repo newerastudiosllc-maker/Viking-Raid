@@ -989,6 +989,75 @@ check("weekly challenge runs count only after real progress", () => {
   }
 });
 
+check("text size toggle flips body class and button label", () => {
+  const orig = G().state.settings.textSize;
+  G().state.settings.textSize = "normal";
+  window.UI.applyComfort();
+  window.UI.refreshSettings();
+  if (doc.body.classList.contains("text-large")) throw new Error("text-large present initially");
+  const btn = doc.getElementById("setTextSize");
+  if (!btn) throw new Error("no text size button");
+  if (btn.textContent.indexOf("Normal") < 0) throw new Error("button not Normal: " + btn.textContent);
+  btn.dispatchEvent(new window.Event("click", { bubbles: true }));
+  if (G().state.settings.textSize !== "large") throw new Error("did not toggle to large");
+  if (!doc.body.classList.contains("text-large")) throw new Error("text-large class missing after toggle");
+  if (btn.textContent.indexOf("Large") < 0) throw new Error("button label not Large: " + btn.textContent);
+  btn.dispatchEvent(new window.Event("click", { bubbles: true }));
+  if (G().state.settings.textSize !== "normal") throw new Error("did not toggle back to normal");
+  if (doc.body.classList.contains("text-large")) throw new Error("text-large still present after toggle back");
+  G().state.settings.textSize = orig || "normal";
+  window.UI.applyComfort();
+  window.UI.refreshSettings();
+});
+
+check("saga chart duel button shows when a duel is offered", () => {
+  const real = G().state;
+  const st = window.State.defaults();
+  st.level = 40; st.stats.vit = 80; st.stats.str = 40;
+  st.region = 1; st.villageIndex = 2; st.rival.id = "bjarke"; st.rival.duelRegion = -1;
+  window.Sys.init(st);
+  window.Sys.recompute();
+  try {
+    doc.getElementById("mapBtn").dispatchEvent(new window.Event("click", { bubbles: true }));
+    if (!doc.getElementById("modalMap").classList.contains("show")) throw new Error("map modal not shown");
+    const btn = doc.getElementById("mapDuel");
+    if (!btn) throw new Error("no mapDuel button");
+    if (btn.style.display !== "block") throw new Error("duel button not shown: " + btn.style.display);
+    if (btn.textContent.indexOf("Duel") < 0 || btn.textContent.indexOf("Bjarke") < 0) throw new Error("duel button text wrong: " + btn.textContent);
+    doc.getElementById("mapClose").dispatchEvent(new window.Event("click", { bubbles: true }));
+    if (doc.getElementById("modalMap").classList.contains("show")) throw new Error("map did not close");
+  } finally {
+    G().state = real;
+    window.Sys.init(real);
+    window.UI.setTab("raid");
+    window.UI.update();
+  }
+});
+
+check("share score code falls back to copy when no share sheet", () => {
+  const real = G().state;
+  const st = window.State.defaults();
+  window.Sys.init(st);
+  try {
+    const week = window.State.weekKey();
+    window.State.recordChallengeBest(week, { highestRegion: 1, villageIndex: 4, level: 12 });
+    const best = window.State.challengeBest(week);
+    if (!best || !best.code) throw new Error("no best recorded");
+    const origShare = window.navigator.share;
+    try { delete window.navigator.share; } catch (e) {}
+    window.navigator.share = undefined;
+    window.UI.shareChallengeScore();
+    const toast = doc.getElementById("toast");
+    if (!toast || (toast.textContent || "").indexOf(best.code) < 0) throw new Error("code not in toast: " + (toast && toast.textContent));
+    try { window.navigator.share = origShare; } catch (e) {}
+  } finally {
+    G().state = real;
+    window.Sys.init(real);
+    window.UI.setTab("raid");
+    window.UI.update();
+  }
+});
+
 driveFrames(10);
 
 function acheck(name, fn) {
