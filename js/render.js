@@ -46,24 +46,28 @@
     O: "#b66d24", T: "#db9249", U: "#6d4924", V: "#492400",
     g: "#b66d00", e: "#db6d24", a: "#922400", c: "#b64924",
   };
-  const WHITE_PAL = {};
-  for (const _k in MD) WHITE_PAL[_k] = "#ffffff";
-  // Tinted hero palettes for the ability moment: blend every MD colour toward
-  // the ability colour, so only the sprite's own pixels are tinted (no box).
-  function _blendHex(_a, _b, _t) {
-    const _pa = parseInt(_a.slice(1), 16), _pb = parseInt(_b.slice(1), 16);
-    const _ar = (_pa >> 16) & 255, _ag = (_pa >> 8) & 255, _ab = _pa & 255;
-    const _br = (_pb >> 16) & 255, _bg = (_pb >> 8) & 255, _bb = _pb & 255;
-    const _r = Math.round(_ar + (_br - _ar) * _t);
-    const _g = Math.round(_ag + (_bg - _ag) * _t);
-    const _bl = Math.round(_ab + (_bb - _ab) * _t);
-    return "#" + ((1 << 24) + (_r << 16) + (_g << 8) + _bl).toString(16).slice(1);
+  function blendHex(a, b, t) {
+    const pa = parseInt(a.slice(1), 16), pb = parseInt(b.slice(1), 16);
+    const ar = (pa >> 16) & 255, ag = (pa >> 8) & 255, ab = pa & 255;
+    const br = (pb >> 16) & 255, bg = (pb >> 8) & 255, bb = pb & 255;
+    const r = Math.round(ar + (br - ar) * t);
+    const g = Math.round(ag + (bg - ag) * t);
+    const bl = Math.round(ab + (bb - ab) * t);
+    return "#" + ((1 << 24) + (r << 16) + (g << 8) + bl).toString(16).slice(1);
   }
-  const BERSERK_PAL = {}, VALKYRIE_PAL = {};
-  for (const _k in MD) {
-    BERSERK_PAL[_k] = _blendHex(MD[_k], "#db2400", 0.55);
-    VALKYRIE_PAL[_k] = _blendHex(MD[_k], "#49b6ff", 0.55);
+  // One palette override per MD colour, blended toward a tint colour.
+  function tintPal(tint, t) {
+    const pal = {};
+    for (const k in MD) pal[k] = blendHex(MD[k], tint, t);
+    return pal;
   }
+  // Ability colours shared by the hero tint and the ability ribbon.
+  const ABILITY_TINT = { berserk: "#db2400", valkyrie: "#49b6ff" };
+  // Sprite palette overrides: a full-white hit flash and tinted hero palettes.
+  // drawSprite reads these instead of MD, so no background pixels change.
+  const WHITE_PAL = tintPal("#ffffff", 1);
+  const BERSERK_PAL = tintPal(ABILITY_TINT.berserk, 0.55);
+  const VALKYRIE_PAL = tintPal(ABILITY_TINT.valkyrie, 0.55);
   // HERO 32x32
   const HERO = [
     "..ZK...........KK..........KJ...",
@@ -349,6 +353,12 @@
     "KKZZZZZZZZZZZZZZKK",
     "KKZZZZZZZZZZZZZZKK",
     "..KKZZZZZZZZZZKK..",
+  ];
+  // Hired specialist types in deck order; each shows one small model.
+  const CREW_TYPES = [
+    { key: "berserker", map: CREW_BERSERKER },
+    { key: "archer", map: CREW_ARCHER },
+    { key: "shieldmaiden", map: CREW_SHIELD },
   ];
   function pxRect(x, y, w, h, color) {
     ctx.fillStyle = color;
@@ -1083,20 +1093,20 @@
     }
 
     // ability ribbon: names the power currently in effect
-    const _as = G.state;
-    if (_as && _as.abilities) {
-      let _aid = null;
-      Object.keys(_as.abilities).forEach(function (id) { if (_as.abilities[id].activeLeft > 0) _aid = id; });
-      if (_aid && oy + 20 <= limit) {
-        const _aname = ((_as && CONFIG.ABILITIES && CONFIG.ABILITIES[_aid]) ? CONFIG.ABILITIES[_aid].name : _aid).toUpperCase();
-        const _acol = _aid === "berserk" ? "#db2400" : (_aid === "valkyrie" ? "#49b6ff" : "#ffdb24");
+    const abilState = G.state && G.state.abilities;
+    if (abilState) {
+      let aid = null;
+      Object.keys(abilState).forEach(function (id) { if (abilState[id].activeLeft > 0) aid = id; });
+      if (aid && oy + 20 <= limit) {
+        const aname = (CONFIG.ABILITIES[aid] ? CONFIG.ABILITIES[aid].name : aid).toUpperCase();
+        const acol = ABILITY_TINT[aid] || "#ffdb24";
         ctx.save();
         ctx.font = "bold " + Math.max(10, Math.floor(W * 0.03)) + "px " + F_TITLE;
-        const _atw = Math.round(ctx.measureText(_aname).width + 20);
-        const _aby = Math.round(oy);
-        pxRect(Math.round(W / 2 - _atw / 2), _aby, _atw, 18, "rgba(0,0,0,0.85)");
-        ctx.fillStyle = _acol; ctx.textAlign = "center"; ctx.textBaseline = "middle";
-        ctx.fillText(_aname, W / 2, _aby + 9);
+        const atw = Math.round(ctx.measureText(aname).width + 20);
+        const aby = Math.round(oy);
+        pxRect(Math.round(W / 2 - atw / 2), aby, atw, 18, "rgba(0,0,0,0.85)");
+        ctx.fillStyle = acol; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+        ctx.fillText(aname, W / 2, aby + 9);
         ctx.restore();
         oy += 22;
       }
@@ -1254,35 +1264,29 @@
     const vy = floorY - bob * cell;
     const hitP = combat.playerSwing > 0.08;
     const hx = vx + (hitP ? cell * 2 : 0);
-    // ability moment: pick a tinted palette for the chieftain (and his axe)
-    const _s = G.state;
-    let _heroPal = null;
-    if (_s && _s.abilities) {
-      if (_s.abilities.berserk && _s.abilities.berserk.activeLeft > 0) _heroPal = BERSERK_PAL;
-      else if (_s.abilities.valkyrie && _s.abilities.valkyrie.activeLeft > 0) _heroPal = VALKYRIE_PAL;
+    // ability moment: a tinted palette recolours the hero and his axe
+    const abil = G.state && G.state.abilities;
+    let heroPal = null;
+    if (abil) {
+      if (abil.berserk.activeLeft > 0) heroPal = BERSERK_PAL;
+      else if (abil.valkyrie.activeLeft > 0) heroPal = VALKYRIE_PAL;
     }
     pxRect(vx - cell * 12, floorY - 1, cell * 24, 4, "rgba(0,0,0,0.5)");
-    drawSprite(AXE, hx + cell * 14, vy - cell * 2 - (hitP ? cell * 2 : 0), cell, _heroPal);
-    drawSprite(HERO, hx, vy, cell, _heroPal);
+    drawSprite(AXE, hx + cell * 14, vy - cell * 2 - (hitP ? cell * 2 : 0), cell, heroPal);
+    drawSprite(HERO, hx, vy, cell, heroPal);
 
-    // Warband on the deck: one small model per hired specialist type, so the
-    // crew you pay for is visible beside the chieftain.
-    const _u = (G.state && G.state.units) || {};
-    const crewCell = Math.max(1, cell - 1);
-    let _ci = 0;
-    const _ctypes = [
-      { key: "berserker", map: CREW_BERSERKER },
-      { key: "archer", map: CREW_ARCHER },
-      { key: "shieldmaiden", map: CREW_SHIELD },
-    ];
-    _ctypes.forEach(function (t) {
-      if ((_u[t.key] || 0) <= 0) return;
-      const ccx = vx + cell * (18 + _ci * 13);
-      const cbob = reduced ? 0 : (Math.sin(time * 3 + _ci * 1.3) > 0.5 ? 1 : 0);
+    // Warband on the deck: one small model per hired specialist type.
+    const units = (G.state && G.state.units) || {};
+    const crewCell = cell - 1; // cell is never below 2
+    let ci = 0;
+    for (const t of CREW_TYPES) {
+      if ((units[t.key] || 0) <= 0) continue;
+      const ccx = vx + cell * (18 + ci * 13);
+      const cbob = reduced ? 0 : (Math.sin(time * 3 + ci * 1.3) > 0.5 ? 1 : 0);
       pxRect(ccx - crewCell * 6, floorY - 1, crewCell * 12, 3, "rgba(0,0,0,0.4)");
       drawSprite(t.map, ccx, floorY - cbob * crewCell, crewCell);
-      _ci++;
-    });
+      ci++;
+    }
 
     // Enemy on the right, facing left: an iron raider, or the boss warlord with
     // gold horns, spiked pauldrons and a great double axe (bigger; lunges too)
@@ -1296,20 +1300,17 @@
     const exx = ex - (ehit ? ecell * 2 : 0) + recoil;
     const shw = (isBoss ? 30 : 24) * ecell;
     pxRect(ex - shw / 2, floorY - 1, shw, 4, "rgba(0,0,0,0.5)");
-    if (isBoss) {
-      drawSprite(BAXE, exx - ecell * 18, ey - ecell * 2 - (ehit ? ecell * 2 : 0), ecell, null, true);
-      drawSprite(BOSS, exx, ey, ecell, null, true);
-    } else {
-      drawSprite(AXE, exx - ecell * 15, ey - ecell * 2 - (ehit ? ecell * 2 : 0), ecell, null, true);
-      drawSprite(RAIDER, exx, ey, ecell, null, true);
-    }
-    // hit flash: the foe turns white for a couple of frames (classic 16-bit hit)
+    const foeAxe = isBoss ? BAXE : AXE;
+    const axeX = exx - ecell * (isBoss ? 18 : 15);
+    const axeY = ey - ecell * 2 - (ehit ? ecell * 2 : 0);
+    drawSprite(foeAxe, axeX, axeY, ecell, null, true);
+    drawSprite(foeMap(v), exx, ey, ecell, null, true);
+    // hit flash: axe and body turn white for a few frames (classic 16-bit hit)
     if (combat.enemyFlash > 0.05) {
       ctx.save();
       ctx.globalAlpha = Math.min(0.85, combat.enemyFlash);
-      if (isBoss) drawSprite(BAXE, exx - ecell * 18, ey - ecell * 2 - (ehit ? ecell * 2 : 0), ecell, WHITE_PAL, true);
-      else drawSprite(AXE, exx - ecell * 15, ey - ecell * 2 - (ehit ? ecell * 2 : 0), ecell, WHITE_PAL, true);
-      drawSprite(isBoss ? BOSS : RAIDER, exx, ey, ecell, WHITE_PAL, true);
+      drawSprite(foeAxe, axeX, axeY, ecell, WHITE_PAL, true);
+      drawSprite(foeMap(v), exx, ey, ecell, WHITE_PAL, true);
       ctx.restore();
     }
   }
