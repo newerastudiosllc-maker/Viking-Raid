@@ -42,12 +42,13 @@
         <button id="mapBtn" class="icon-btn" aria-label="Saga chart"><img class="px-ico" src="assets/icons/ui_map.webp" alt="" /></button>
         <button id="pathBtn" class="icon-btn" aria-label="Saga Path"><img class="px-ico" src="assets/icons/ui_path.webp" alt="" /></button>
         <button id="dailyBtn" class="icon-btn" aria-label="Daily quests"><img class="px-ico" src="assets/icons/ui_scroll.webp" alt="" /></button>
+        <button id="shopBtn" class="icon-btn shop-btn" aria-label="Odin's Favor — ×3 yields">⚡</button>
         <button id="menuBtn" class="icon-btn" aria-label="Menu"><img class="px-ico" src="assets/icons/ui_gear.webp" alt="" /></button>
       </div>
     </div>
     <div class="xp-track"><div id="xpFill" class="xp-fill"></div><span id="xpText" class="xp-text">0 / 0 XP</span></div>
     <div class="hud-row bot">
-      <div id="gold" class="res"><img class="px-ico" src="assets/icons/ui_coin.webp" alt="" /><span id="goldVal">0</span></div>
+      <div id="gold" class="res"><img class="px-ico" src="assets/icons/ui_coin.webp" alt="" /><span id="goldVal">0</span><span id="yieldBoostBadge" class="yield-badge" hidden>×3</span></div>
       <div id="combatStrip" class="combat-strip">
         <span class="stat-pair"><img class="px-ico" src="assets/icons/ui_sword.webp" alt="" /><span id="tapVal">0</span></span><span class="stat-pair"><img class="px-ico" src="assets/icons/ui_axe.webp" alt="" /><span id="crewVal">0/s</span></span>
       </div>
@@ -294,6 +295,31 @@
     </div>
   </div>
 
+  <!-- ===================== ODIN'S FAVOR (x3 YIELDS) ===================== -->
+  <div id="modalShop" class="modal">
+    <div class="modal-card shop-card">
+      <h2>⚡ Odin's Favor</h2>
+      <div class="shop-hero">
+        <div class="shop-mult">×3</div>
+        <div class="shop-hero-copy">
+          <b>Triple all yields</b>
+          <span>Gold, XP and runes from every raid and every hour away.</span>
+        </div>
+      </div>
+      <ul class="shop-perks">
+        <li>🪙 <b>×3 gold</b> from villages, boss lairs, treasure caches and the Jarl's Chest</li>
+        <li>⭐ <b>×3 XP</b> from every cleared village and boss</li>
+        <li>🔮 <b>×3 runes</b> from bosses, caches and rival duels</li>
+        <li>🌙 <b>×3 offline hauls</b> (gold, XP and runes)</li>
+      </ul>
+      <div id="shopStatus" class="shop-status" role="status" aria-live="polite">One-time purchase. Restores on any device with the same Google account.</div>
+      <button id="shopBuy" class="btn-primary shop-buy" type="button">Unlock for $0.99</button>
+      <button id="shopRestore" class="btn-ghost shop-restore" type="button">Restore Purchase</button>
+      <div class="cloud-note shop-note">One-time purchase of $0.99 through Google Play. Restores with your Google account. Weekly Challenge runs stay ×1 so every score is fair. Does not change Saga Shards or Marks of Valhalla.</div>
+      <button id="shopClose" class="btn-ghost" type="button">Close</button>
+    </div>
+  </div>
+
   <!-- ===================== ONBOARDING ===================== -->
   <div id="onboarding" class="onboarding">
     <div class="ob-card">
@@ -417,6 +443,7 @@
   <script src="js/update.js"></script>
   <script src="js/build-info.js"></script>
   <script src="js/app-update.js"></script>
+  <script src="js/shop.js"></script>
   <script src="js/main.js"></script>
   <script>
     document.getElementById("ver").textContent = (window.CONFIG || {}).VERSION || "1.0";

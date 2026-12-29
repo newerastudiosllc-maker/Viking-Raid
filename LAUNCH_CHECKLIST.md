@@ -114,7 +114,7 @@ npx cap open android             # opens the project in Android Studio
 
 | # | Task | Where | What you need | Notes |
 |---|---|---|---|---|
-| 5.1 | 🔲 **Create app** | Play Console → "Create app" | App name "Viking Raid", paid/free (free), declarations | Free + in-app-purchase-ready if you later add IAP (none currently). |
+| 5.1 | 🔲 **Create app** | Play Console → "Create app" | App name "Viking Raid", paid/free (free), declarations | Free app with one in-app product (`yields_x3`, $0.99; see 5.9–5.11). |
 | 5.2 | 🔲 Upload first **AAB** | Play Console → app → Production → Create release | The `.aab` from 3.2 + signing | Enable **Play App Signing** when prompted (recommended). |
 | 5.3 | 🔲 **Content rating** questionnaire | Play Console → App content → Content rating | Answer ~10 questions (violence = cartoon/fantasy, no gambling/real money) | Yields an ESRB/PEGI/etc. rating. Required to publish. |
 | 5.4 | 🔲 **Data safety** form | Play Console → App content → Data safety | Default setup: **no data collected** (local saves; no ads SDK; no analytics). If you enable the optional cloud save (Firebase anonymous auth + Firestore), declare the saved game data and anonymous ID. | If you later add Firebase/analytics/ads, you MUST update this. |
@@ -122,6 +122,9 @@ npx cap open android             # opens the project in Android Studio
 | 5.6 | 🔲 Target audience & content | Play Console → App content | 13+ typically | Declared ads/no-ads, app category. |
 | 5.7 | 🔲 Government / news app declarations | App content | "No" for both | Standard for a game. |
 | 5.8 | 🔲 Select "Default app" for store | Store settings | Confirm | — |
+| 5.9 | 💰 **Payments profile** | Play Console → Setup → Payments profile | Merchant + bank details for New Era Studios LLC | Needed before you can sell in-app products. |
+| 5.10 | ⚡ **Create in-app product `yields_x3`** | Play Console → Monetize → Products → In-app products → Create product | Product ID `yields_x3` (exact), name "Odin's Favor — ×3 Yields", short description, price $0.99 USD, then **Activate** | The code reads `CONFIG.SHOP_YIELDS_X3_ID` (`yields_x3`). The product must be active, and the app installed from Play, for the purchase sheet to open. |
+| 5.11 | 🧪 **Test the purchase** | Play Console → Setup → License testing + Internal testing | Add your Google account as a license tester; install from the internal testing link; tap ⚡ → Unlock (test card, free); reinstall and tap Restore Purchase | A sideloaded debug APK cannot use Play Billing. Name the product "Odin's Favor"; the game shows the local price from Google Play. |
 
 ---
 
@@ -178,6 +181,7 @@ npm run build:web && npx cap sync android && npx cap open android
 - 📸 Capture real-device screenshots (4.2)
 - 📄 Write/host the Privacy Policy (5.5)
 - ☁️ Create the Firebase / Play Games Services projects and paste their keys (Phase 7)
+- 💳 Complete the payments profile and create the `yields_x3` in-app product (5.9–5.11)
 - 🚀 Upload the AAB and submit for review (5.2, 6.3)
 
 Everything else is already wired up in this repository.

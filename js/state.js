@@ -16,7 +16,7 @@
   // Save-shape version. Saves without a version are treated as version 0.
   // Step N of MIGRATIONS upgrades a version-N save to version N+1. Never edit
   // a released step; add a new one and raise SAVE_VERSION instead.
-  const SAVE_VERSION = 2;
+  const SAVE_VERSION = 3;
   const MIGRATIONS = {
     // 0 -> 1: saves written before save versioning. They had no music toggle,
     // no text-size setting, and no rival duel record.
@@ -38,6 +38,13 @@
       const out = {};
       DATA.UNITS.forEach(function (def) { out[def.id] = Roster.copy(u[def.id]); });
       s.units = out;
+      return s;
+    },
+    // 2 -> 3: paid unlocks in the save. Old saves start with nothing owned;
+    // Google Play restores real purchases when the app starts.
+    2: function (s) {
+      if (!s.purchases || typeof s.purchases !== "object") s.purchases = { yieldsX3: false };
+      if (typeof s.purchases.yieldsX3 !== "boolean") s.purchases.yieldsX3 = false;
       return s;
     },
   };
@@ -149,6 +156,7 @@
       rival: { id: defaultRivalId(Date.now()), defeats: 0, duelWins: 0, duelRegion: -1 }, // recurring rival Jarl
       chronicle: [], // Saga Chronicle lines { t, text }
       cosmetics: { skin: "default", title: "none", palette: "gold" },
+      purchases: { yieldsX3: false }, // paid unlock: Odin's Favor (x3 yields)
       onboarding: { step: 0, dismissed: false },
       welcomeBack: { until: 0, pending: 0 }, // boost end time + deferred boost time (ms)
       streakRepair: { week: "", used: 0 }, // daily streak repairs used this UTC week
@@ -209,6 +217,8 @@
     if (!DATA.TITLE_BY_ID || !DATA.TITLE_BY_ID[cos.title]) cos.title = "none";
     if (!DATA.PALETTE_BY_ID || !DATA.PALETTE_BY_ID[cos.palette]) cos.palette = "gold";
     out.cosmetics = { skin: cos.skin, title: cos.title, palette: cos.palette };
+    const pur = (s.purchases && typeof s.purchases === "object") ? s.purchases : {};
+    out.purchases = { yieldsX3: pur.yieldsX3 === true };
     out.saga = Object.assign({}, d.saga, s.saga || {});
     out.saga.upgrades = Object.assign(freshSagaUpgrades(), (s.saga && s.saga.upgrades) || {});
     out.valhalla = Object.assign({ marks: 0, totalMarks: 0, ascensions: 0, shardsAtAscend: 0, boons: {} }, s.valhalla || {});

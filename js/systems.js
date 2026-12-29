@@ -1224,7 +1224,7 @@
     const rival = Sys.rival();
     const rule = Sys.rivalRule(rival);
     const line = Sys.rivalLine("slain", v.region);
-    const runes = Math.ceil(CONFIG.RIVAL_DUEL_RUNES_BASE + v.region * CONFIG.RIVAL_DUEL_RUNES_REGION);
+    const runes = Math.ceil(CONFIG.RIVAL_DUEL_RUNES_BASE + v.region * CONFIG.RIVAL_DUEL_RUNES_REGION) * Sys.yieldMult();
     s.loot.runes += runes;
     s.loot.totalRunes += runes;
     if (rt) {
@@ -1252,10 +1252,11 @@
     const wb = Sys.welcomeBoostMult();
     const fx = oathFx();
     const powers = (G.derived && G.derived.powers) || {};
+    const ym = Sys.yieldMult();
     const wasBoss = v.isBoss;
     const eliteGold = (fx.goldMult || 1) * (wasBoss && powers.bossGold ? 1.5 : 1);
-    const goldGain = Math.ceil(v.gold * G.derived.goldMult * (1 + s.hornGoldBuff) * Sys.frenzyGoldMult() * (storm ? storm.gold : 1) * wb * eliteGold);
-    const xpGain = Math.ceil(v.xp * (storm ? storm.xp : 1) * wb);
+    const goldGain = Math.ceil(v.gold * G.derived.goldMult * (1 + s.hornGoldBuff) * Sys.frenzyGoldMult() * (storm ? storm.gold : 1) * wb * eliteGold * ym);
+    const xpGain = Math.ceil(v.xp * (storm ? storm.xp : 1) * wb * ym);
     s.gold += goldGain;
     s.xp += xpGain;
     s.totals.goldEarned += goldGain;
@@ -1293,8 +1294,8 @@
     Sys.daily("gold", goldGain);
     if (wasBoss) {
       Sys.daily("bosses", 1);
-      const runes = Math.ceil((CONFIG.RUNES_PER_BOSS_BASE + Math.floor(v.region * CONFIG.RUNES_PER_BOSS_REGION)) * (storm ? storm.runes : 1)) +
-        (fx.bossRunes || 0) + (powers.bossRunes ? 3 : 0);
+      const runes = (Math.ceil((CONFIG.RUNES_PER_BOSS_BASE + Math.floor(v.region * CONFIG.RUNES_PER_BOSS_REGION)) * (storm ? storm.runes : 1)) +
+        (fx.bossRunes || 0) + (powers.bossRunes ? 3 : 0)) * ym;
       s.loot.runes += runes;
       s.loot.totalRunes += runes;
     }
@@ -1305,8 +1306,8 @@
 
     // treasure cache village: bonus plunder + runes (map reward)
     if (Sys.isCacheVillage(v.region, v.index)) {
-      const cacheGold = Math.ceil(F.villageGold(v.region, v.index) * CONFIG.CACHE_GOLD_FACTOR * G.derived.goldMult * (fx.goldMult || 1) * wb);
-      const cacheRunes = CONFIG.CACHE_RUNES_BASE + Math.floor(v.region * CONFIG.CACHE_RUNES_REGION);
+      const cacheGold = Math.ceil(F.villageGold(v.region, v.index) * CONFIG.CACHE_GOLD_FACTOR * G.derived.goldMult * (fx.goldMult || 1) * wb * ym);
+      const cacheRunes = (CONFIG.CACHE_RUNES_BASE + Math.floor(v.region * CONFIG.CACHE_RUNES_REGION)) * ym;
       s.gold += cacheGold;
       s.totals.goldEarned += cacheGold;
       s.loot.runes += cacheRunes;
@@ -1318,7 +1319,7 @@
 
     // region conquered: the Jarl's chest — huge gold + guaranteed item
     if (wasBoss) {
-      const chestGold = Math.ceil(F.villageGold(v.region, v.index) * CONFIG.REGION_CHEST_GOLD_FACTOR * G.derived.goldMult * (fx.goldMult || 1) * wb * (fx.chestGoldMult || 1));
+      const chestGold = Math.ceil(F.villageGold(v.region, v.index) * CONFIG.REGION_CHEST_GOLD_FACTOR * G.derived.goldMult * (fx.goldMult || 1) * wb * (fx.chestGoldMult || 1) * ym);
       s.gold += chestGold;
       s.totals.goldEarned += chestGold;
       const chestItem = Sys.genItem(v.region, { rarityBonus: CONFIG.LOOT_BOSS_RARITY_BONUS + CONFIG.REGION_CHEST_RARITY_BONUS + (fx.bossRarityBonus || 0) });
@@ -1970,6 +1971,17 @@
     return Sys.welcomeBoostLeft(now) > 0 ? 1 + CONFIG.WELCOME_BACK_BONUS : 1;
   };
 
+  // --- Paid unlock: Odin's Favor (x3 yields, Google Play purchase) ----
+  Sys.hasYieldsX3 = function () {
+    return !!(G.state && G.state.purchases && G.state.purchases.yieldsX3);
+  };
+  // Triples gold, XP and rune yields. Stays 1 in the Weekly Challenge so
+  // every run and score stays fair.
+  Sys.yieldMult = function () {
+    if (!Sys.hasYieldsX3() || G.challengeActive) return 1;
+    return CONFIG.SHOP_YIELDS_X3_MULT || 3;
+  };
+
   Sys.applyOffline = function (offlineMs, now, opts) {
     if (G.challengeActive) return null; // no offline progress inside the Weekly Challenge
     const t = now != null ? now : Date.now();
@@ -1979,6 +1991,7 @@
     const seconds = capped / 1000;
     if (seconds < 10) return null;
     const d = ensureDerived();
+    const ym = Sys.yieldMult();
     const goal = (DATA.AWAY_GOAL_BY_ID && DATA.AWAY_GOAL_BY_ID[s.offlineGoal]) || DATA.AWAY_GOALS[0];
     const crew = d.crewDps * CONFIG.OFFLINE_EFFICIENCY;
     const rawGold = crew * seconds;
@@ -1988,8 +2001,8 @@
     const cap = F.villageGold(s.region, s.villageIndex) * 60 * (capHours / CONFIG.OFFLINE_CAP_HOURS);
     const valueCapped = rawGold > cap;
     const baseGold = Math.floor(valueCapped ? cap : rawGold);
-    const gold = Math.floor(baseGold * (goal.goldMult || 1));
-    const xp = Math.floor(baseGold * 0.5);
+    const gold = Math.floor(baseGold * (goal.goldMult || 1) * ym);
+    const xp = Math.floor(baseGold * 0.5 * ym);
     s.gold += gold;
     s.xp += xp;
     s.totals.goldEarned += gold;
@@ -2023,13 +2036,13 @@
       cleared++;
       if (Sys.isCacheVillage(simR, simI)) {
         caches++;
-        const cr = CONFIG.CACHE_RUNES_BASE + Math.floor(simR * CONFIG.CACHE_RUNES_REGION);
+        const cr = (CONFIG.CACHE_RUNES_BASE + Math.floor(simR * CONFIG.CACHE_RUNES_REGION)) * ym;
         runes += cr;
         timeline.push({ at: Math.round(elapsed), text: "💰 Plundered the cache at " + sv.name + " (+" + cr + " 🔮)" });
       }
       if (sv.isBoss) {
         bosses++;
-        const br = Math.ceil(CONFIG.RUNES_PER_BOSS_BASE + Math.floor(simR * CONFIG.RUNES_PER_BOSS_REGION));
+        const br = Math.ceil(CONFIG.RUNES_PER_BOSS_BASE + Math.floor(simR * CONFIG.RUNES_PER_BOSS_REGION)) * ym;
         runes += br;
         timeline.push({ at: Math.round(elapsed), text: "☠ Sacked " + sv.name + " — a Boss Lair fell" });
       }

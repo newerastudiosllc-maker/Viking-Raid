@@ -34,4 +34,6 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Lets the app hand a downloaded update APK to the phone's installer. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Google Play in-app purchases (Odin's Favor, x3 yields). -->
+    <uses-permission android:name="com.android.vending.BILLING" />
 </manifest>

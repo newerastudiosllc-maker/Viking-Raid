@@ -50,6 +50,10 @@
       AppUpdate.init();
       setTimeout(function () { AppUpdate.autoCheck(); }, 2500);
     }
+    if (window.Shop) {
+      Shop.init();
+      Shop.autoSync();
+    }
 
     // autosave (plus optional cloud auto-upload)
     setInterval(function () {

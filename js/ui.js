@@ -2515,9 +2515,16 @@
   };
   UI.confirmWipe = function () {
     if (confirm("Erase ALL progress? This cannot be undone. This device will also be disconnected from its cloud sync code.")) {
+      // A paid unlock (Odin's Favor) is not progress: keep it on this device.
+      const keep = G.state && G.state.purchases && G.state.purchases.yieldsX3 === true;
       State.wipe();
       if (window.Cloud) Cloud.clearCode();
       UI.cloudNewer = false;
+      if (keep) {
+        const fresh = State.defaults();
+        fresh.purchases.yieldsX3 = true;
+        State.save(fresh);
+      }
       UI.reload();
     }
   };

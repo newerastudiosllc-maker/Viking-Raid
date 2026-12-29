@@ -39,7 +39,7 @@ let errors = [];
 window.addEventListener("error", (e) => errors.push("window.error: " + (e.error ? e.error.stack : e.message)));
 
 // ---- inject scripts in order ----
-const files = ["js/config.js", "js/roster.js", "js/data.js", "js/state.js", "js/systems.js", "js/render.js", "js/audio.js", "js/notify.js", "js/cloud.js", "js/ui.js", "js/back.js", "js/update.js", "js/build-info.js", "js/app-update.js", "js/main.js"];
+const files = ["js/config.js", "js/roster.js", "js/data.js", "js/state.js", "js/systems.js", "js/render.js", "js/audio.js", "js/notify.js", "js/cloud.js", "js/ui.js", "js/back.js", "js/update.js", "js/build-info.js", "js/app-update.js", "js/shop.js", "js/main.js"];
 for (const f of files) {
   const s = window.document.createElement("script");
   s.textContent = fs.readFileSync(f, "utf8");
@@ -1329,6 +1329,40 @@ function makeFakeSw(controller) {
   };
   return s;
 }
+
+
+check("Odin's Favor shop opens from the HUD and is Play-only on the web", () => {
+  click("#shopBtn");
+  const m = doc.getElementById("modalShop");
+  if (!m.classList.contains("show")) throw new Error("shop modal not shown");
+  const txt = m.textContent;
+  if (txt.indexOf("Odin's Favor") < 0 || txt.indexOf("×3") < 0 || txt.indexOf("$0.99") < 0) throw new Error("shop copy missing");
+  const buy = doc.getElementById("shopBuy");
+  if (!buy.disabled || buy.textContent.indexOf("Only on Google Play") < 0) throw new Error("web buy button should be disabled: " + buy.textContent);
+  if (doc.getElementById("shopRestore").style.display !== "none") throw new Error("restore button should be hidden on web");
+  if (doc.getElementById("shopStatus").textContent.indexOf("Google Play app") < 0) throw new Error("missing web note: " + doc.getElementById("shopStatus").textContent);
+  if (!doc.getElementById("yieldBoostBadge").hidden) throw new Error("x3 badge visible before unlock");
+  if (window.Shop.owned()) throw new Error("should start locked");
+});
+check("owned Odin's Favor shows the x3 badge and active state", () => {
+  const st = G().state;
+  st.purchases.yieldsX3 = true;
+  window.Shop.render();
+  try {
+    if (doc.getElementById("yieldBoostBadge").hidden) throw new Error("x3 badge hidden when owned");
+    const buy = doc.getElementById("shopBuy");
+    if (!buy.disabled || buy.textContent.indexOf("Owned") < 0) throw new Error("buy button not in owned state: " + buy.textContent);
+    if (doc.getElementById("shopStatus").textContent.indexOf("Active") < 0) throw new Error("status not active");
+    if (!doc.getElementById("shopStatus").classList.contains("ok")) throw new Error("status not marked ok");
+    if (window.Sys.yieldMult() !== 3) throw new Error("yield multiplier should be 3, got " + window.Sys.yieldMult());
+    if (!doc.getElementById("shopBtn").classList.contains("owned")) throw new Error("shop button not marked owned");
+  } finally {
+    st.purchases.yieldsX3 = false;
+    window.Shop.render();
+  }
+  click("#shopClose");
+  if (doc.getElementById("modalShop").classList.contains("show")) throw new Error("shop modal stayed open");
+});
 
 async function runAsyncChecks() {
   const C = window.Cloud, U = window.UI;

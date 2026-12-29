@@ -273,6 +273,11 @@
     // --- Cloud save ------------------------------------------------------
     CLOUD_AUTOSAVE_MS: 60000,         // auto-upload at most once per minute
 
+    // --- Shop (Google Play in-app purchase) ------------------------------
+    SHOP_YIELDS_X3_ID: "yields_x3",   // Play Console in-app product id (one-time)
+    SHOP_YIELDS_X3_PRICE: "$0.99",    // shown until Google Play returns the local price
+    SHOP_YIELDS_X3_MULT: 3,           // gold, XP and rune yields while owned
+
     // --- Misc / feel --------------------------------------------------
     FLOATER_LIFE_MS: 850,
     MAX_FLOATERS: 60,
