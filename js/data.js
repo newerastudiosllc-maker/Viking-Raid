@@ -170,7 +170,7 @@
         emoji: "🪓",
         desc: "+2% Crew DPS each. Frenzied shock troops.",
         baseCost: 400,
-        growth: 1.22,
+        growth: 1.23,
         unlockLevel: 6,
       },
       {
@@ -180,7 +180,7 @@
         emoji: "🏹",
         desc: "+2% Tap damage & +0.05% Crit each. Deadly volleys.",
         baseCost: 650,
-        growth: 1.24,
+        growth: 1.25,
         unlockLevel: 10,
       },
       {
@@ -190,7 +190,7 @@
         emoji: "🛡️",
         desc: "-0.8% ship damage taken & +0.04% regen each.",
         baseCost: 900,
-        growth: 1.26,
+        growth: 1.27,
         unlockLevel: 14,
       },
     ],

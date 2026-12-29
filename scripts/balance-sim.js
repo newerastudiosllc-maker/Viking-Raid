@@ -27,7 +27,7 @@ global.localStorage = {
   removeItem: (k) => { delete _store[k]; },
 };
 function load(f) { vm.runInThisContext(fs.readFileSync(f, "utf8"), { filename: f }); }
-["js/config.js", "js/data.js", "js/state.js", "js/systems.js"].forEach(load);
+["js/config.js", "js/roster.js", "js/data.js", "js/state.js", "js/systems.js"].forEach(load);
 
 // ---- CLI ------------------------------------------------------------
 const args = process.argv.slice(2);
@@ -65,7 +65,7 @@ const FIXED_NOW = Date.UTC(2026, 0, 7, 12);
 Date.now = () => FIXED_NOW;
 
 // ---- bot policy -----------------------------------------------------
-const counters = { abilityCasts: 0, ragnaroks: 0, enchants: 0, prestiges: 0, ascensions: 0, boons: 0, sagaBought: 0 };
+const counters = { abilityCasts: 0, ragnaroks: 0, enchants: 0, prestiges: 0, ascensions: 0, boons: 0, sagaBought: 0, unitHires: 0, unitTrains: 0, unitLosses: 0 };
 
 function spendGold() {
   const s = G.state;
@@ -94,13 +94,23 @@ function spendGold() {
     });
     DATA.UNITS.forEach((u) => {
       if (!Sys.unitUnlocked(u.id)) return;
-      const n = (s.units && s.units[u.id]) || 0;
+      const n = Sys.unitCount(u.id);
+      const p = Sys.unitPower(u.id);
       const cost = Sys.unitCost(u.id, n);
-      let rel = 0;
-      if (u.id === "berserker") rel = 0.60 * (0.02 / (1 + 0.02 * n));
-      else if (u.id === "archer") rel = 0.35 * (0.02 / (1 + 0.02 * n));
-      else if (u.id === "shieldmaiden") rel = 0.30 * (0.008 / Math.max(0.4, 1 - Math.min(0.6, 0.008 * n)));
+      let rel = 0, trainRel = 0;
+      if (u.id === "berserker") {
+        rel = 0.60 * (0.02 / (1 + 0.02 * p));
+        trainRel = 0.60 * ((0.02 * p * Roster.LEVEL_STEP) / (1 + 0.02 * p));
+      } else if (u.id === "archer") {
+        rel = 0.35 * (0.02 / (1 + 0.02 * p));
+        trainRel = 0.35 * ((0.02 * p * Roster.LEVEL_STEP) / (1 + 0.02 * p));
+      } else if (u.id === "shieldmaiden") {
+        const s0 = Math.min(0.6, 0.008 * p);
+        rel = 0.30 * (0.008 / Math.max(0.4, 1 - s0));
+        trainRel = n > 0 ? 0.30 * ((0.008 * p * Roster.LEVEL_STEP) / Math.max(0.4, 1 - s0)) : 0;
+      }
       consider("unit", u.id, cost, rel);
+      if (n > 0 && !Sys.unitTrainMaxed(u.id)) consider("train", u.id, Sys.unitTrainCost(u.id), trainRel);
     });
     // Enchant the best gear in each slot. Item power grows with affix scale
     // (1 + 0.22*(level-1)) and the level multiplier (1 + 0.1*level).
@@ -116,6 +126,7 @@ function spendGold() {
     if (!best) break;
     if (best.kind === "upg") Sys.buyUpgrade(best.id, 1);
     else if (best.kind === "unit") Sys.hireUnit(best.id, 1);
+    else if (best.kind === "train") { if (!Sys.unitTrain(best.id)) break; }
     else {
       if (!Sys.enchantItem(best.id)) break;
       counters.enchants++;
@@ -225,6 +236,9 @@ let bestRegionCleared = 0;
 let simTime = 0;
 let lastClearTime = 0;
 G.on("retreat", function () { retired++; });
+G.on("hire", function (e) { counters.unitHires += e.count || 0; });
+G.on("unitTrain", function () { counters.unitTrains++; });
+G.on("unitLost", function () { counters.unitLosses++; });
 G.on("clear", function () { totalClears++; clearsInRegion++; lastClearTime = simTime; });
 G.on("newRegion", function (reg) {
   const completed = currentRegion + 1;
@@ -405,6 +419,7 @@ console.log("\nTotal simulated time: " + fmtTime(simTime) + " · best Region " +
 console.log("Abilities: " + counters.abilityCasts + " casts + " + counters.ragnaroks + " Ragnarök · Enchants bought: " + counters.enchants +
   " (best +" + state.loot.bestEnchant + ") · Prestiges: " + counters.prestiges + " · Ascensions: " + counters.ascensions +
   " · Saga upgrades bought: " + counters.sagaBought + " · Boons bought: " + counters.boons + " (" + boonText + ")");
+console.log("Warband: " + counters.unitHires + " hired, " + counters.unitTrains + " train levels, " + counters.unitLosses + " lost · units now: " + Sys.totalUnits() + " · rarity luck: " + Sys.unitLuck().toFixed(2));
 if (stuckAt) {
   if (stuckAt.timeout) console.log("STALL: did not reach Region " + TARGET_REGIONS + " within " + MAX_HOURS + "h (stuck at Region " + stuckAt.region + ", Village " + stuckAt.village + ").");
   else console.log("STALL: no village cleared for 45 simulated minutes at Region " + stuckAt.region + ", Village " + stuckAt.village + ".");

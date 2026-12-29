@@ -271,7 +271,15 @@ console.log("\n== Warband roster: rarity, train, rally, losses ==");
   Roster.add(ge, 2, 3); Roster.add(ge, 4, 1);
   ok("Roster: add and count by tier", Roster.count(ge) === 4 && ge.tiers[2] === 3 && Roster.bestTier(ge) === 4);
   ok("Roster: power weights rarity", Math.abs(Roster.power(ge) - (3 * Roster.RARITY_MULT[2] + Roster.RARITY_MULT[4])) < 1e-9);
-  ok("Roster: rarity roll respects odds and luck", Roster.rollRarity(function () { return 0; }, 0) === 0 && Roster.rollRarity(function () { return 0.999; }, 0) === 5 && Roster.rollRarity(function () { return 0.8; }, 0) === 1 && Roster.rollRarity(function () { return 0.8; }, 1) === 2);
+  ok("Roster: rarity roll respects base odds", Roster.rollRarity(function () { return 0; }, 0) === 0 && Roster.rollRarity(function () { return 0.999; }, 0) === 5 && Roster.rollRarity(function () { return 0.8; }, 0) === 1);
+  ok("Roster: luck sharply improves high-tier odds", (function () {
+    // Same roll: higher luck must give the same or a better rarity, and the
+    // average rarity must climb clearly from luck 0 to luck 1.
+    if (Roster.rollRarity(function () { return 0.8; }, 1) <= Roster.rollRarity(function () { return 0.8; }, 0)) return false;
+    const ev = function (luck) { let sum = 0; for (let i = 0; i < 100; i++) sum += Roster.RARITY_MULT[Roster.rollRarity(function () { return (i + 0.5) / 100; }, luck)]; return sum / 100; };
+    const e0 = ev(0), e1 = ev(1);
+    return e1 > e0 * 1.4 && e1 < 2.2;
+  })());
   const te = Roster.empty(); Roster.add(te, 1, 2); Roster.add(te, 3, 1);
   ok("Roster: take removes one weighted by tier", Roster.take(te, function () { return 0.99; }) === 3 && Roster.count(te) === 2 && Roster.take(Roster.empty(), Math.random) === -1);
 
@@ -335,7 +343,12 @@ console.log("\n== Warband roster: rarity, train, rally, losses ==");
   const lost1 = Sys.loseRandomUnit();
   ok("a random unit can be lost", !!lost1 && Sys.totalUnits() === 9 && !!lostEv && lostEv.id === lost1.id && lostEv.rarity === lost1.rarity);
   const lostMany = Sys.loseUnitsFraction(CONFIG.UNIT_LOSS_PER_RETREAT);
-  ok("a retreat share loses a fifth of the warband", lostMany.length === 2 && Sys.totalUnits() === 7);
+  ok("a retreat share loses a tenth of the warband (at least one)", lostMany.length === 1 && Sys.totalUnits() === 8);
+  ok("a small warband still loses exactly one on retreat", (function () {
+    const before = Sys.totalUnits();
+    Sys.loseUnitsFraction(0.01);
+    return before === 8 && Sys.totalUnits() === 7;
+  })());
   s4.units.berserker = { tiers: [0, 1, 0, 0, 0, 0], level: 1, boostUntil: 0 }; s4.units.archer = Roster.empty();
   G.rng = function () { return 0; };
   const lostRare = Sys.loseRandomUnit();

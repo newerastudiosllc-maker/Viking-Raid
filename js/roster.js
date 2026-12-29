@@ -24,7 +24,7 @@
   // Base roll weights (same odds family as item rarity).
   Roster.BASE_WEIGHTS = [1000, 520, 230, 85, 24, 5];
   Roster.LEVEL_STEP = 0.10;     // +10% power per upgrade level
-  Roster.MAX_LEVEL = 25;
+  Roster.MAX_LEVEL = 25;        // highest level a saved entry keeps (game cap: CONFIG.UNIT_TRAIN_MAX)
   Roster.BOOST_MULT = 2;        // rally boost doubles power
 
   Roster.empty = function () {
@@ -85,13 +85,15 @@
   };
 
   // Roll a rarity tier. luck 0..1 shifts the odds toward higher tiers.
+  // Each tier's weight grows with (1 + luck × tier × 0.7)^3, so early hires
+  // stay mostly Common while late hires see Rare, Epic and Legendary often.
   Roster.rollRarity = function (rng, luck) {
     const roll = rng || Math.random;
     const l = Math.max(0, Math.min(1, Number(luck) || 0));
     let total = 0;
     const w = [];
     for (let r = 0; r < Roster.TIER_COUNT; r++) {
-      const x = Roster.BASE_WEIGHTS[r] * (1 + l * r * 1.5);
+      const x = Roster.BASE_WEIGHTS[r] * Math.pow(1 + l * r * 0.7, 3);
       w.push(x);
       total += x;
     }
