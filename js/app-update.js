@@ -126,15 +126,15 @@
 
   AppUpdate.check = function () {
     if (checking) return checking;
-    lastCheckAt = Date.now();
     setState("checking");
-    checking = (async function () {
+    const run = (async function () {
       try {
         if (global.navigator && global.navigator.onLine === false) throw new Error("offline");
         const data = await fetchRelease();
         const info = AppUpdate.parseRelease(data);
         if (!info) throw new Error("release has no build number");
         remoteBuild = info.versionCode;
+        lastCheckAt = Date.now();
         if (AppUpdate.isNewer(localCode(), remoteBuild)) {
           setState("update");
           return { status: "update", local: localCode(), remote: remoteBuild };
@@ -144,11 +144,14 @@
       } catch (e) {
         setState("error");
         return { status: "error", error: String((e && e.message) || e), local: localCode(), remote: remoteBuild };
-      } finally {
-        checking = null;
       }
     })();
-    return checking;
+    // Clear after the promise settles, so an early return (offline) never
+    // leaves a stale promise behind and locks out later checks.
+    checking = run;
+    const clear = function () { if (checking === run) checking = null; };
+    run.then(clear, clear);
+    return run;
   };
 
   // Silent check on launch and when the app comes back to the screen.

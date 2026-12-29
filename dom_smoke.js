@@ -1232,6 +1232,37 @@ async function runAsyncChecks() {
       }
     });
 
+    await acheck("app update: an offline check does not lock out later checks", async () => {
+      const AU = window.AppUpdate;
+      const banner = doc.getElementById("apkUpdate");
+      const local = AU.buildInfo().versionCode;
+      const origFetch = window.fetch;
+      const origOpen = AU._open;
+      const desc = Object.getOwnPropertyDescriptor(window.navigator, "onLine");
+      let fetches = 0;
+      try {
+        AU._open = function () { return true; };
+        Object.defineProperty(window.navigator, "onLine", { value: false, configurable: true });
+        const off = await AU.check();
+        if (off.status !== "error") throw new Error("offline check status: " + JSON.stringify(off));
+        Object.defineProperty(window.navigator, "onLine", { value: true, configurable: true });
+        window.fetch = async function () { fetches++; return { ok: true, json: async function () { return { body: "- Build: " + (local + 5) + "\n" }; } }; };
+        const on = await AU.check();
+        if (on.status !== "update") throw new Error("retry after offline failed: " + JSON.stringify(on));
+        if (fetches !== 1) throw new Error("fetch calls after retry: " + fetches);
+        if (banner.hidden) throw new Error("update banner not shown after retry");
+        const again = await AU.check();
+        if (again.status !== "update" || fetches !== 2) throw new Error("second check after retry failed: " + JSON.stringify(again) + " fetches=" + fetches);
+      } finally {
+        AU._open = origOpen;
+        if (desc) Object.defineProperty(window.navigator, "onLine", desc);
+        else { try { delete window.navigator.onLine; } catch (e) {} }
+        if (origFetch === undefined) { try { delete window.fetch; } catch (e) {} } else window.fetch = origFetch;
+        banner.hidden = true;
+        doc.getElementById("updateInstall").style.display = "none";
+      }
+    });
+
     await acheck("native reminders schedule 14 daily + 8 storm slots and offline", async () => {
       const scheduled = [], cancelled = [];
       window.Capacitor = {

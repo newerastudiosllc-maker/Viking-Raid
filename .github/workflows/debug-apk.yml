@@ -68,8 +68,11 @@ jobs:
             global.VIKING_BUILD = { versionCode: $BUILD_NUMBER, versionName: "$VERSION_NAME", commit: "${GITHUB_SHA:0:7}" };
           })(typeof window !== "undefined" ? window : this);
           EOF
+          # Fresh service-worker cache per build so an installed update reads the new files.
+          sed -i -E "s/const CACHE = \"[^\"]+\";/const CACHE = \"viking-raid-b$BUILD_NUMBER\";/" sw.js
           grep -n "versionCode\|versionName" android/app/build.gradle
           cat js/build-info.js
+          grep -n "const CACHE" sw.js
 
       - name: Build web bundle
         run: npm run build:web
