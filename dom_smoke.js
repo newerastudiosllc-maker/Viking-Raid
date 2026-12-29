@@ -1324,6 +1324,52 @@ async function runAsyncChecks() {
       }
     });
 
+    await acheck("app update: native plugin downloads and installs in one tap", async () => {
+      const AU = window.AppUpdate;
+      const banner = doc.getElementById("apkUpdate");
+      const installBtn = doc.getElementById("updateInstall");
+      const status = doc.getElementById("updateStatus");
+      const local = AU.buildInfo().versionCode;
+      const origFetch = window.fetch, origOpen = AU._open, origCap = window.Capacitor;
+      const calls = [];
+      let statusCb = null, openCalls = 0;
+      AU._open = function () { openCalls++; return true; };
+      window.Capacitor = {
+        isNativePlatform: () => true,
+        Plugins: { ApkUpdater: {
+          addListener: function (ev, cb) { if (ev === "status") statusCb = cb; },
+          downloadAndInstall: function (o) { calls.push(o); return Promise.resolve(); },
+        } },
+      };
+      try {
+        window.fetch = async function () { return { ok: true, json: async function () { return { body: "- Build: " + (local + 3) + "\n" }; } }; };
+        await AU.check();
+        click("#updateInstall");
+        if (calls.length !== 1 || calls[0].url !== AU.downloadUrl) throw new Error("native download not called: " + JSON.stringify(calls));
+        if (openCalls !== 0) throw new Error("browser link used while the native plugin exists");
+        if (!statusCb) throw new Error("no status listener registered");
+        statusCb({ phase: "downloading", percent: 42 });
+        if (installBtn.textContent.indexOf("42") < 0) throw new Error("progress not shown: " + installBtn.textContent);
+        if (!installBtn.disabled) throw new Error("button not disabled while downloading");
+        if (status.textContent.indexOf("42") < 0) throw new Error("status progress missing: " + status.textContent);
+        statusCb({ phase: "installing" });
+        if (installBtn.textContent.indexOf("installer") < 0) throw new Error("installer text missing: " + installBtn.textContent);
+        statusCb({ phase: "error", message: "boom" });
+        if (banner.hidden) throw new Error("banner hidden after failed download");
+        if (installBtn.disabled) throw new Error("button left disabled after failed download");
+        delete window.Capacitor;
+        click("#updateInstall");
+        if (openCalls !== 1) throw new Error("browser fallback not used: " + openCalls);
+      } finally {
+        AU._open = origOpen;
+        if (origCap === undefined) { try { delete window.Capacitor; } catch (e) {} } else window.Capacitor = origCap;
+        if (origFetch === undefined) { try { delete window.fetch; } catch (e) {} } else window.fetch = origFetch;
+        banner.hidden = true; banner.disabled = false;
+        installBtn.style.display = "none"; installBtn.disabled = false;
+        const lbl = banner.querySelector(".update-reload"); if (lbl) lbl.textContent = "Update";
+      }
+    });
+
     await acheck("app update: an offline check does not lock out later checks", async () => {
       const AU = window.AppUpdate;
       const banner = doc.getElementById("apkUpdate");

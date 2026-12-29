@@ -1,9 +1,10 @@
 /* ============================================================
    VIKING RAID — app-update.js
    Checks the GitHub release for a newer debug APK build and
-   shows an Update button that opens the APK download link in the
-   phone browser. Works offline: a failed check stays silent and
-   the game keeps running.
+   shows an Update button. In the Android app, a native plugin
+   downloads the APK and opens the phone installer directly; on
+   the web, the download link opens in the browser. Works offline:
+   a failed check stays silent and the game keeps running.
    New Era Studios LLC
    ============================================================ */
 (function (global) {
@@ -19,8 +20,9 @@
   let visBound = false;
   let checking = null;
   let lastCheckAt = 0;
-  let state = "idle";        // idle | checking | current | update | error
+  let state = "idle";        // idle | checking | current | update | downloading | installing | error
   let remoteBuild = 0;
+  let progress = 0;
 
   function $(id) { return global.document ? global.document.getElementById(id) : null; }
 
@@ -58,9 +60,13 @@
     if (state === "checking") return "Checking for updates…";
     if (state === "current") return "You have the latest build (v" + vn + " · build " + code + ").";
     if (state === "update") return "New build " + remoteBuild + " is ready. Tap Download Update.";
+    if (state === "downloading") return "Downloading build " + remoteBuild + "… " + progress + "%";
+    if (state === "installing") return "Opening the installer for build " + remoteBuild + "…";
     if (state === "error") return "Could not check for updates. Check your connection and try again.";
     return "Installed: v" + vn + " · build " + code;
   }
+
+  function isBusy() { return state === "downloading" || state === "installing"; }
 
   function render() {
     const banner = $("apkUpdate");
@@ -68,16 +74,25 @@
     const checkBtn = $("updateCheck");
     const installBtn = $("updateInstall");
     const status = $("updateStatus");
-    const found = state === "update";
-    if (banner) banner.hidden = !found;
+    const found = state === "update" || state === "downloading" || state === "installing";
+    if (banner) {
+      banner.hidden = !found;
+      banner.disabled = isBusy();
+      const lbl = banner.querySelector ? banner.querySelector(".update-reload") : null;
+      if (lbl) lbl.textContent = state === "downloading" ? (progress > 0 ? progress + "%" : "…")
+        : state === "installing" ? "Install" : "Update";
+    }
     if (bannerText) bannerText.textContent = found ? "New build " + remoteBuild + " is ready —" : "New version available —";
     if (checkBtn) {
-      checkBtn.disabled = state === "checking";
+      checkBtn.disabled = state === "checking" || isBusy();
       checkBtn.textContent = state === "checking" ? "Checking…" : "🔄 Check for Updates";
     }
     if (installBtn) {
       installBtn.style.display = found ? "" : "none";
-      if (found) installBtn.textContent = "⬇ Download Update (build " + remoteBuild + ")";
+      installBtn.disabled = isBusy();
+      if (state === "downloading") installBtn.textContent = "⬇ Downloading… " + progress + "%";
+      else if (state === "installing") installBtn.textContent = "📲 Opening installer…";
+      else if (state === "update") installBtn.textContent = "⬇ Download Update (build " + remoteBuild + ")";
     }
     if (status) status.textContent = statusText();
   }
@@ -102,7 +117,51 @@
     try { global.location.href = url; return true; } catch (e) { return false; }
   };
 
+  // Native download + install hook. Returns true when the app plugin took over.
+  AppUpdate._nativeDownload = function (url, onStatus) {
+    const cap = global.Capacitor;
+    const native = !!(cap && typeof cap.isNativePlatform === "function" && cap.isNativePlatform());
+    if (!native) return false;
+    const plugin = cap.Plugins && cap.Plugins.ApkUpdater;
+    if (!plugin || typeof plugin.downloadAndInstall !== "function") return false;
+    try {
+      if (typeof plugin.addListener === "function") {
+        plugin.addListener("status", function (ev) { onStatus(ev); });
+      }
+      const ret = plugin.downloadAndInstall({ url: url });
+      if (ret && typeof ret.catch === "function") {
+        ret.catch(function (e) { onStatus({ phase: "error", message: String((e && e.message) || e || "") }); });
+      }
+      return true;
+    } catch (e) {
+      return false;
+    }
+  };
+
+  function onNativeStatus(ev) {
+    if (!ev || !ev.phase) return;
+    if (ev.phase === "permission") {
+      progress = 0;
+      setState("update");
+      if (global.UI && UI.toast) UI.toast("Allow installs from Viking Raid in phone settings. The download starts when you come back.", 4200);
+    } else if (ev.phase === "downloading") {
+      const pct = Math.max(0, Math.min(100, Number(ev.percent) || 0));
+      if (pct !== progress || state !== "downloading") {
+        progress = pct;
+        setState("downloading");
+      }
+    } else if (ev.phase === "installing") {
+      if (state !== "installing") { progress = 100; setState("installing"); }
+    } else if (ev.phase === "error") {
+      progress = 0;
+      setState(remoteBuild > localCode() ? "update" : "error");
+      if (global.UI && UI.toast) UI.toast("Update download failed. " + (ev.message || "Try again."), 3800);
+    }
+  }
+
   AppUpdate.openDownload = function () {
+    if (isBusy()) return true;
+    if (AppUpdate._nativeDownload(DOWNLOAD_URL, onNativeStatus)) return true;
     return AppUpdate._open(DOWNLOAD_URL);
   };
 
