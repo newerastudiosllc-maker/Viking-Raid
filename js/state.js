@@ -54,6 +54,28 @@
     },
   };
 
+  // Paid boost helpers (Odin's Favor): purchases.yieldsX3Until is a ms end time.
+  function parseUntil(v) {
+    const n = Number(v);
+    return isFinite(n) && n > 0 ? n : 0;
+  }
+  function boostUntil(s) {
+    return (s && s.purchases && typeof s.purchases === "object") ? parseUntil(s.purchases.yieldsX3Until) : 0;
+  }
+  // Merge paid boost time when two saves meet (cloud sync, import):
+  // keep the later end time so paid time is never cut short.
+  function mergePurchases(current, incoming) {
+    const out = heal(incoming);
+    out.purchases.yieldsX3Until = Math.max(boostUntil(current), boostUntil(out));
+    return out;
+  }
+  // Raise a save's boost end time to at least `until`; never lowers it.
+  function keepBoost(state, until) {
+    if (!state.purchases || typeof state.purchases !== "object") state.purchases = { yieldsX3Until: 0 };
+    state.purchases.yieldsX3Until = Math.max(boostUntil(state), parseUntil(until));
+    return state.purchases.yieldsX3Until;
+  }
+
   function defaultRivalId(createdAt) {
     const list = (typeof DATA !== "undefined" && DATA.RIVALS) || [];
     if (!list.length) return "hrafn";
@@ -223,7 +245,6 @@
     if (!DATA.PALETTE_BY_ID || !DATA.PALETTE_BY_ID[cos.palette]) cos.palette = "gold";
     out.cosmetics = { skin: cos.skin, title: cos.title, palette: cos.palette };
     const pur = (s.purchases && typeof s.purchases === "object") ? s.purchases : {};
-    const parseUntil = function (v) { const n = Number(v); return isFinite(n) && n > 0 ? n : 0; };
     out.purchases = { yieldsX3Until: parseUntil(pur.yieldsX3Until) };
     out.saga = Object.assign({}, d.saga, s.saga || {});
     out.saga.upgrades = Object.assign(freshSagaUpgrades(), (s.saga && s.saga.upgrades) || {});
@@ -529,12 +550,14 @@
     }
   }
 
-  function importCode(code) {
+  // Import a VR1- code. With a current save, keep the later paid boost end time.
+  function importCode(code, current) {
     try {
       const trimmed = String(code).trim().replace(/^VR1-/, "");
       const json = decodeURIComponent(escape(atob(trimmed)));
       const parsed = JSON.parse(json);
       if (parsed && parsed.meta) delete parsed.meta.challengeWeek;
+      if (current) return mergePurchases(current, parsed);
       return heal(parsed);
     } catch (e) {
       return null;
@@ -543,6 +566,7 @@
 
   global.State = {
     SAVE_VERSION, defaults, heal, save, load, wipe, exportCode, importCode,
+    boostUntil, mergePurchases, keepBoost,
     freshAbilities, freshSagaUpgrades, freshUnits,
     loadChallenge, weekKey, weekLabel, weekSeed, challengeCode,
     challengeBest, recordChallengeBest, storageKeyFor,

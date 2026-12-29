@@ -2039,8 +2039,8 @@
       try {
         const obj = JSON.parse(reader.result);
         if (!obj || typeof obj !== "object") throw new Error("bad");
-        if (!window.confirm("Replace current progress with this save?")) { if (e.target) e.target.value = ""; return; }
-        Sys.init(State.heal(obj));
+        if (!window.confirm("Replace current progress with this save? Any remaining Odin's Favor time is kept.")) { if (e.target) e.target.value = ""; return; }
+        Sys.init(State.mergePurchases(G.state, obj));
         State.save(G.state);
         UI.applyComfort();
         UI.setTab("raid");
@@ -2394,7 +2394,8 @@
   UI.reload = function () { location.reload(); };
   // Download a confirmed cloud save and link this device to its code.
   UI.cloudApplySave = function (res, code) {
-    Sys.init(res.state);
+    // Keep the later paid boost end time from this device and the cloud copy.
+    Sys.init(State.mergePurchases(G.state, res.state));
     State.save(G.state);
     if (window.Cloud) Cloud.setCode(code);
     UI.cloudNewer = false;
@@ -2416,12 +2417,13 @@
       const res = await Cloud.connect(code);
       if (res.found) {
         const when = res.updatedAt ? new Date(res.updatedAt).toLocaleString() : "unknown time";
-        if (window.confirm && !confirm("Cloud save found (last synced " + when + ").\n\nReplace this device's progress with the cloud save?")) return;
+        if (window.confirm && !confirm("Cloud save found (last synced " + when + ").\n\nReplace this device's progress with the cloud save? Any remaining Odin's Favor time is kept.")) return;
         UI.cloudApplySave(res, res.code);
       } else {
         if (window.confirm && !confirm("No cloud save was found for " + res.code + ".\n\nUpload this device's progress under this code?")) return;
         UI.toast("☁ Creating cloud save…");
         const savedCode = await Cloud.save(G.state, res.code);
+        State.save(G.state); // Cloud.save may have kept a later cloud boost time
         Cloud.setCode(savedCode);
         UI.cloudNewer = false;
         if (input) input.value = savedCode;
@@ -2441,6 +2443,7 @@
       if (!code) { code = Cloud.generateCode(); if (input) input.value = code; }
       UI.toast("☁ Uploading…");
       const savedCode = await Cloud.save(G.state, code);
+      State.save(G.state); // Cloud.save may have kept a later cloud boost time
       Cloud.setCode(savedCode);
       UI.cloudNewer = false;
       SFX.upgrade();
@@ -2460,7 +2463,7 @@
       const res = await Cloud.load(code);
       if (!res) { UI.toast("No cloud save found for that code."); return; }
       const when = res.updatedAt ? new Date(res.updatedAt).toLocaleString() : "unknown time";
-      if (window.confirm && !confirm("Cloud save found (last synced " + when + ").\n\nReplace this device's progress with it?")) return;
+      if (window.confirm && !confirm("Cloud save found (last synced " + when + ").\n\nReplace this device's progress with it? Any remaining Odin's Favor time is kept.")) return;
       UI.cloudApplySave(res, res.code);
     } catch (e) { SFX.error(); UI.toast("☁ " + cloudError(e), 3600); }
   };
@@ -2505,7 +2508,7 @@
     if (G.challengeActive) { UI.toast("Exit the Weekly Challenge first."); return; }
     const code = prompt("Paste your VR1- save code:");
     if (!code) return;
-    const st = State.importCode(code);
+    const st = State.importCode(code, G.state);
     if (!st) { SFX.error(); UI.toast("Invalid save code."); return; }
     Sys.init(st);
     State.save(G.state);

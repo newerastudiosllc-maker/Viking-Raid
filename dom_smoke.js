@@ -1268,6 +1268,31 @@ check("export and import save buttons exist and are wired", () => {
   if (!clicked) throw new Error("import button did not open file picker");
 });
 
+
+check("VR1 save-code import keeps the later Odin's Favor end time", () => {
+  const real = G().state;
+  const keepUntil = real.purchases.yieldsX3Until;
+  const origPrompt = window.prompt;
+  const later = Date.now() + 72 * 3600 * 1000;
+  try {
+    real.purchases.yieldsX3Until = later;
+    const older = window.State.heal({ meta: { saveVersion: 4 }, level: 44, gold: 4321, purchases: { yieldsX3Until: Date.now() + 60000 } });
+    window.prompt = () => window.State.exportCode(older);
+    window.UI.doImport();
+    if (G().state.gold !== 4321 || G().state.level !== 44) throw new Error("imported progress missing");
+    if (G().state.purchases.yieldsX3Until !== later) throw new Error("later paid time lost on code import: " + G().state.purchases.yieldsX3Until);
+  } finally {
+    window.prompt = origPrompt;
+    real.purchases.yieldsX3Until = keepUntil;
+    G().state = real;
+    window.Sys.init(real);
+    window.State.save(real);
+    window.Shop.render();
+    window.UI.setTab("raid");
+    window.UI.update();
+  }
+});
+
 check("daily login reward grants gold on a new day", () => {
   const real = G().state;
   const st = window.State.defaults();
@@ -1667,6 +1692,100 @@ async function runAsyncChecks() {
       C.save = async (s, c) => { C.remoteNewer = false; return C.normalizeCode(c); };
       await U.cloudUpload();
       if (C.getCode() !== "WXYZ-2345-ABCD-6789") throw new Error("new code not linked after upload: " + C.getCode());
+    });
+
+    await acheck("cloud download keeps the later Odin's Favor end time", async () => {
+      const real = G().state;
+      const keepUntil = real.purchases.yieldsX3Until;
+      const later = Date.now() + 48 * 3600 * 1000;
+      const sooner = Date.now() + 3600 * 1000;
+      try {
+        real.purchases.yieldsX3Until = later;
+        real.gold = 10;
+        C.clearCode(); C.ensureConfig = async () => true;
+        window.confirm = () => true;
+        const remote = window.State.defaults();
+        remote.gold = 777; remote.level = 33; remote.purchases.yieldsX3Until = sooner;
+        C.load = async (c) => ({ state: remote, code: c, updatedAt: Date.now() });
+        input.value = code;
+        const beforeReloads = reloads;
+        await U.cloudDownload();
+        if (G().state.gold !== 777 || G().state.level !== 33) throw new Error("cloud progress not applied");
+        if (G().state.purchases.yieldsX3Until !== later) throw new Error("later local paid time lost: " + G().state.purchases.yieldsX3Until);
+        if (reloads !== beforeReloads + 1) throw new Error("download did not reload");
+        // The cloud save has the later boost time: it must win over the shorter local time.
+        G().state.purchases.yieldsX3Until = sooner;
+        const remote2 = window.State.defaults();
+        remote2.gold = 888; remote2.purchases.yieldsX3Until = later + 1000;
+        C.load = async (c) => ({ state: remote2, code: c, updatedAt: Date.now() });
+        await U.cloudDownload();
+        if (G().state.gold !== 888) throw new Error("cloud progress not applied (cloud later)");
+        if (G().state.purchases.yieldsX3Until !== later + 1000) throw new Error("later cloud paid time lost: " + G().state.purchases.yieldsX3Until);
+      } finally {
+        real.purchases.yieldsX3Until = keepUntil;
+        G().state = real;
+        window.Sys.init(real);
+        window.Shop.render();
+        window.State.save(real);
+        window.confirm = () => false;
+        U.setTab("raid");
+      }
+    });
+
+    await acheck("cloud upload keeps a later cloud boost time and saves it", async () => {
+      const st = G().state;
+      const keepUntil = st.purchases.yieldsX3Until;
+      const prevSave = C.save;
+      const sooner = Date.now() + 3600 * 1000;
+      const later = Date.now() + 72 * 3600 * 1000;
+      C.clearCode(); C.ensureConfig = async () => true;
+      input.value = code;
+      try {
+        st.purchases.yieldsX3Until = sooner;
+        C.save = async (s, c) => {
+          // Real Cloud.save reads the cloud copy first and keeps the later end time.
+          C.mergeBoostTime(s, { purchases: { yieldsX3Until: later } });
+          return C.normalizeCode(c);
+        };
+        await U.cloudUpload();
+        if (C.getCode() !== code) throw new Error("upload did not link code: " + C.getCode());
+        if (G().state.purchases.yieldsX3Until !== later) throw new Error("later cloud time not kept on upload: " + G().state.purchases.yieldsX3Until);
+        let stored = null;
+        try { stored = JSON.parse(window.localStorage.getItem(window.CONFIG.SAVE_KEY)); } catch (e) {}
+        if (!stored || stored.purchases.yieldsX3Until !== later) throw new Error("later time not saved after upload");
+      } finally {
+        C.save = prevSave;
+        st.purchases.yieldsX3Until = keepUntil;
+        window.Sys.init(st);
+        window.State.save(st);
+      }
+    });
+
+    await acheck("importing a save file keeps the later Odin's Favor end time", async () => {
+      const real = G().state;
+      const keepUntil = real.purchases.yieldsX3Until;
+      const later = Date.now() + 96 * 3600 * 1000;
+      const sooner = Date.now() + 30 * 60 * 1000;
+      try {
+        real.purchases.yieldsX3Until = later;
+        real.gold = 11;
+        const incoming = window.State.defaults();
+        incoming.gold = 2025; incoming.level = 51; incoming.purchases.yieldsX3Until = sooner;
+        const file = new window.File([JSON.stringify(incoming)], "viking-raid-save.json", { type: "application/json" });
+        window.confirm = () => true;
+        U.importSave({ target: { files: [file], value: "" } });
+        await new Promise((r) => setTimeout(r, 100));
+        if (G().state.gold !== 2025 || G().state.level !== 51) throw new Error("imported file progress missing");
+        if (G().state.purchases.yieldsX3Until !== later) throw new Error("later paid time lost on file import: " + G().state.purchases.yieldsX3Until);
+      } finally {
+        window.confirm = () => false;
+        real.purchases.yieldsX3Until = keepUntil;
+        G().state = real;
+        window.Sys.init(real);
+        window.Shop.render();
+        window.State.save(real);
+        U.setTab("raid");
+      }
     });
 
     await acheck("erase all progress clears the cloud link", async () => {

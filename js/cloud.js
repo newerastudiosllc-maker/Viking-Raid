@@ -83,6 +83,16 @@
   Cloud.clearCode = function () { lsSet(CODE_KEY, ""); Cloud.remoteNewer = false; };
   Cloud.isLinked = function () { return !!Cloud.getCode(); };
 
+  // Paid boost safety: keep the later Odin's Favor end time between the
+  // local save and a cloud copy. Used before uploads so one device cannot
+  // cut short time bought on another device.
+  Cloud.mergeBoostTime = function (state, remote) {
+    if (!state || typeof State === "undefined" || !State.keepBoost) return state;
+    const until = remote && typeof State.boostUntil === "function" ? State.boostUntil(remote) : 0;
+    if (until > 0) State.keepBoost(state, until);
+    return state;
+  };
+
   function config() {
     const cfg = global.VR_CLOUD_CONFIG;
     if (!cfg || !cfg.apiKey || !cfg.projectId || !cfg.appId) return null;
@@ -195,7 +205,18 @@
     if (!validCode(c)) throw new Error("bad-code");
     const m = await ensure();
     const id = docId(c);
-    await m.fs.setDoc(m.fs.doc(db, "saves", id), {
+    const ref = m.fs.doc(db, "saves", id);
+    // Read the cloud copy first and keep a later paid boost end time.
+    try {
+      const snap = await m.fs.getDoc(ref);
+      if (snap && snap.exists()) {
+        const data = snap.data() || {};
+        let remote = null;
+        try { remote = typeof data.state === "string" ? JSON.parse(data.state) : data.state; } catch (e) { remote = null; }
+        Cloud.mergeBoostTime(state, remote);
+      }
+    } catch (e) { /* read failed: save the local state as it is */ }
+    await m.fs.setDoc(ref, {
       state: JSON.stringify(state),
       updatedAt: m.fs.serverTimestamp(),
       version: CONFIG.VERSION || "1.0.0",

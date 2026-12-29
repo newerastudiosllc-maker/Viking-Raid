@@ -11,7 +11,7 @@ global.localStorage = {
 const fs = require("fs");
 const vm = require("vm");
 function load(f) { vm.runInThisContext(fs.readFileSync(f, "utf8"), { filename: f }); }
-["js/config.js", "js/roster.js", "js/data.js", "js/state.js", "js/systems.js", "js/build-info.js", "js/app-update.js", "js/shop.js"].forEach(load);
+["js/config.js", "js/roster.js", "js/data.js", "js/state.js", "js/systems.js", "js/build-info.js", "js/app-update.js", "js/cloud.js", "js/shop.js"].forEach(load);
 
 let pass = 0, fail = 0;
 function ok(name, cond) { if (cond) { pass++; console.log("  ✓ " + name); } else { fail++; console.log("  ✗ FAIL: " + name); } }
@@ -1617,6 +1617,52 @@ console.log("\n== Odin's Favor: 24h x3 yields boost ==");
   const ascended = Sys.ascend();
   ok("Valhalla ascension keeps the paid boost time", ascended === true && G.state.purchases.yieldsX3Until === endAt && Sys.yieldMult() === 3);
   State.wipe();
+})();
+
+console.log("\n== Paid boost time safety across merges ==");
+(function () {
+  const T1 = Date.UTC(2026, 11, 29, 10, 0, 0);
+  const T2 = T1 + 24 * 3600 * 1000;
+  const later = State.heal({ meta: { saveVersion: 4 }, level: 12, purchases: { yieldsX3Until: T2 } });
+  const earlier = State.heal({ meta: { saveVersion: 4 }, level: 34, gold: 500, purchases: { yieldsX3Until: T1 } });
+  const none = State.defaults();
+
+  ok("boostUntil reads the saved end time and ignores junk", State.boostUntil(later) === T2 && State.boostUntil(none) === 0 && State.boostUntil({ purchases: { yieldsX3Until: "soon" } }) === 0 && State.boostUntil(null) === 0);
+
+  const keepLocal = State.mergePurchases(later, earlier);
+  ok("save merge keeps the later boost time when the local save is later", keepLocal.purchases.yieldsX3Until === T2 && keepLocal.level === 34 && keepLocal.gold === 500);
+  const keepIncoming = State.mergePurchases(earlier, later);
+  ok("save merge keeps the later boost time when the incoming save is later", keepIncoming.purchases.yieldsX3Until === T2 && keepIncoming.level === 12);
+  ok("save merge with an unboosted save keeps the running boost", State.mergePurchases(later, none).purchases.yieldsX3Until === T2 && State.mergePurchases(none, later).purchases.yieldsX3Until === T2);
+  ok("save merge with two unboosted saves stays off", State.mergePurchases(none, none).purchases.yieldsX3Until === 0);
+  ok("save merge does not change the input saves", State.boostUntil(later) === T2 && State.boostUntil(earlier) === T1);
+  const oldV3 = { meta: { saveVersion: 3 }, level: 5, purchases: { yieldsX3: true } };
+  const mergedOld = State.mergePurchases(later, oldV3);
+  ok("save merge keeps paid time over an old v3 boolean save", mergedOld.purchases.yieldsX3Until === T2 && mergedOld.meta.saveVersion === 4 && mergedOld.level === 5);
+
+  const up = State.heal({ meta: { saveVersion: 4 }, purchases: { yieldsX3Until: T1 } });
+  ok("keepBoost raises a lower end time", State.keepBoost(up, T2) === T2 && up.purchases.yieldsX3Until === T2);
+  ok("keepBoost never lowers a later end time", State.keepBoost(up, T1) === T2 && State.keepBoost(up, "junk") === T2 && up.purchases.yieldsX3Until === T2);
+  const bare = { level: 1 };
+  ok("keepBoost fills a missing purchases bucket", State.keepBoost(bare, T2) === T2 && bare.purchases.yieldsX3Until === T2);
+
+  const olderCode = State.exportCode(earlier);
+  const mergedImport = State.importCode(olderCode, later);
+  ok("importing an older save keeps the later local boost time", mergedImport.purchases.yieldsX3Until === T2 && mergedImport.level === 34 && mergedImport.gold === 500);
+  const newerCode = State.exportCode(State.heal({ meta: { saveVersion: 4 }, level: 41, purchases: { yieldsX3Until: T2 + 3600000 } }));
+  ok("importing a save with more paid time keeps that later time", State.importCode(newerCode, earlier).purchases.yieldsX3Until === T2 + 3600000);
+  ok("import without a current save keeps the code's end time", State.importCode(olderCode).purchases.yieldsX3Until === T1);
+  ok("export carries the boost end time", State.importCode(State.exportCode(later)).purchases.yieldsX3Until === T2);
+
+  const local = State.heal({ meta: { saveVersion: 4 }, level: 9, purchases: { yieldsX3Until: T1 } });
+  const cloudRemote = State.heal({ meta: { saveVersion: 4 }, level: 50, purchases: { yieldsX3Until: T2 } });
+  Cloud.mergeBoostTime(local, cloudRemote);
+  ok("cloud upload keeps the later boost time from the cloud copy", local.purchases.yieldsX3Until === T2 && local.level === 9);
+  Cloud.mergeBoostTime(local, none);
+  ok("cloud upload never lowers a later local boost time", local.purchases.yieldsX3Until === T2);
+  const local2 = State.heal({ meta: { saveVersion: 4 }, level: 9, purchases: { yieldsX3Until: T2 } });
+  Cloud.mergeBoostTime(local2, earlier);
+  ok("cloud upload keeps the local boost time when it is later", local2.purchases.yieldsX3Until === T2 && local2.level === 9);
 })();
 
 console.log("\n== App update check ==");
