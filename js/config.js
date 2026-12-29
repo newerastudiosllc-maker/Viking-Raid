@@ -221,7 +221,7 @@
     // --- Plunder Frenzy (clear-speed momentum) -------------------------
     FRENZY_WINDOW_S: 14,              // clear the next village within this window
     FRENZY_MAX_STACKS: 5,
-    FRENZY_DMG_PER_STACK: 0.08,       // +8% tap & crew damage per stack
+    FRENZY_DMG_PER_STACK: 0.06,       // +6% tap & crew damage per stack
     FRENZY_GOLD_PER_STACK: 0.10,      // +10% plunder per stack
 
     // --- Rune Storms (deterministic weekly events, UTC week) -----------
