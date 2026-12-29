@@ -2,7 +2,7 @@
    VIKING RAID — service worker (offline app shell)
    New Era Studios LLC
    ============================================================ */
-const CACHE = "viking-raid-v29";
+const CACHE = "viking-raid-v30";
 const SHELL = [
   "./",
   "./index.html",
@@ -84,18 +84,24 @@ self.addEventListener("fetch", (e) => {
   let sameOrigin = true;
   try { sameOrigin = new URL(req.url).origin === self.location.origin; } catch (err) {}
   if (!sameOrigin) return;
-  // Network-first for the HTML so updates roll out, cache fallback offline.
-  if (req.mode === "navigate") {
+  // Network-first for the page and app code (HTML, CSS, JS, manifest) so an
+  // update shows at once; cache fallback when offline.
+  let pathname = "";
+  try { pathname = new URL(req.url).pathname; } catch (err) {}
+  const isCode = req.mode === "navigate" || /\.(html|css|js|webmanifest)$/i.test(pathname);
+  if (isCode) {
     e.respondWith(
       fetch(req).then((res) => {
-        const copy = res.clone();
-        caches.open(CACHE).then((c) => c.put(req, copy));
+        if (res && res.ok) {
+          const copy = res.clone();
+          caches.open(CACHE).then((c) => c.put(req, copy));
+        }
         return res;
-      }).catch(() => caches.match(req).then((r) => r || caches.match("./index.html")))
+      }).catch(() => caches.match(req).then((r) => r || (req.mode === "navigate" ? caches.match("./index.html") : r)))
     );
     return;
   }
-  // Cache-first for everything else.
+  // Cache-first for images, fonts and other static assets.
   e.respondWith(
     caches.match(req).then((cached) => {
       return (

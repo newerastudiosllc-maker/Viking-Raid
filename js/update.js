@@ -22,6 +22,9 @@
   let reloading = false;
   let reloaded = false;
   let reloadTimer = null;
+  let bootAt = 0;
+  let hadController = false;
+  let autoReloaded = false;
 
   function $(id) { return global.document ? global.document.getElementById(id) : null; }
 
@@ -144,6 +147,9 @@
     reloaded = false;
     pendingWorker = null;
     registration = null;
+    bootAt = Date.now();
+    hadController = hasController();
+    autoReloaded = false;
     if (reloadTimer) { clearTimeout(reloadTimer); reloadTimer = null; }
     if (notice) notice.hidden = true;
     if (button) { button.disabled = false; button.textContent = "Reload"; }
@@ -151,7 +157,18 @@
 
     const sw = swContainer();
     if (sw && typeof sw.addEventListener === "function" && watchedSw !== sw) {
-      sw.addEventListener("controllerchange", function () { markActivated(); });
+      sw.addEventListener("controllerchange", function () {
+        // A new APK can start under the previous cached files. If a fresh
+        // worker takes over right after boot, reload once so the player sees
+        // the new files at once (no stale title screen).
+        const freshBoot = !reloading && hadController && !autoReloaded && (Date.now() - bootAt) < 8000;
+        markActivated();
+        if (freshBoot) {
+          autoReloaded = true;
+          saveState();
+          Update._reload();
+        }
+      });
       watchedSw = sw;
     }
     if (reg) {

@@ -1633,6 +1633,36 @@ async function runAsyncChecks() {
         btn.disabled = false; btn.textContent = "Reload";
       }
     });
+
+    await acheck("a fresh boot reloads once when a new worker takes over", async () => {
+      const oldController = {};
+      const sw = makeFakeSw(oldController);
+      const reg = makeFakeRegistration();
+      const desc = Object.getOwnPropertyDescriptor(window.navigator, "serviceWorker");
+      Object.defineProperty(window.navigator, "serviceWorker", { value: sw, configurable: true });
+      let reloads = 0, saves = 0;
+      const origReload = window.Update._reload, origSave = window.State.save;
+      window.Update._reload = function () { reloads++; };
+      window.State.save = function (s) { saves++; return origSave(s); };
+      try {
+        window.Update.init(reg);
+        sw.controller = {};
+        sw.fire("controllerchange");
+        if (reloads !== 1) throw new Error("auto reload count: " + reloads);
+        if (saves !== 1) throw new Error("state not saved before auto reload: " + saves);
+        sw.fire("controllerchange");
+        if (reloads !== 1) throw new Error("auto reload repeated: " + reloads);
+      } finally {
+        window.Update._reload = origReload;
+        window.State.save = origSave;
+        if (desc) Object.defineProperty(window.navigator, "serviceWorker", desc);
+        else { try { delete window.navigator.serviceWorker; } catch (e) {} }
+        const notice = doc.getElementById("updateNotice");
+        notice.hidden = true;
+        doc.getElementById("updateReload").disabled = false;
+        doc.getElementById("updateReload").textContent = "Reload";
+      }
+    });
   } finally {
     C.ensureConfig = orig.ensureConfig; C.connect = orig.connect; C.save = orig.save; C.load = orig.load;
     C.configured = orig.configured; C.remoteNewer = false;
