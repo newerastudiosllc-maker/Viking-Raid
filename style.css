@@ -1096,6 +1096,38 @@ body.text-large .toast { font-size: 13px !important; }
 .duel-btn { width: 100%; margin: 8px 0; }
 
 /* Statistics modal */
+/* ===================== SAGA SUMMARY ===================== */
+.tab-emoji { font-style: normal; font-size: 21px; line-height: 24px; opacity: 0.6; filter: grayscale(1); }
+.tab.active .tab-emoji { opacity: 1; filter: none; }
+.sum-hero { background: rgba(0,0,0,0.25); border: 2px solid #49b6ff; border-radius: 12px; padding: 9px 11px; margin-bottom: 2px; }
+.sum-standing { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.sum-rank { font-family: "Pixelify Sans", sans-serif; font-weight: 700; font-size: 15px; color: #ffdb24; }
+.sum-region { font-family: "Silkscreen", monospace; font-size: 10px; color: #92dbff; white-space: nowrap; }
+.sum-fare { margin: 6px 0 0; font-family: "Silkscreen", monospace; font-size: 10.5px; line-height: 1.5; color: #ffffff; }
+.sum-about { margin: 0 0 8px; font-family: "Silkscreen", monospace; font-size: 10.5px; line-height: 1.55; color: #dbe9ff; }
+.sum-loop { display: flex; flex-direction: column; gap: 6px; }
+.sum-step { display: flex; gap: 8px; align-items: flex-start; background: rgba(0,0,0,0.22); border-radius: 8px; padding: 7px 9px; }
+.sum-ico { font-size: 18px; line-height: 1; flex: 0 0 auto; }
+.sum-step-body { min-width: 0; }
+.sum-step-body b { display: block; font-family: "Pixelify Sans", sans-serif; font-weight: 700; font-size: 13px; color: #ffdb24; }
+.sum-step-body span { display: block; font-family: "Silkscreen", monospace; font-size: 10px; line-height: 1.45; color: #dbe9ff; }
+.sum-map { background: rgba(0,0,0,0.25); border: 2px solid #49b6ff; border-radius: 12px; padding: 9px 11px; margin-bottom: 8px; }
+.sum-map-top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.sum-map-top b { font-family: "Pixelify Sans", sans-serif; font-weight: 700; font-size: 14px; color: #ffdb24; }
+.sum-map-top span { font-family: "Silkscreen", monospace; font-size: 10px; color: #dbe9ff; white-space: nowrap; }
+.sum-bar { height: 10px; margin: 7px 0 5px; background: rgba(255,255,255,0.1); border-radius: 6px; overflow: hidden; border: 1px solid rgba(255,255,255,0.12); }
+.sum-bar i { display: block; height: 100%; background: linear-gradient(90deg, #49b6ff, #92dbff); border-radius: 6px; }
+.sum-map-sub { font-family: "Silkscreen", monospace; font-size: 10px; line-height: 1.4; color: #92b6db; }
+.sum-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.sum-chip { background: rgba(0,0,0,0.3); border-radius: 8px; padding: 6px 8px; min-width: 0; }
+.sum-chip span { display: block; font-family: "Silkscreen", monospace; font-size: 9px; color: #92b6db; text-transform: uppercase; }
+.sum-chip b { display: block; font-family: "Silkscreen", monospace; font-size: 10.5px; line-height: 1.4; color: #ffffff; margin-top: 2px; overflow-wrap: anywhere; }
+.sum-next { display: flex; align-items: center; gap: 8px; background: rgba(0,0,0,0.25); border: 2px solid #ffdb24; border-radius: 12px; padding: 8px 10px; margin-bottom: 6px; }
+.sum-next-ico { font-size: 20px; flex: 0 0 auto; }
+.sum-next-body { flex: 1; min-width: 0; }
+.sum-next-body b { display: block; font-family: "Pixelify Sans", sans-serif; font-weight: 700; font-size: 13px; color: #ffdb24; }
+.sum-next-body span { display: block; font-family: "Silkscreen", monospace; font-size: 10px; line-height: 1.4; color: #dbe9ff; }
+.sum-note { margin: 0 0 8px; padding: 7px 9px; border-radius: 8px; background: rgba(146,109,219,0.18); border: 1px solid #926ddb; font-family: "Silkscreen", monospace; font-size: 10px; line-height: 1.4; color: #dbb6ff; }
 .stats-list { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 12px 0; }
 .stat-row { display: flex; justify-content: space-between; padding: 6px 10px; background: rgba(0,0,0,.25); border-radius: 6px; font-size: 13px; }
 .stat-row b { color: var(--accent, #92dbff); }

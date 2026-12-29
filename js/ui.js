@@ -49,6 +49,7 @@
       panelForge: $("panelForge"), panelHero: $("panelHero"),
       panelSaga: $("panelSaga"),
       panelLoot: $("panelLoot"),
+      panelSummary: $("panelSummary"), summaryBody: $("summaryBody"),
       forgeList: $("forgeList"), buyModeBtn: $("buyMode"),
       unitList: $("unitList"),
       equipSlots: $("equipSlots"), itemDetail: $("itemDetail"),
@@ -99,6 +100,15 @@
       btn.addEventListener("click", function () { UI.setTab(btn.dataset.tab); });
     });
     if (el.ngGo) el.ngGo.addEventListener("click", UI.goalGo);
+    // summary Next Goal button (delegated: the summary body re-renders live)
+    if (el.summaryBody) el.summaryBody.addEventListener("click", function (e) {
+      const b = e.target && e.target.closest ? e.target.closest("[data-sum-act]") : null;
+      if (!b) return;
+      if (b.dataset.sumAct === "goal") {
+        nextGoalState = UI._sumGoal || null;
+        UI.goalGo();
+      }
+    });
 
     // splash
     el.startBtn.addEventListener("click", UI.startGame);
@@ -286,6 +296,7 @@
     if (name === "hero") { $("panelHero").style.display = "block"; UI.refreshHero(); }
     if (name === "loot") { $("panelLoot").style.display = "block"; UI.refreshLoot(); }
     if (name === "saga") { $("panelSaga").style.display = "block"; UI.refreshSaga(); }
+    if (name === "summary") { if (el.panelSummary) el.panelSummary.style.display = "block"; UI.refreshSummary(); }
     if (name === "raid") UI.refreshNextGoal(true);
     else if (el.nextGoal) el.nextGoal.classList.remove("show");
   };
@@ -1351,6 +1362,10 @@
 
     if (tab === "forge") UI.refreshForge();
     if (tab === "raid") UI.refreshNextGoal();
+    if (tab === "summary") {
+      const now = Date.now();
+      if (!UI._sumAt || now - UI._sumAt > 1000) { UI._sumAt = now; UI.refreshSummary(); }
+    }
     updateDailyBadge();
   };
 
@@ -1628,6 +1643,167 @@
       el.hallChronicle.innerHTML = chh;
     }
     UI.openModal("modalHall");
+  };
+
+  // ============================================================
+  //  SAGA SUMMARY (plain-language progress overview)
+  // ============================================================
+  function summaryRank(s) {
+    const t = s.totals || {};
+    const highest = s.highestRegion || 0;
+    const bosses = t.bosses || 0;
+    const raids = t.raids || 0;
+    if (((s.valhalla && s.valhalla.ascensions) || 0) > 0) return "Valhalla-Touched";
+    if ((s.saga && s.saga.totalEarned) > 0) return "Saga-Bound Raider";
+    if (highest >= 5) return "Sea-King of the North";
+    if (highest >= 2) return "Deep-Water Raider";
+    if (bosses >= 1) return "Jarl-Slayer";
+    if (raids >= 20) return "Coast Raider";
+    if (raids >= 1) return "Shore Raider";
+    return "New Blood";
+  }
+
+  // Everything the summary shows, gathered into one plain object.
+  UI.summaryData = function (s, inChallenge) {
+    s = s || (global.G && G.state);
+    if (!s) return null;
+    const t = s.totals || {};
+    const per = CONFIG.VILLAGES_PER_REGION || 10;
+    const region = s.region || 0;
+    const highest = s.highestRegion || 0;
+    const idx = s.villageIndex || 0;
+    const lvl = s.level || 1;
+    const xpNeed = F.xpForLevel(lvl);
+    const d = (global.G && G.derived) || {};
+    const col = (window.Sys && Sys.collectionSummary) ? Sys.collectionSummary() : null;
+    const path = (window.Sys && Sys.pathStatus) ? Sys.pathStatus() : [];
+    const pathDone = path.filter(function (x) { return x.state === "done"; }).length;
+    const achTotal = (DATA.ACHIEVEMENTS || []).length;
+    const week = State.weekKey();
+    const best = State.challengeBest ? State.challengeBest(week) : null;
+    const loot = s.loot || {};
+    const bestRarity = loot.bestRarity || 0;
+    const rarityDef = DATA.RARITY[bestRarity] || DATA.RARITY[0];
+    const uniques = Object.keys((s.collection && s.collection.uniques) || {}).length;
+    const uniquesTotal = (DATA.UNIQUE_RELICS || []).length;
+    const valhalla = s.valhalla || {};
+    const dailies = s.dailies || null;
+    const goal = UI.getNextGoal(s, inChallenge);
+    return {
+      challenge: !!inChallenge,
+      rank: summaryRank(s),
+      region: region, regionName: DATA.regionName(region),
+      villageIndex: idx, perRegion: per,
+      regionPct: Math.max(0, Math.min(100, Math.round((idx / per) * 100))),
+      highest: highest,
+      level: lvl, xp: s.xp || 0, xpNeed: xpNeed,
+      raids: t.raids || 0, bosses: t.bosses || 0, caches: t.caches || 0,
+      taps: t.taps || 0, goldEarned: t.goldEarned || 0,
+      units: (window.Sys && Sys.totalUnits) ? Sys.totalUnits() : 0,
+      tapDmg: d.tapDmg || 0, crewDps: d.crewDps || 0,
+      bestRarity: rarityDef.name, bestRarityGlyph: rarityDef.glyph,
+      runes: loot.runes || 0,
+      uniques: uniques, uniquesTotal: uniquesTotal,
+      shards: (s.saga && s.saga.shards) || 0,
+      shardsTotal: (s.saga && s.saga.totalEarned) || 0,
+      marks: valhalla.marks || 0, ascensions: valhalla.ascensions || 0,
+      achievements: (s.achievements || []).length, achTotal: achTotal,
+      pathDone: pathDone, pathTotal: path.length,
+      streak: (dailies && dailies.streak) || 0,
+      weeklyBest: best || null,
+      jarlKills: col ? col.jarlKills : 0,
+      playMin: Math.floor(((s.meta && s.meta.playtimeS) || 0) / 60),
+      goal: goal,
+    };
+  };
+
+  function fmtPlayTime(min) {
+    if (min < 1) return "Under 1 min";
+    const h = Math.floor(min / 60), m = min % 60;
+    if (h < 1) return m + " min";
+    return h + "h" + (m ? " " + m + "m" : "");
+  }
+
+  UI.refreshSummary = function () {
+    const body = el.summaryBody;
+    if (!body) return;
+    const s = G.state;
+    if (!s) return;
+    const d = UI.summaryData(s, G.challengeActive);
+    if (!d) return;
+    UI._sumGoal = d.goal;
+
+    let fare;
+    if (!d.raids) {
+      fare = "Your voyage has just begun. Open the Raid tab and tap the shore to raid your first village.";
+    } else {
+      fare = "You have raided " + fmt(d.raids) + " village" + (d.raids === 1 ? "" : "s") + " and sacked " + fmt(d.bosses) +
+        " boss lair" + (d.bosses === 1 ? "" : "s") + ". You stand in " + d.regionName + " at village " +
+        (d.villageIndex + 1) + " of " + d.perRegion + ".";
+    }
+
+    let h = "";
+    if (d.challenge) h += '<div class="sum-note">⚔ This is your Weekly Challenge run. Your main saga is saved and waits on the Saga tab.</div>';
+
+    h += '<div class="sum-hero">' +
+      '<div class="sum-standing"><span class="sum-rank">🛡️ ' + d.rank + '</span><span class="sum-region">Region ' + (d.region + 1) + '</span></div>' +
+      '<p class="sum-fare">' + fare + '</p></div>';
+
+    h += '<h3 class="sub-head">What Viking Raid is about</h3>' +
+      '<p class="sum-about">You are a Viking chieftain. Tap the shore to raid villages, take their gold, and grow a warband. ' +
+      'Every land ends at a Jarl\'s fortress. Sack it, and sail on to a harder, richer region. There is no final shore.</p>' +
+      '<div class="sum-loop">' +
+        '<div class="sum-step"><span class="sum-ico">⚔️</span><div class="sum-step-body"><b>Raid</b><span>Tap the shore to strike. Your warband attacks on its own.</span></div></div>' +
+        '<div class="sum-step"><span class="sum-ico">🔨</span><div class="sum-step-body"><b>Grow</b><span>Spend gold in the Forge and points on your Chieftain.</span></div></div>' +
+        '<div class="sum-step"><span class="sum-ico">🎒</span><div class="sum-step-body"><b>Gear up</b><span>Villages and boss lairs drop loot. Equip it, or salvage it for runes.</span></div></div>' +
+        '<div class="sum-step"><span class="sum-ico">🌀</span><div class="sum-step-body"><b>Set sail</b><span>Clear Region 3, then Set Sail for Saga Shards and permanent power.</span></div></div>' +
+        '<div class="sum-step"><span class="sum-ico">⚡</span><div class="sum-step-body"><b>Ascend</b><span>Trade your whole Saga for Marks of Valhalla and godly boons that never reset.</span></div></div>' +
+      '</div>';
+
+    h += '<h3 class="sub-head">How you are faring</h3>' +
+      '<div class="sum-map">' +
+        '<div class="sum-map-top"><b>' + d.regionName + '</b><span>Village ' + (d.villageIndex + 1) + ' / ' + d.perRegion + '</span></div>' +
+        '<div class="sum-bar"><i style="width:' + d.regionPct + '%"></i></div>' +
+        '<div class="sum-map-sub">' + d.region + ' region' + (d.region === 1 ? '' : 's') + ' conquered · deepest landing: Region ' +
+          (d.highest + 1) + ' (' + DATA.regionName(d.highest) + ')</div>' +
+      '</div>';
+
+    const weekly = d.weeklyBest
+      ? 'Region ' + (d.weeklyBest.highestRegion + 1) + ' · ' + d.weeklyBest.code
+      : 'Not played this week';
+    const chips = [
+      ["Chieftain", "Lv " + d.level + ' · ' + fmt(d.xp) + '/' + fmt(d.xpNeed) + ' XP'],
+      ["Villages raided", fmt(d.raids)],
+      ["Boss lairs sacked", fmt(d.bosses) + (d.jarlKills ? ' · ' + fmt(d.jarlKills) + ' Jarls' : '')],
+      ["Warband", fmt(d.units) + ' specialist' + (d.units === 1 ? '' : 's')],
+      ["Tap damage", fmt(d.tapDmg)],
+      ["Crew damage", fmt(d.crewDps) + '/s'],
+      ["Best loot found", d.bestRarityGlyph + ' ' + d.bestRarity + (d.uniques ? ' · 💠 ' + d.uniques + '/' + d.uniquesTotal : '')],
+      ["Runes", '🔮 ' + fmt(d.runes)],
+      ["Saga shards", '💎 ' + fmt(d.shards) + ' · ' + fmt(d.shardsTotal) + ' lifetime'],
+      ["Valhalla", '⚡ ' + fmt(d.marks) + ' · ' + d.ascensions + ' ascension' + (d.ascensions === 1 ? '' : 's')],
+      ["Achievements", d.achievements + ' / ' + d.achTotal],
+      ["Saga Path", d.pathDone + ' / ' + d.pathTotal + ' chapters'],
+      ["Daily streak", d.streak + ' day' + (d.streak === 1 ? '' : 's')],
+      ["Weekly Challenge", weekly],
+      ["Play time", fmtPlayTime(d.playMin)],
+    ];
+    h += '<div class="sum-grid">';
+    chips.forEach(function (c) {
+      h += '<div class="sum-chip"><span>' + c[0] + '</span><b>' + c[1] + '</b></div>';
+    });
+    h += '</div>';
+
+    if (d.goal) {
+      h += '<h3 class="sub-head">Next goal</h3>' +
+        '<div class="sum-next">' +
+          '<span class="sum-next-ico">' + d.goal.icon + '</span>' +
+          '<div class="sum-next-body"><b>' + d.goal.title + '</b><span>' + d.goal.detail + '</span></div>' +
+          '<button class="ng-go" type="button" data-sum-act="goal">' + d.goal.button + '</button>' +
+        '</div>';
+    }
+
+    body.innerHTML = h;
   };
 
   UI.showStats = function () {

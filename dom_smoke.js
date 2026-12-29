@@ -1085,6 +1085,45 @@ check("statistics modal opens and lists rows", () => {
   if (doc.getElementById("modalStats").classList.contains("show")) throw new Error("stats modal did not close");
 });
 
+check("summary tab shows what the game is about and how you are faring", () => {
+  const s = G().state;
+  const keep = { raids: s.totals.raids, bosses: s.totals.bosses, villageIndex: s.villageIndex };
+  s.totals.raids = 77; s.totals.bosses = 3; s.villageIndex = 4;
+  try {
+    const btn = doc.querySelector('#tabs .tab[data-tab="summary"]');
+    if (!btn) throw new Error("no summary tab button");
+    btn.dispatchEvent(new window.Event("click", { bubbles: true }));
+    if (doc.getElementById("panelSummary").style.display !== "block") throw new Error("summary pane not shown");
+    if (!btn.classList.contains("active")) throw new Error("summary tab not active");
+    const txt = doc.getElementById("summaryBody").textContent;
+    if (txt.indexOf("What Viking Raid is about") < 0) throw new Error("no about section");
+    if (txt.indexOf("How you are faring") < 0) throw new Error("no faring section");
+    if (txt.indexOf("77") < 0) throw new Error("raids total missing");
+    if (txt.indexOf(window.DATA.regionName(s.region)) < 0) throw new Error("region name missing");
+    if (txt.indexOf("Village 5 / ") < 0) throw new Error("village position missing");
+    if (!doc.querySelector('#summaryBody .sum-chip')) throw new Error("no stat chips");
+    if (!doc.querySelector('#summaryBody [data-sum-act="goal"]')) throw new Error("no next goal button");
+  } finally {
+    s.totals.raids = keep.raids; s.totals.bosses = keep.bosses; s.villageIndex = keep.villageIndex;
+  }
+});
+
+check("summary next goal button opens the right place", () => {
+  const btn = doc.querySelector('#summaryBody [data-sum-act="goal"]');
+  if (!btn) throw new Error("no next goal button");
+  const goal = window.UI._sumGoal;
+  if (!goal) throw new Error("no goal computed");
+  btn.dispatchEvent(new window.Event("click", { bubbles: true }));
+  if (goal.action === "map") {
+    if (!doc.getElementById("modalMap").classList.contains("show")) throw new Error("map did not open");
+    window.UI.closeModal("modalMap");
+  } else if (doc.querySelector('#tabs .tab[data-tab="summary"]').classList.contains("active")) {
+    throw new Error("did not leave summary tab for " + goal.action);
+  }
+  click('#tabs .tab[data-tab="raid"]');
+  if (!doc.querySelector('#tabs .tab[data-tab="raid"]').classList.contains("active")) throw new Error("raid tab not restored");
+});
+
 check("export and import save buttons exist and are wired", () => {
   const ex = doc.getElementById("exportSave");
   const im = doc.getElementById("importSave");
