@@ -1128,23 +1128,44 @@ console.log("\n== Weekly Saga Challenge ==");
   ok("level 50 unlocks Living Legend", Sys.titleUnlocked("legend") === true);
   ok("titles cannot unlock from a bad id", Sys.equipTitle("nope") === false && Sys.equipSkin("nope") === false);
 
+  console.log("\n== Profile colors ==");
+  State.wipe();
+  s = State.defaults(); Sys.init(s);
+  ok("two palettes are free from the start", Sys.paletteUnlocked("gold") === true && Sys.paletteUnlocked("mono") === true && Sys.paletteUnlocked("frost") === false && Sys.paletteUnlocked("royal") === false);
+  ok("current palette defaults to gold", Sys.currentPalette().id === "gold" && Sys.currentPalette().vars.gold === "#ffdb24");
+  ok("equipPalette refuses a locked palette or bad id", Sys.equipPalette("frost") === false && Sys.equipPalette("nope") === false && s.cosmetics.palette === "gold");
+  ok("Black & White equips at once", Sys.equipPalette("mono") === true && Sys.currentPalette().id === "mono" && Sys.currentPalette().vars.gold === "#ffffff");
+  s.totals.raids = 50; s.totals.bosses = 5; s.totals.caches = 15;
+  ok("raids, bosses and caches unlock Frost, Ember and Moss", Sys.paletteUnlocked("frost") === true && Sys.paletteUnlocked("ember") === true && Sys.paletteUnlocked("moss") === true && Sys.paletteUnlocked("royal") === false && Sys.paletteUnlocked("blood") === false);
+  s.valhalla.ascensions = 1;
+  ok("one ascension unlocks Royal Rune", Sys.paletteUnlocked("royal") === true);
+  s.achievements = Array.from({ length: 10 }, (_, i) => "ach" + i);
+  ok("ten achievements unlock Blood & Iron", Sys.paletteUnlocked("blood") === true && Sys.equipPalette("blood") === true && Sys.currentPalette().id === "blood");
+  ok("every palette has all colour keys on Mega Drive levels", DATA.PALETTES.every(function (p) {
+    const keys = Object.keys(DATA.PALETTES[0].vars);
+    return keys.every(function (k) {
+      const v = p.vars[k];
+      return /^#[0-9a-f]{6}$/i.test(v) && v.slice(1).split(/(?=(?:..)*$)/).every(function (c) { return ["00", "24", "49", "6d", "92", "b6", "db", "ff"].indexOf(c.toLowerCase()) >= 0; });
+    });
+  }));
+
   console.log("\n== State heal for the new fields ==");
   const badS = State.defaults();
   badS.meta.createdAt = Date.UTC(2026, 11, 21, 12);
   badS.sagaPath = { claimed: ["weekly", "first", "weekly", "nope"] };
   badS.rival = { id: "nobody", defeats: -5 };
-  badS.cosmetics = { skin: "hacker", title: "nope" };
+  badS.cosmetics = { skin: "hacker", title: "nope", palette: "rainbow" };
   badS.offlineGoal = "bogus"; badS.oath = "zzz"; badS.oathStats = { openhand: 2, bad: "x" };
   badS.chronicle = [{ t: 1, text: "kept" }, { bad: true }, null];
   const h = State.heal(badS);
   ok("heal orders and dedupes saga path", JSON.stringify(h.sagaPath.claimed) === JSON.stringify(["first", "weekly"]));
-  ok("heal repairs rival, oath, goal and cosmetics", h.rival.id === "hrafn" && h.rival.defeats === 0 && h.oath === "none" && h.offlineGoal === "gold" && h.cosmetics.skin === "default" && h.cosmetics.title === "none");
+  ok("heal repairs rival, oath, goal and cosmetics", h.rival.id === "hrafn" && h.rival.defeats === 0 && h.oath === "none" && h.offlineGoal === "gold" && h.cosmetics.skin === "default" && h.cosmetics.title === "none" && h.cosmetics.palette === "gold");
   ok("heal drops malformed chronicle lines", h.chronicle.length === 1 && h.chronicle[0].text === "kept");
   ok("heal zeroes bad oath counters", h.oathStats.bad === 0 && h.oathStats.openhand === 2);
   const legacy = State.defaults();
   delete legacy.oath; delete legacy.oathStats; delete legacy.offlineGoal; delete legacy.rival; delete legacy.chronicle; delete legacy.cosmetics; delete legacy.sagaPath; delete legacy.totals.challenges; delete legacy.collection.uniques;
   const lh = State.heal(legacy);
-  ok("legacy saves gain safe defaults", lh.oath === "none" && lh.offlineGoal === "gold" && !!lh.rival.id && Array.isArray(lh.chronicle) && lh.cosmetics.skin === "default" && JSON.stringify(lh.sagaPath.claimed) === "[]" && lh.totals.challenges === 0 && typeof lh.collection.uniques === "object");
+  ok("legacy saves gain safe defaults", lh.oath === "none" && lh.offlineGoal === "gold" && !!lh.rival.id && Array.isArray(lh.chronicle) && lh.cosmetics.skin === "default" && lh.cosmetics.palette === "gold" && JSON.stringify(lh.sagaPath.claimed) === "[]" && lh.totals.challenges === 0 && typeof lh.collection.uniques === "object");
 
   console.log("\n== New achievements ==");
   State.wipe();

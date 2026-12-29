@@ -22,6 +22,14 @@
 
   function $(id) { return document.getElementById(id); }
   function fmt(n) { return Render.formatNum(n); }
+  // Palette field name -> CSS custom property used by the 16-bit theme.
+  const PAL_VARS = {
+    gold: "--pal-gold", goldHi: "--pal-gold-hi", goldLo: "--pal-gold-lo",
+    goldShadow: "--pal-gold-shadow", goldSoft: "--pal-gold-soft",
+    bg: "--pal-bg", bg2: "--pal-bg2", panel: "--pal-panel", panelHi: "--pal-panel-hi",
+    edge: "--pal-edge", edgeHi: "--pal-edge-hi", soft: "--pal-soft", pale: "--pal-pale",
+    dim: "--pal-dim", tint: "--pal-tint",
+  };
   function applyComfort() {
     if (!G.state || !G.state.settings) return;
     const st = G.state.settings;
@@ -29,7 +37,20 @@
     document.body.classList.toggle("battery-saver", !!st.batterySaver);
     document.body.classList.toggle("text-large", st.textSize === "large");
     const accent = (window.Sys && Sys.currentAccent) ? Sys.currentAccent() : "#92dbff";
-    document.body.style.setProperty("--accent", accent);
+    const bs = document.body.style;
+    bs.setProperty("--accent", accent);
+    // Profile colors: repaint the whole UI (text, buttons, panels, tabs).
+    const pal = (window.Sys && Sys.currentPalette && typeof DATA !== "undefined" && DATA.PALETTES) ? Sys.currentPalette() : null;
+    if (pal && pal.vars) {
+      Object.keys(PAL_VARS).forEach(function (k) {
+        if (pal.vars[k]) bs.setProperty(PAL_VARS[k], pal.vars[k]);
+      });
+      bs.setProperty("--gold", pal.vars.gold);
+      bs.setProperty("--gold-bright", pal.vars.gold);
+      bs.setProperty("--gold-soft", pal.vars.goldSoft);
+      bs.setProperty("--bg2", pal.vars.bg2);
+      document.body.dataset.palette = pal.id;
+    }
     if (window.Render && Render.resize) Render.resize();
   }
   UI.applyComfort = applyComfort;
@@ -206,6 +227,19 @@
       G.state.settings.autoTap = !G.state.settings.autoTap;
       UI.refreshSettings();
       SFX.upgrade();
+    });
+    const colorGrid = $("colorGrid");
+    if (colorGrid) colorGrid.addEventListener("click", function (e) {
+      const b = e.target && e.target.closest ? e.target.closest(".color-btn") : null;
+      if (!b || b.disabled) return;
+      const id = b.getAttribute("data-palette");
+      const before = Sys.currentPalette().id;
+      if (!Sys.equipPalette(id)) { SFX.error(); return; }
+      applyComfort();
+      buildColorGrid();
+      SFX.upgrade();
+      UI.toast("🎨 Colors: " + Sys.currentPalette().name, 2200);
+      if (id !== before) State.save(G.state);
     });
     const exBtn = $("exportSave");
     if (exBtn) exBtn.addEventListener("click", function () { UI.exportSave(); });
@@ -1071,6 +1105,22 @@
     State.save(G.state);
   };
 
+  function buildColorGrid() {
+    const grid = $("colorGrid");
+    if (!grid || typeof DATA === "undefined" || !DATA.PALETTES || !window.Sys || !Sys.currentPalette) return;
+    const cur = Sys.currentPalette().id;
+    let h = "";
+    DATA.PALETTES.forEach(function (p) {
+      const un = Sys.paletteUnlocked(p.id);
+      h += '<button class="color-btn' + (un ? "" : " locked") + (cur === p.id ? " selected" : "") + '" type="button" data-palette="' + p.id + '"' + (un ? "" : " disabled") +
+        ' style="--c1:' + p.vars.gold + ';--c2:' + p.vars.goldSoft + ';--c3:' + p.vars.bg2 + '">' +
+        '<span class="color-swatch" aria-hidden="true"><i></i><i></i><i></i></span>' +
+        '<b>' + p.icon + ' ' + p.name + '</b>' +
+        '<span>' + (cur === p.id ? "✔ Equipped" : un ? "Tap to equip" : "🔒 " + p.need) + '</span></button>';
+    });
+    grid.innerHTML = h;
+  }
+
   UI.refreshSettings = function () {
     const s = G.state.settings;
     $("setSfx").classList.toggle("on", s.sfx);
@@ -1090,6 +1140,7 @@
       at.classList.toggle("on", !!s.autoTap);
       at.textContent = "🤖 Auto-Tap: " + (s.autoTap ? "On" : "Off");
     }
+    buildColorGrid();
     applyComfort();
     const bi = $("backupInfo");
     if (bi) {

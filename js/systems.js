@@ -236,6 +236,29 @@
     G.emit("cosmetic", { kind: "skin", id: id });
     return true;
   };
+  // Profile colors (whole-game palettes). Saved in the profile, so they follow
+  // export, import and cloud save. Five palettes unlock from progress.
+  Sys.paletteUnlocked = function (id, state) {
+    const s = state || G.state;
+    const def = DATA.PALETTE_BY_ID && DATA.PALETTE_BY_ID[id];
+    if (!def || !s) return false;
+    try { return !!def.check(s); } catch (e) { return false; }
+  };
+  Sys.currentPalette = function (state) {
+    const s = state || (G && G.state);
+    const id = (s && s.cosmetics && s.cosmetics.palette) || "gold";
+    if (DATA.PALETTE_BY_ID && DATA.PALETTE_BY_ID[id] && (id === "gold" || Sys.paletteUnlocked(id, s))) return DATA.PALETTE_BY_ID[id];
+    return (DATA.PALETTE_BY_ID && DATA.PALETTE_BY_ID.gold) || DATA.PALETTES[0];
+  };
+  Sys.equipPalette = function (id) {
+    const s = G.state;
+    if (!s || !DATA.PALETTE_BY_ID || !DATA.PALETTE_BY_ID[id]) return false;
+    if (!Sys.paletteUnlocked(id)) return false;
+    if (!s.cosmetics) s.cosmetics = { skin: "default", title: "none", palette: "gold" };
+    s.cosmetics.palette = id;
+    G.emit("cosmetic", { kind: "palette", id: id });
+    return true;
+  };
   Sys.titleUnlocked = function (id, state) {
     const s = state || G.state;
     const def = DATA.TITLE_BY_ID && DATA.TITLE_BY_ID[id];

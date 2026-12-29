@@ -518,6 +518,33 @@
     ],
     GEAR_SET_BY_ID: {},
 
+    // --- Profile colors: whole-game palettes. Two are free, five unlock by playing.
+    // All colours use Mega Drive 9-bit levels (00 24 49 6d 92 b6 db ff).
+    PALETTES: [
+      { id: "gold", name: "Gold & Midnight", icon: "🪙", need: "Ready from the start", desc: "The classic Viking Raid colours.",
+        vars: { gold: "#ffdb24", goldHi: "#ffdb49", goldLo: "#db9200", goldShadow: "#920000", goldSoft: "#ff9224", bg: "#000024", bg2: "#000049", panel: "#002492", panelHi: "#246dff", edge: "#49b6ff", edgeHi: "#24dbff", soft: "#92dbff", pale: "#dbdbff", dim: "#92b6db", tint: "#492400" },
+        check: () => true },
+      { id: "mono", name: "Black & White", icon: "⚪", need: "Ready from the start", desc: "Clean ink and paper.",
+        vars: { gold: "#ffffff", goldHi: "#ffffff", goldLo: "#b6b6b6", goldShadow: "#494949", goldSoft: "#dbdbdb", bg: "#000000", bg2: "#242424", panel: "#494949", panelHi: "#6d6d6d", edge: "#b6b6b6", edgeHi: "#ffffff", soft: "#dbdbdb", pale: "#ffffff", dim: "#b6b6b6", tint: "#242424" },
+        check: () => true },
+      { id: "frost", name: "Frost & Ice", icon: "❄️", need: "Win 50 raids", desc: "Cold northern light.",
+        vars: { gold: "#92dbff", goldHi: "#b6dbff", goldLo: "#246dff", goldShadow: "#000049", goldSoft: "#49b6ff", bg: "#000024", bg2: "#000049", panel: "#002492", panelHi: "#246dff", edge: "#49b6ff", edgeHi: "#92dbff", soft: "#b6dbff", pale: "#dbdbff", dim: "#92b6db", tint: "#002449" },
+        check: (s) => ((s.totals && s.totals.raids) || 0) >= 50 },
+      { id: "ember", name: "Ember Forge", icon: "🔥", need: "Defeat 5 bosses", desc: "Fire and soot.",
+        vars: { gold: "#ff9224", goldHi: "#ffb649", goldLo: "#db4900", goldShadow: "#490000", goldSoft: "#ff6d49", bg: "#240000", bg2: "#490000", panel: "#6d2400", panelHi: "#922400", edge: "#ff9249", edgeHi: "#ffb600", soft: "#ffb692", pale: "#ffdbb6", dim: "#db926d", tint: "#492400" },
+        check: (s) => ((s.totals && s.totals.bosses) || 0) >= 5 },
+      { id: "moss", name: "Deep Moss", icon: "🌿", need: "Open 15 caches", desc: "Forest greens.",
+        vars: { gold: "#49db49", goldHi: "#92ff92", goldLo: "#249224", goldShadow: "#002400", goldSoft: "#49b649", bg: "#002400", bg2: "#004900", panel: "#246d24", panelHi: "#249224", edge: "#49b649", edgeHi: "#92db49", soft: "#92db92", pale: "#dbffdb", dim: "#92b692", tint: "#244900" },
+        check: (s) => ((s.totals && s.totals.caches) || 0) >= 15 },
+      { id: "royal", name: "Royal Rune", icon: "🔮", need: "Ascend in Valhalla once", desc: "Violet rune light.",
+        vars: { gold: "#b692ff", goldHi: "#dbb6ff", goldLo: "#6d49db", goldShadow: "#240049", goldSoft: "#926ddb", bg: "#240049", bg2: "#24006d", panel: "#492492", panelHi: "#6d49db", edge: "#926ddb", edgeHi: "#b692ff", soft: "#dbb6ff", pale: "#dbdbff", dim: "#b692db", tint: "#49246d" },
+        check: (s) => ((s.valhalla && s.valhalla.ascensions) || 0) >= 1 },
+      { id: "blood", name: "Blood & Iron", icon: "🩸", need: "Unlock 10 achievements", desc: "War paint red.",
+        vars: { gold: "#ff6d49", goldHi: "#ff926d", goldLo: "#db2400", goldShadow: "#490000", goldSoft: "#db4924", bg: "#240000", bg2: "#490000", panel: "#6d0000", panelHi: "#922400", edge: "#ff6d49", edgeHi: "#ff9249", soft: "#ffb692", pale: "#ffdbb6", dim: "#db926d", tint: "#490000" },
+        check: (s) => (s.achievements || []).length >= 10 },
+    ],
+    PALETTE_BY_ID: {},
+
     // --- Cosmetics: earned ship skins (accent colour) and titles ------
     SKINS: [
       { id: "default",   name: "Storm-Grey Longship",  icon: "🛶", accent: "#92dbff", desc: "The plain colours of your first crew.", check: () => true },
@@ -540,6 +567,7 @@
 
     // --- What's New: shown once to returning players after an update ---
     WHATS_NEW: [
+      { icon: "🎨", title: "Profile Colors", text: "Settings → Profile Colors changes the colours of your whole game. Pick Black & White at once, and unlock five more palettes by playing." },
       { icon: "📖", title: "Summary tab", text: "A new Summary tab shows what Viking Raid is about, how your saga is going, and your next goal." },
       { icon: "🎨", title: "New title screen", text: "The title screen is now black, gold and white." },
       { icon: "📣", title: "Share your saga", text: "Tap Share my saga on the Summary tab to send your progress to a friend." },
@@ -620,6 +648,7 @@
   DATA.GEAR_SETS.forEach((g) => (DATA.GEAR_SET_BY_ID[g.id] = g));
   DATA.SKINS.forEach((k) => (DATA.SKIN_BY_ID[k.id] = k));
   DATA.TITLES.forEach((t) => (DATA.TITLE_BY_ID[t.id] = t));
+  DATA.PALETTES.forEach((p) => (DATA.PALETTE_BY_ID[p.id] = p));
 
   global.DATA = DATA;
 })(typeof window !== "undefined" ? window : this);

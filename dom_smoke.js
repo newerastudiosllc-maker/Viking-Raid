@@ -1010,6 +1010,46 @@ check("text size toggle flips body class and button label", () => {
   window.UI.refreshSettings();
 });
 
+check("profile colors: free palette equips, locked palettes stay locked", () => {
+  const real = G().state;
+  const st = window.State.defaults();
+  st.cosmetics.palette = "gold";
+  window.Sys.init(st);
+  window.UI.refreshSettings();
+  try {
+    const grid = doc.getElementById("colorGrid");
+    if (!grid) throw new Error("no color grid");
+    const btns = grid.querySelectorAll(".color-btn");
+    if (btns.length !== window.DATA.PALETTES.length) throw new Error("palette button count: " + btns.length);
+    const mono = grid.querySelector('.color-btn[data-palette="mono"]');
+    const frost = grid.querySelector('.color-btn[data-palette="frost"]');
+    if (!mono || mono.disabled) throw new Error("Black & White should be unlocked");
+    if (!frost || !frost.disabled) throw new Error("Frost & Ice should be locked at start");
+    if (mono.textContent.indexOf("Black & White") < 0) throw new Error("palette name missing: " + mono.textContent);
+    if (frost.textContent.indexOf("50 raids") < 0) throw new Error("unlock hint missing: " + frost.textContent);
+    mono.dispatchEvent(new window.Event("click", { bubbles: true }));
+    if (st.cosmetics.palette !== "mono") throw new Error("palette not equipped: " + st.cosmetics.palette);
+    if (doc.body.style.getPropertyValue("--pal-gold") !== "#ffffff") throw new Error("palette CSS var not set: " + doc.body.style.getPropertyValue("--pal-gold"));
+    if (doc.body.style.getPropertyValue("--gold-bright") !== "#ffffff") throw new Error("gold var not switched: " + doc.body.style.getPropertyValue("--gold-bright"));
+    if (doc.body.dataset.palette !== "mono") throw new Error("palette data attr wrong: " + doc.body.dataset.palette);
+    frost.dispatchEvent(new window.Event("click", { bubbles: true }));
+    if (st.cosmetics.palette !== "mono") throw new Error("locked palette equipped");
+    st.totals.raids = 50;
+    window.UI.refreshSettings();
+    const frost2 = grid.querySelector('.color-btn[data-palette="frost"]');
+    if (!frost2 || frost2.disabled) throw new Error("Frost & Ice should unlock at 50 raids");
+    frost2.dispatchEvent(new window.Event("click", { bubbles: true }));
+    if (st.cosmetics.palette !== "frost" || doc.body.style.getPropertyValue("--pal-gold") !== "#92dbff") throw new Error("Frost palette not applied");
+    const goldBtn = grid.querySelector('.color-btn[data-palette="gold"]');
+    goldBtn.dispatchEvent(new window.Event("click", { bubbles: true }));
+    if (st.cosmetics.palette !== "gold") throw new Error("gold palette not re-equipped");
+  } finally {
+    window.Sys.init(real);
+    window.UI.applyComfort();
+    window.UI.refreshSettings();
+  }
+});
+
 check("saga chart duel button shows when a duel is offered", () => {
   const real = G().state;
   const st = window.State.defaults();

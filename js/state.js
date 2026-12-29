@@ -134,7 +134,7 @@
       sagaPath: { claimed: [] }, // Saga Path chapters, in order
       rival: { id: defaultRivalId(Date.now()), defeats: 0, duelWins: 0, duelRegion: -1 }, // recurring rival Jarl
       chronicle: [], // Saga Chronicle lines { t, text }
-      cosmetics: { skin: "default", title: "none" },
+      cosmetics: { skin: "default", title: "none", palette: "gold" },
       onboarding: { step: 0, dismissed: false },
       welcomeBack: { until: 0, pending: 0 }, // boost end time + deferred boost time (ms)
       streakRepair: { week: "", used: 0 }, // daily streak repairs used this UTC week
@@ -188,10 +188,11 @@
     const claimed = Array.isArray(sp.claimed) ? sp.claimed : [];
     const ordered = (DATA.SAGA_PATH || []).filter(function (c) { return claimed.indexOf(c.id) >= 0; }).map(function (c) { return c.id; });
     out.sagaPath = { claimed: ordered };
-    const cos = Object.assign({ skin: "default", title: "none" }, s.cosmetics || {});
+    const cos = Object.assign({ skin: "default", title: "none", palette: "gold" }, s.cosmetics || {});
     if (!DATA.SKIN_BY_ID || !DATA.SKIN_BY_ID[cos.skin]) cos.skin = "default";
     if (!DATA.TITLE_BY_ID || !DATA.TITLE_BY_ID[cos.title]) cos.title = "none";
-    out.cosmetics = { skin: cos.skin, title: cos.title };
+    if (!DATA.PALETTE_BY_ID || !DATA.PALETTE_BY_ID[cos.palette]) cos.palette = "gold";
+    out.cosmetics = { skin: cos.skin, title: cos.title, palette: cos.palette };
     out.saga = Object.assign({}, d.saga, s.saga || {});
     out.saga.upgrades = Object.assign(freshSagaUpgrades(), (s.saga && s.saga.upgrades) || {});
     out.valhalla = Object.assign({ marks: 0, totalMarks: 0, ascensions: 0, shardsAtAscend: 0, boons: {} }, s.valhalla || {});
