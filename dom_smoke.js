@@ -1354,10 +1354,13 @@ async function runAsyncChecks() {
         if (status.textContent.indexOf("42") < 0) throw new Error("status progress missing: " + status.textContent);
         statusCb({ phase: "installing" });
         if (installBtn.textContent.indexOf("installer") < 0) throw new Error("installer text missing: " + installBtn.textContent);
-        statusCb({ phase: "error", message: "boom" });
+        statusCb({ phase: "error", message: "not enough storage space" });
         if (banner.hidden) throw new Error("banner hidden after failed download");
         if (installBtn.disabled) throw new Error("button left disabled after failed download");
+        if (status.textContent.indexOf("not enough storage space") < 0) throw new Error("clear error missing: " + status.textContent);
+        if (AU.nativeReady() !== true) throw new Error("nativeReady should be true");
         delete window.Capacitor;
+        if (AU.nativeReady() !== false) throw new Error("nativeReady should be false without Capacitor");
         click("#updateInstall");
         if (openCalls !== 1) throw new Error("browser fallback not used: " + openCalls);
       } finally {

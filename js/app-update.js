@@ -23,6 +23,7 @@
   let state = "idle";        // idle | checking | current | update | downloading | installing | error
   let remoteBuild = 0;
   let progress = 0;
+  let lastError = "";
 
   function $(id) { return global.document ? global.document.getElementById(id) : null; }
 
@@ -54,16 +55,32 @@
     return { versionCode: parseInt(m[1], 10) };
   };
 
+  function nativePlugin() {
+    const cap = global.Capacitor;
+    const native = !!(cap && typeof cap.isNativePlatform === "function" && cap.isNativePlatform());
+    if (!native) return null;
+    const plugin = cap.Plugins && cap.Plugins.ApkUpdater;
+    if (!plugin || typeof plugin.downloadAndInstall !== "function") return null;
+    return plugin;
+  }
+
+  // True when this build can download and open the installer inside the app.
+  AppUpdate.nativeReady = function () { return !!nativePlugin(); };
+
   function statusText() {
     const code = localCode();
     const vn = versionName();
+    const how = AppUpdate.nativeReady() ? " · in-app update ready" : "";
     if (state === "checking") return "Checking for updates…";
-    if (state === "current") return "You have the latest build (v" + vn + " · build " + code + ").";
-    if (state === "update") return "New build " + remoteBuild + " is ready. Tap Download Update.";
+    if (state === "current") return "You have the latest build (v" + vn + " · build " + code + ")." + how;
+    if (state === "update") {
+      if (lastError) return "Download failed: " + lastError + ". Tap Update to try again.";
+      return "New build " + remoteBuild + " is ready. Tap Download Update.";
+    }
     if (state === "downloading") return "Downloading build " + remoteBuild + "… " + progress + "%";
     if (state === "installing") return "Opening the installer for build " + remoteBuild + "…";
     if (state === "error") return "Could not check for updates. Check your connection and try again.";
-    return "Installed: v" + vn + " · build " + code;
+    return "Installed: v" + vn + " · build " + code + how;
   }
 
   function isBusy() { return state === "downloading" || state === "installing"; }
@@ -119,11 +136,8 @@
 
   // Native download + install hook. Returns true when the app plugin took over.
   AppUpdate._nativeDownload = function (url, onStatus) {
-    const cap = global.Capacitor;
-    const native = !!(cap && typeof cap.isNativePlatform === "function" && cap.isNativePlatform());
-    if (!native) return false;
-    const plugin = cap.Plugins && cap.Plugins.ApkUpdater;
-    if (!plugin || typeof plugin.downloadAndInstall !== "function") return false;
+    const plugin = nativePlugin();
+    if (!plugin) return false;
     try {
       if (typeof plugin.addListener === "function") {
         plugin.addListener("status", function (ev) { onStatus(ev); });
@@ -138,29 +152,55 @@
     }
   };
 
+  function toast(msg, ms) {
+    if (global.UI && typeof UI.toast === "function") UI.toast(msg, ms || 3600);
+  }
+
   function onNativeStatus(ev) {
     if (!ev || !ev.phase) return;
     if (ev.phase === "permission") {
       progress = 0;
+      lastError = "";
       setState("update");
-      if (global.UI && UI.toast) UI.toast("Allow installs from Viking Raid in phone settings. The download starts when you come back.", 4200);
+      toast("Allow installs from Viking Raid in phone settings. The download starts when you come back.", 4600);
     } else if (ev.phase === "downloading") {
       const pct = Math.max(0, Math.min(100, Number(ev.percent) || 0));
       if (pct !== progress || state !== "downloading") {
         progress = pct;
+        lastError = "";
         setState("downloading");
       }
     } else if (ev.phase === "installing") {
-      if (state !== "installing") { progress = 100; setState("installing"); }
+      if (state !== "installing") {
+        progress = 100;
+        lastError = "";
+        setState("installing");
+        toast("Download complete. Confirm Install in the phone installer.", 4200);
+      }
     } else if (ev.phase === "error") {
+      const msg = String(ev.message || "unknown error");
       progress = 0;
+      if (/not implemented|not available/i.test(msg) && /plugin/i.test(msg)) {
+        // Older app shell without the native plugin: use the phone browser.
+        lastError = "";
+        setState(remoteBuild > localCode() ? "update" : "idle");
+        toast("In-app download is not available in this build. Opening the phone browser.", 4200);
+        AppUpdate._open(DOWNLOAD_URL);
+        return;
+      }
+      lastError = msg;
       setState(remoteBuild > localCode() ? "update" : "error");
-      if (global.UI && UI.toast) UI.toast("Update download failed. " + (ev.message || "Try again."), 3800);
+      toast("Update failed: " + msg + ". Tap Update to try again.", 4600);
     }
   }
 
   AppUpdate.openDownload = function () {
     if (isBusy()) return true;
+    const cap = global.Capacitor;
+    const native = !!(cap && typeof cap.isNativePlatform === "function" && cap.isNativePlatform());
+    if (native && !nativePlugin()) {
+      toast("In-app download is not available in this build. Opening the phone browser.", 4200);
+    }
     if (AppUpdate._nativeDownload(DOWNLOAD_URL, onNativeStatus)) return true;
     return AppUpdate._open(DOWNLOAD_URL);
   };

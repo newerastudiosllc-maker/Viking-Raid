@@ -8,6 +8,7 @@ import android.content.IntentFilter;
 import android.database.Cursor;
 import android.net.Uri;
 import android.os.Build;
+import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
@@ -24,9 +25,9 @@ import java.io.File;
 
 /**
  * In-app updater: downloads the newest debug APK with Android's DownloadManager
- * and opens the system installer. The player only taps once (plus the normal
- * Android "Install" confirmation). Falls back to the browser link in JS when
- * this plugin is not available.
+ * into the app's external Downloads folder and opens the system installer.
+ * The player only taps once (plus the normal Android "Install" confirmation).
+ * Every step sends a "status" event to JS, including clear error text.
  */
 @CapacitorPlugin(name = "ApkUpdater")
 public class ApkUpdaterPlugin extends Plugin {
@@ -49,10 +50,35 @@ public class ApkUpdaterPlugin extends Plugin {
         notifyListeners("status", o);
     }
 
+    private static String reasonText(int reason) {
+        if (reason >= 400) return "server error " + reason;
+        switch (reason) {
+            case DownloadManager.ERROR_INSUFFICIENT_SPACE:
+                return "not enough storage space";
+            case DownloadManager.ERROR_DEVICE_NOT_FOUND:
+                return "storage is not available";
+            case DownloadManager.ERROR_FILE_ALREADY_EXISTS:
+                return "file already exists";
+            case DownloadManager.ERROR_FILE_ERROR:
+                return "could not write the file";
+            case DownloadManager.ERROR_HTTP_DATA_ERROR:
+                return "connection dropped during the download";
+            case DownloadManager.ERROR_TOO_MANY_REDIRECTS:
+                return "too many redirects";
+            case DownloadManager.ERROR_UNHANDLED_HTTP_CODE:
+                return "server refused the download";
+            case DownloadManager.ERROR_CANNOT_RESUME:
+                return "could not resume the download";
+            default:
+                return "error code " + reason;
+        }
+    }
+
     @PluginMethod
     public void downloadAndInstall(PluginCall call) {
         String url = call.getString("url", "");
         if (url == null || !url.startsWith(ALLOWED_PREFIX)) {
+            emit("error", 0, "bad update link");
             call.reject("Invalid update link");
             return;
         }
@@ -67,6 +93,7 @@ public class ApkUpdaterPlugin extends Plugin {
                 getContext().startActivity(i);
             } catch (Exception e) {
                 pendingCall = null;
+                emit("error", 0, "could not open the install permission setting");
                 call.reject("Could not open the install permission setting");
                 return;
             }
@@ -91,22 +118,36 @@ public class ApkUpdaterPlugin extends Plugin {
         }
     }
 
+    private File apkFile() {
+        File dir = getContext().getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
+        if (dir != null && !dir.exists()) dir.mkdirs();
+        return dir == null ? null : new File(dir, APK_NAME);
+    }
+
     private void startDownload(String url, PluginCall call) {
         try {
             Context ctx = getContext();
-            File out = new File(ctx.getCacheDir(), APK_NAME);
+            File out = apkFile();
+            if (out == null) {
+                emit("error", 0, "storage is not available");
+                call.reject("Storage is not available");
+                return;
+            }
             if (out.exists()) out.delete();
             dm = (DownloadManager) ctx.getSystemService(Context.DOWNLOAD_SERVICE);
             if (dm == null) {
+                emit("error", 0, "download service is not available");
                 call.reject("Download service is not available");
                 return;
             }
+            // DownloadManager can only write to shared/external storage, so the
+            // APK goes in this app's own external Downloads folder.
             DownloadManager.Request req = new DownloadManager.Request(Uri.parse(url));
             req.setTitle("Viking Raid update");
             req.setDescription("Downloading the new Viking Raid build");
             req.setMimeType("application/vnd.android.package-archive");
             req.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
-            req.setDestinationUri(Uri.fromFile(out));
+            req.setDestinationInExternalFilesDir(ctx, Environment.DIRECTORY_DOWNLOADS, APK_NAME);
             req.setAllowedOverMetered(true);
             req.setAllowedOverRoaming(true);
             cancelReceiver();
@@ -143,12 +184,17 @@ public class ApkUpdaterPlugin extends Plugin {
             DownloadManager.Query q = new DownloadManager.Query().setFilterById(downloadId);
             Cursor c = dm.query(q);
             int status = -1;
+            int reason = -1;
             if (c != null) {
-                if (c.moveToFirst()) status = c.getInt(c.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS));
+                if (c.moveToFirst()) {
+                    status = c.getInt(c.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS));
+                    reason = c.getInt(c.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON));
+                }
                 c.close();
             }
-            if (status != DownloadManager.STATUS_SUCCESSFUL || !out.exists()) {
-                emit("error", 0, "Download failed");
+            if (status != DownloadManager.STATUS_SUCCESSFUL || out == null || !out.exists() || out.length() == 0) {
+                if (out != null && out.exists()) out.delete();
+                emit("error", 0, status == DownloadManager.STATUS_FAILED ? reasonText(reason) : "download did not finish");
                 return;
             }
             installApk(out);
@@ -184,6 +230,7 @@ public class ApkUpdaterPlugin extends Plugin {
                     if (c != null) {
                         if (c.moveToFirst()) {
                             int st = c.getInt(c.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS));
+                            int reason = c.getInt(c.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON));
                             long done = c.getLong(c.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR));
                             long total = c.getLong(c.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES));
                             if (st == DownloadManager.STATUS_RUNNING && total > 0) {
@@ -194,7 +241,8 @@ public class ApkUpdaterPlugin extends Plugin {
                                 }
                             } else if (st == DownloadManager.STATUS_FAILED) {
                                 stopPolling();
-                                emit("error", 0, "Download failed");
+                                cancelReceiver();
+                                emit("error", 0, reasonText(reason));
                                 c.close();
                                 return;
                             }
