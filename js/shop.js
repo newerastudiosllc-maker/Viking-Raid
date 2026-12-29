@@ -1,10 +1,10 @@
 /* ============================================================
    VIKING RAID — shop.js
-   "Odin's Favor": a one-time Google Play purchase ($0.99) that
-   triples gold, XP and rune yields. The native PlayBilling plugin
-   runs the purchase; the unlock is cached in the save so it works
-   offline, and Google Play restores it on launch or on tap.
-   Weekly Challenge runs stay at x1 yields so every score is fair.
+   "Odin's Favor": a consumable Google Play purchase ($0.99) that
+   gives 24 hours of x3 gold, XP and rune yields. Buying again
+   adds 24 more hours. The end time is saved, so the boost keeps
+   running offline; Google Play credits are restored on launch or
+   with Restore Purchase. Weekly Challenge runs stay at x1 yields.
    New Era Studios LLC
    ============================================================ */
 (function (global) {
@@ -13,8 +13,9 @@
   const Shop = (global.Shop = {});
   const PRODUCT_ID = CONFIG.SHOP_YIELDS_X3_ID;
   const FALLBACK_PRICE = CONFIG.SHOP_YIELDS_X3_PRICE;
+  const BOOST_MS = CONFIG.SHOP_YIELDS_X3_MS || (24 * 3600 * 1000);
 
-  // idle | checking | available | buying | pending | owned | error | unavailable
+  // idle | checking | available | buying | pending | error | unavailable
   let status = "idle";
   let price = FALLBACK_PRICE;
   let message = "";
@@ -24,10 +25,12 @@
   let listenerBound = false;
   let visBound = false;
   let bound = false;
+  let lastActive = null;
 
   function $(id) { return global.document ? global.document.getElementById(id) : null; }
   function toast(msg, ms) { if (global.UI && typeof UI.toast === "function") UI.toast(msg, ms || 3000); }
   function save() { if (global.State && typeof State.save === "function" && global.G && G.state) State.save(G.state); }
+  function nowMs(now) { return now != null ? now : Date.now(); }
 
   function nativePlugin() {
     const cap = global.Capacitor;
@@ -39,57 +42,72 @@
   }
 
   Shop.productId = PRODUCT_ID;
+  Shop.boostMs = BOOST_MS;
   Shop.nativeReady = function () { return !!nativePlugin(); };
-  Shop.owned = function () {
-    return !!(global.G && G.state && G.state.purchases && G.state.purchases.yieldsX3 === true);
+  Shop.until = function () {
+    return (global.G && G.state && G.state.purchases && Number(G.state.purchases.yieldsX3Until)) || 0;
   };
+  Shop.active = function (now) { return Shop.until() > nowMs(now); };
+  Shop.left = function (now) { return Math.max(0, Shop.until() - nowMs(now)); };
   Shop.priceLabel = function () { return price; };
-  Shop.status = function () { return Shop.owned() ? "owned" : status; };
+  Shop.status = function () { return Shop.active() ? "active" : status; };
   Shop.message = function () { return message; };
 
-  // Set or clear the cached unlock. Saves the game state and refreshes the UI.
-  function setOwned(flag) {
-    const s = global.G && G.state;
-    if (!s) return false;
-    if (!s.purchases || typeof s.purchases !== "object") s.purchases = { yieldsX3: false };
-    const was = s.purchases.yieldsX3 === true;
-    const now = flag === true;
-    s.purchases.yieldsX3 = now;
-    if (was !== now) save();
-    return was !== now;
+  // "23h 12m" / "4m 05s" / "12s"
+  function fmtLeft(ms) {
+    const sec = Math.max(0, Math.ceil(ms / 1000));
+    const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
+    if (h > 0) return h + "h " + (m < 10 ? "0" : "") + m + "m";
+    if (m > 0) return m + "m " + (s < 10 ? "0" : "") + s + "s";
+    return s + "s";
   }
+  Shop.fmtLeft = fmtLeft;
+
+  // Add one or more 24h blocks. Time stacks from the current end if still active.
+  function addBoost(blocks, now) {
+    const s = global.G && G.state;
+    if (!s) return 0;
+    if (!s.purchases || typeof s.purchases !== "object") s.purchases = { yieldsX3Until: 0 };
+    const t = nowMs(now);
+    const n = Math.max(1, Math.floor(Number(blocks) || 1));
+    const cur = Number(s.purchases.yieldsX3Until) || 0;
+    const until = Math.max(t, cur) + n * BOOST_MS;
+    s.purchases.yieldsX3Until = until;
+    save();
+    return until;
+  }
+  Shop.addBoost = addBoost;
 
   function statusText() {
     const plugin = nativePlugin();
-    if (Shop.owned()) {
-      if (global.G && G.challengeActive) return "Active in your saga. Weekly Challenge runs stay ×1 for fair scores.";
-      return "Active — gold, XP and runes are ×3 everywhere except the Weekly Challenge.";
+    if (Shop.active()) {
+      const inCh = !!(global.G && G.challengeActive);
+      return "Active — gold, XP and runes are ×3 for " + fmtLeft(Shop.left()) + " more." +
+        (inCh ? " Weekly Challenge runs stay ×1." : "");
     }
-    if (!plugin) return "The ×3 Yields boost is sold inside the Google Play app. This build cannot take payments.";
+    if (!plugin) return "The 24-hour ×3 Yields boost is sold inside the Google Play app. This build cannot take payments.";
     if (status === "checking") return "Checking Google Play…";
     if (status === "buying") return "Opening Google Play…";
-    if (status === "pending") return "Payment pending — Google will confirm it soon. The boost turns on by itself.";
+    if (status === "pending") return "Payment pending — Google will confirm it soon. The 24 hours start when it does.";
     if (status === "error") return "Google Play could not complete this" + (message ? ": " + message : ".");
-    return "One-time purchase. Restores on any device with the same Google account.";
+    return "24 hours of ×3 yields for " + price + ". Buy again to add 24 more hours.";
   }
 
-  // --- Render the shop modal and the HUD badge ---------------------
+  // --- Render the shop sheet and the HUD badge ---------------------
   Shop.render = function () {
+    lastActive = Shop.active();
     if (!global.document) return;
     const plugin = nativePlugin();
-    const owned = Shop.owned();
+    const active = lastActive;
     const buyBtn = $("shopBuy");
     const statusEl = $("shopStatus");
     const restoreBtn = $("shopRestore");
     const badge = $("yieldBoostBadge");
     const btn = $("shopBtn");
-    if (badge) badge.hidden = !owned;
-    if (btn) btn.classList.toggle("owned", owned);
+    if (badge) badge.hidden = !active;
+    if (btn) btn.classList.toggle("owned", active);
     if (buyBtn) {
-      if (owned) {
-        buyBtn.textContent = "✓ Owned — ×3 yields active";
-        buyBtn.disabled = true;
-      } else if (!plugin) {
+      if (!plugin) {
         buyBtn.textContent = "Only on Google Play";
         buyBtn.disabled = true;
       } else if (busy || status === "buying") {
@@ -98,22 +116,33 @@
       } else if (status === "pending") {
         buyBtn.textContent = "Payment pending…";
         buyBtn.disabled = true;
-      } else if (status === "checking") {
+      } else if (status === "checking" && !active) {
         buyBtn.textContent = "Checking Google Play…";
         buyBtn.disabled = true;
+      } else if (active) {
+        buyBtn.textContent = "Add another 24h — " + price;
+        buyBtn.disabled = false;
       } else {
-        buyBtn.textContent = "Unlock for " + price;
+        buyBtn.textContent = "Unlock 24h ×3 — " + price;
         buyBtn.disabled = false;
       }
     }
-    if (restoreBtn) restoreBtn.style.display = (!owned && plugin) ? "" : "none";
+    if (restoreBtn) restoreBtn.style.display = plugin ? "" : "none";
     if (statusEl) {
       statusEl.textContent = statusText();
-      statusEl.classList.toggle("ok", owned);
+      statusEl.classList.toggle("ok", active);
     }
   };
 
   function render() { Shop.render(); }
+
+  // Once a second: expire the badge and tick the countdown while the sheet is open.
+  Shop.tick = function () {
+    if (!global.document) return;
+    const modal = $("modalShop");
+    const open = !!(modal && modal.classList.contains("show"));
+    if (Shop.active() !== lastActive || open) Shop.render();
+  };
 
   // --- Handle a purchaseUpdate event from the native plugin --------
   function onUpdate(ev) {
@@ -122,89 +151,91 @@
     busy = false;
     if (busyTimer) { clearTimeout(busyTimer); busyTimer = null; }
     if (ev.status === "purchased") {
-      status = "owned";
+      const wasActive = Shop.active();
+      const until = addBoost(1);
+      status = "available";
       message = "";
-      const fresh = setOwned(true);
-      if (fresh) {
-        if (global.SFX && SFX.prestige) SFX.prestige();
-        toast("⚡ Odin's Favor unlocked — gold, XP and runes are now ×3!", 3800);
-      }
+      if (global.SFX && SFX.prestige) SFX.prestige();
+      if (wasActive) toast("⚡ Odin's Favor extended — " + fmtLeft(Shop.left()) + " of ×3 yields left.", 3600);
+      else toast("⚡ Odin's Favor active — gold, XP and runes are ×3 for 24 hours!", 3800);
       render();
     } else if (ev.status === "pending") {
       status = "pending";
       message = "";
       render();
-      toast("Payment pending — Odin's Favor turns on when Google confirms it.", 3600);
+      toast("Payment pending — your 24 hours of ×3 start when Google confirms it.", 3600);
     } else if (ev.status === "cancelled") {
-      status = Shop.owned() ? "owned" : "available";
+      status = Shop.active() ? "available" : "available";
       message = "";
       render();
     } else if (ev.status === "owned") {
-      // Bought earlier or on another device: ask Google Play what we own.
+      // Bought earlier or on another device: ask Google Play for unclaimed time.
       Shop.sync({ loud: false });
     } else if (ev.status === "error") {
-      status = Shop.owned() ? "owned" : "error";
+      status = Shop.active() ? "available" : "error";
       message = ev.message || "google play returned an error";
       render();
-      if (!Shop.owned()) toast("Purchase failed: " + message, 3600);
+      toast("Purchase failed: " + message, 3600);
     }
   }
   Shop.handleUpdate = onUpdate;
 
-  // --- Ask Google Play which products this account owns ------------
-  // Definitive answers update the cached unlock (grants or removes it).
-  // A failed check keeps the cached unlock so offline play still works.
+  // --- Ask Google Play for unclaimed purchases ---------------------
+  // Unconsumed purchases come back as "credits": each credit adds 24h.
+  // A failed check keeps the current boost running (offline play works).
   Shop.sync = function (opts) {
     const plugin = nativePlugin();
     if (!plugin) {
       status = "unavailable";
       render();
-      return Promise.resolve({ ok: false, owned: false, reason: "not-native" });
+      return Promise.resolve({ ok: false, credits: 0, active: false, reason: "not-native" });
     }
     return Promise.resolve(plugin.restore({ productId: PRODUCT_ID })).then(function (res) {
       res = res || {};
       if (!res.ok) {
         message = res.message || "could not reach Google Play";
-        if (!Shop.owned()) status = "error";
+        if (!Shop.active()) status = "error";
         render();
         if (opts && opts.loud) toast("Could not check purchases: " + message, 3400);
-        return { ok: false, owned: Shop.owned(), message: message };
+        return { ok: false, credits: 0, active: Shop.active(), message: message };
       }
-      const ownedList = Array.isArray(res.owned) ? res.owned : [];
+      const creditsList = Array.isArray(res.credits) ? res.credits : [];
       const pendingList = Array.isArray(res.pending) ? res.pending : [];
-      if (ownedList.indexOf(PRODUCT_ID) >= 0) {
-        const fresh = setOwned(true);
-        status = "owned";
+      let credits = 0;
+      creditsList.forEach(function (id) { if (id === PRODUCT_ID) credits++; });
+      if (credits > 0) {
+        const wasActive = Shop.active();
+        addBoost(credits);
+        status = "available";
         message = "";
-        if (fresh) {
-          if (global.SFX && SFX.prestige) SFX.prestige();
-          toast("⚡ Purchase restored — Odin's Favor is active! Yields are ×3.", 3600);
-        } else if (opts && opts.loud) {
-          toast("Odin's Favor is active. Yields are ×3.", 3000);
-        }
+        if (global.SFX && SFX.prestige) SFX.prestige();
+        toast(wasActive
+          ? "⚡ Odin's Favor extended — " + fmtLeft(Shop.left()) + " of ×3 yields left."
+          : "⚡ Purchase restored — ×3 yields for 24 hours!", 3600);
         render();
-        return { ok: true, owned: true, restored: fresh };
+        return { ok: true, credits: credits, active: true, extended: wasActive };
       }
       if (pendingList.indexOf(PRODUCT_ID) >= 0) {
         status = "pending";
         message = "";
         render();
         if (opts && opts.loud) toast("Payment pending — Google will confirm it soon.", 3400);
-        return { ok: true, owned: Shop.owned(), pending: true };
+        return { ok: true, credits: 0, pending: true, active: Shop.active() };
       }
-      // Google Play answered: this account does not own the boost.
-      const removed = setOwned(false);
-      status = "available";
+      if (!Shop.active()) status = "available";
       message = "";
       render();
-      if (opts && opts.loud) toast("No purchase found for this Google account.", 3200);
-      return { ok: true, owned: false, removed: removed };
+      if (opts && opts.loud) {
+        if (Shop.active()) toast("No new purchase found. Your boost has " + fmtLeft(Shop.left()) + " left.", 3200);
+        else toast("No purchase found for this Google account.", 3200);
+      }
+      return { ok: true, credits: 0, active: Shop.active() };
     }).catch(function (e) {
       message = String((e && e.message) || e || "unknown error");
-      if (!Shop.owned()) status = "error";
+      if (!Shop.active()) status = "error";
       render();
       if (opts && opts.loud) toast("Could not check purchases: " + message, 3400);
-      return { ok: false, owned: Shop.owned(), message: message };
+      return { ok: false, credits: 0, active: Shop.active(), message: message };
     });
   };
 
@@ -216,15 +247,16 @@
       render();
       return Promise.resolve(null);
     }
-    if (!Shop.owned()) status = "checking";
+    if (!Shop.active()) status = "checking";
     render();
     return Promise.resolve(plugin.getProduct({ productId: PRODUCT_ID })).then(function (res) {
       productChecked = true;
       res = res || {};
       if (res.ok) {
         if (res.price) price = String(res.price);
-        if (!Shop.owned()) { status = "available"; message = ""; }
-      } else if (!Shop.owned()) {
+        status = "available";
+        message = "";
+      } else if (!Shop.active()) {
         status = "error";
         message = res.message || "the item is not available";
       }
@@ -232,7 +264,7 @@
       return res;
     }).catch(function (e) {
       productChecked = true;
-      if (!Shop.owned()) {
+      if (!Shop.active()) {
         status = "error";
         message = String((e && e.message) || e || "unknown error");
       }
@@ -241,17 +273,13 @@
     });
   };
 
-  // --- Open the purchase sheet from Google Play --------------------
+  // --- Open the Google Play purchase sheet -------------------------
   Shop.buy = function () {
-    if (Shop.owned()) {
-      toast("Odin's Favor is already active.", 2400);
-      return Promise.resolve({ ok: true, owned: true });
-    }
     const plugin = nativePlugin();
     if (!plugin) {
       status = "unavailable";
       render();
-      toast("The ×3 Yields boost is sold inside the Google Play app.", 3200);
+      toast("The 24-hour ×3 Yields boost is sold inside the Google Play app.", 3200);
       return Promise.resolve({ ok: false, reason: "not-native" });
     }
     if (busy) return Promise.resolve({ ok: false, reason: "busy" });
@@ -263,7 +291,7 @@
     // Safety net: if Google Play never answers, let the player try again.
     busyTimer = setTimeout(function () {
       busy = false; busyTimer = null;
-      if (!Shop.owned() && status === "buying") { status = "error"; message = "Google Play did not answer"; render(); }
+      if (status === "buying") { status = "error"; message = "Google Play did not answer"; Shop.render(); }
     }, 120000);
     return Promise.resolve(plugin.buy({ productId: PRODUCT_ID })).then(function (res) {
       res = res || {};
@@ -276,7 +304,7 @@
         toast("Purchase could not start: " + message, 3400);
         return { ok: false, message: message };
       }
-      // The native plugin sends purchaseUpdate when Google Play finishes.
+      // The native plugin sends purchaseUpdate once Google Play finishes and consumes it.
       return { ok: true, started: true };
     }).catch(function (e) {
       busy = false;
@@ -294,13 +322,13 @@
       toast("Restore works inside the Google Play app.", 2800);
       return Promise.resolve({ ok: false, reason: "not-native" });
     }
-    if (!Shop.owned()) status = "checking";
+    if (!Shop.active()) status = "checking";
     render();
     return Shop.sync({ loud: true });
   };
 
   Shop.open = function () {
-    if (nativePlugin() && !productChecked && !Shop.owned()) Shop.refreshProduct();
+    if (nativePlugin() && !productChecked) Shop.refreshProduct();
     render();
   };
 
@@ -340,14 +368,14 @@
     if (!plugin) {
       status = "unavailable";
       render();
-    } else if (!Shop.owned()) {
+    } else if (!Shop.active()) {
       status = "checking";
       render();
     }
     return Shop;
   };
 
-  // Check Google Play quietly at boot (restores a purchase on a new device).
+  // Check Google Play quietly at boot (restores unclaimed time on a new device).
   Shop.autoSync = function () {
     if (!nativePlugin()) return Promise.resolve(null);
     return Shop.sync({ loud: false }).then(function () { return Shop.refreshProduct(); });

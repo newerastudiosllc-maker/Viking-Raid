@@ -294,6 +294,7 @@
         Music.setTension(!!(G.state && G.state.settings.music) && hot);
       }
     }
+    if (frameCount % 60 === 0 && window.Shop && Shop.tick) Shop.tick();
     if (frameCount % 120 === 0) {
       Sys.dailyRollover();      // detect midnight while playing
       Sys.checkAchievements();  // unlock milestone rewards

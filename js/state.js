@@ -16,7 +16,7 @@
   // Save-shape version. Saves without a version are treated as version 0.
   // Step N of MIGRATIONS upgrades a version-N save to version N+1. Never edit
   // a released step; add a new one and raise SAVE_VERSION instead.
-  const SAVE_VERSION = 3;
+  const SAVE_VERSION = 4;
   const MIGRATIONS = {
     // 0 -> 1: saves written before save versioning. They had no music toggle,
     // no text-size setting, and no rival duel record.
@@ -40,11 +40,16 @@
       s.units = out;
       return s;
     },
-    // 2 -> 3: paid unlocks in the save. Old saves start with nothing owned;
-    // Google Play restores real purchases when the app starts.
+    // 2 -> 3: paid unlock bucket in the save (first version held a boolean).
     2: function (s) {
       if (!s.purchases || typeof s.purchases !== "object") s.purchases = { yieldsX3: false };
       if (typeof s.purchases.yieldsX3 !== "boolean") s.purchases.yieldsX3 = false;
+      return s;
+    },
+    // 3 -> 4: the paid ×3 boost is now a 24-hour timed boost, not permanent.
+    // The end time (ms) replaces the old boolean; old saves start with no boost.
+    3: function (s) {
+      s.purchases = { yieldsX3Until: 0 };
       return s;
     },
   };
@@ -156,7 +161,7 @@
       rival: { id: defaultRivalId(Date.now()), defeats: 0, duelWins: 0, duelRegion: -1 }, // recurring rival Jarl
       chronicle: [], // Saga Chronicle lines { t, text }
       cosmetics: { skin: "default", title: "none", palette: "gold" },
-      purchases: { yieldsX3: false }, // paid unlock: Odin's Favor (x3 yields)
+      purchases: { yieldsX3Until: 0 }, // paid boost: Odin's Favor (x3 yields until this time)
       onboarding: { step: 0, dismissed: false },
       welcomeBack: { until: 0, pending: 0 }, // boost end time + deferred boost time (ms)
       streakRepair: { week: "", used: 0 }, // daily streak repairs used this UTC week
@@ -218,7 +223,8 @@
     if (!DATA.PALETTE_BY_ID || !DATA.PALETTE_BY_ID[cos.palette]) cos.palette = "gold";
     out.cosmetics = { skin: cos.skin, title: cos.title, palette: cos.palette };
     const pur = (s.purchases && typeof s.purchases === "object") ? s.purchases : {};
-    out.purchases = { yieldsX3: pur.yieldsX3 === true };
+    const parseUntil = function (v) { const n = Number(v); return isFinite(n) && n > 0 ? n : 0; };
+    out.purchases = { yieldsX3Until: parseUntil(pur.yieldsX3Until) };
     out.saga = Object.assign({}, d.saga, s.saga || {});
     out.saga.upgrades = Object.assign(freshSagaUpgrades(), (s.saga && s.saga.upgrades) || {});
     out.valhalla = Object.assign({ marks: 0, totalMarks: 0, ascensions: 0, shardsAtAscend: 0, boons: {} }, s.valhalla || {});

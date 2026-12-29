@@ -567,7 +567,7 @@
 
     // --- What's New: shown once to returning players after an update ---
     WHATS_NEW: [
-      { icon: "⚡", title: "Odin's Favor — ×3 Yields", text: "Tap ⚡ in the top bar. A one-time $0.99 purchase triples gold, XP and runes from raids, caches, chests, duels and offline hauls. Weekly Challenge runs stay ×1." },
+      { icon: "⚡", title: "Odin's Favor — 24h ×3 Yields", text: "Tap ⚡ in the top bar. $0.99 gives 24 hours of ×3 gold, XP and runes from raids, caches, chests, duels and offline hauls. Buy again to add 24 more hours. Weekly Challenge runs stay ×1." },
       { icon: "⚔️", title: "Warband rosters", text: "Specialists now come in six rarity tiers. Hires roll their rarity, Train raises power, Rally doubles it for 10 minutes, and specialists can fall in battle." },
       { icon: "🎨", title: "Profile Colors", text: "Settings → Profile Colors changes the colours of your whole game. Pick Black & White at once, and unlock five more palettes by playing." },
       { icon: "📖", title: "Summary tab", text: "A new Summary tab shows what Viking Raid is about, how your saga is going, and your next goal." },

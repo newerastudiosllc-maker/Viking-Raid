@@ -1336,32 +1336,64 @@ check("Odin's Favor shop opens from the HUD and is Play-only on the web", () => 
   const m = doc.getElementById("modalShop");
   if (!m.classList.contains("show")) throw new Error("shop modal not shown");
   const txt = m.textContent;
-  if (txt.indexOf("Odin's Favor") < 0 || txt.indexOf("×3") < 0 || txt.indexOf("$0.99") < 0) throw new Error("shop copy missing");
+  if (txt.indexOf("Odin's Favor") < 0 || txt.indexOf("×3") < 0 || txt.indexOf("24 hours") < 0 || txt.indexOf("24-hour") < 0) throw new Error("shop copy missing");
+  if (window.Shop.priceLabel() !== "$0.99") throw new Error("fallback price missing: " + window.Shop.priceLabel());
   const buy = doc.getElementById("shopBuy");
   if (!buy.disabled || buy.textContent.indexOf("Only on Google Play") < 0) throw new Error("web buy button should be disabled: " + buy.textContent);
   if (doc.getElementById("shopRestore").style.display !== "none") throw new Error("restore button should be hidden on web");
   if (doc.getElementById("shopStatus").textContent.indexOf("Google Play app") < 0) throw new Error("missing web note: " + doc.getElementById("shopStatus").textContent);
-  if (!doc.getElementById("yieldBoostBadge").hidden) throw new Error("x3 badge visible before unlock");
-  if (window.Shop.owned()) throw new Error("should start locked");
+  if (!doc.getElementById("yieldBoostBadge").hidden) throw new Error("x3 badge visible before the boost starts");
+  if (window.Shop.active()) throw new Error("should start unboosted");
+  if (window.Shop.left() !== 0) throw new Error("time left should be 0");
 });
-check("owned Odin's Favor shows the x3 badge and active state", () => {
+check("running Odin's Favor shows the x3 badge, countdown and then expires", () => {
   const st = G().state;
-  st.purchases.yieldsX3 = true;
+  st.purchases.yieldsX3Until = Date.now() + 3600 * 1000;
   window.Shop.render();
   try {
-    if (doc.getElementById("yieldBoostBadge").hidden) throw new Error("x3 badge hidden when owned");
-    const buy = doc.getElementById("shopBuy");
-    if (!buy.disabled || buy.textContent.indexOf("Owned") < 0) throw new Error("buy button not in owned state: " + buy.textContent);
-    if (doc.getElementById("shopStatus").textContent.indexOf("Active") < 0) throw new Error("status not active");
+    if (doc.getElementById("yieldBoostBadge").hidden) throw new Error("x3 badge hidden while boosted");
+    const status = doc.getElementById("shopStatus").textContent;
+    if (status.indexOf("Active") < 0 || status.indexOf("more") < 0) throw new Error("status not active: " + status);
     if (!doc.getElementById("shopStatus").classList.contains("ok")) throw new Error("status not marked ok");
     if (window.Sys.yieldMult() !== 3) throw new Error("yield multiplier should be 3, got " + window.Sys.yieldMult());
-    if (!doc.getElementById("shopBtn").classList.contains("owned")) throw new Error("shop button not marked owned");
+    if (!doc.getElementById("shopBtn").classList.contains("owned")) throw new Error("shop button not marked active");
+    if (!doc.getElementById("shopBuy").disabled) throw new Error("web buy button should stay disabled while boosted");
+    window.Shop.tick();
+    if (doc.getElementById("shopStatus").textContent.indexOf("Active") < 0) throw new Error("countdown lost after tick");
   } finally {
-    st.purchases.yieldsX3 = false;
+    st.purchases.yieldsX3Until = 0;
     window.Shop.render();
   }
+  if (!doc.getElementById("yieldBoostBadge").hidden) throw new Error("badge should hide after the boost ends");
+  if (window.Sys.yieldMult() !== 1) throw new Error("yield multiplier should drop to 1 after expiry");
   click("#shopClose");
   if (doc.getElementById("modalShop").classList.contains("show")) throw new Error("shop modal stayed open");
+});
+check("native Play build shows the 24h price, restore button and add-time label", () => {
+  const had = window.Capacitor;
+  window.Capacitor = { isNativePlatform: () => true, Plugins: { PlayBilling: {
+    addListener: () => Promise.resolve({ remove: () => {} }),
+    getProduct: () => Promise.resolve({ ok: true, price: "$0.99" }),
+    buy: () => Promise.resolve({ ok: true, started: true }),
+    restore: () => Promise.resolve({ ok: true, credits: [], pending: [] }),
+  } } };
+  try {
+    window.Shop.render();
+    const buy = doc.getElementById("shopBuy");
+    if (buy.disabled) throw new Error("native buy button should be enabled");
+    if (buy.textContent.indexOf("24h") < 0 || buy.textContent.indexOf("$0.99") < 0) throw new Error("unexpected buy label: " + buy.textContent);
+    if (doc.getElementById("shopRestore").style.display === "none") throw new Error("restore hidden on native");
+    G().state.purchases.yieldsX3Until = Date.now() + 30 * 60 * 1000 + 500;
+    window.Shop.render();
+    if (buy.disabled || buy.textContent.indexOf("Add another 24h") < 0) throw new Error("active buy label wrong: " + buy.textContent);
+    if (doc.getElementById("shopStatus").textContent.indexOf("30m") < 0) throw new Error("countdown missing: " + doc.getElementById("shopStatus").textContent);
+  } finally {
+    G().state.purchases.yieldsX3Until = 0;
+    if (had === undefined) { try { delete window.Capacitor; } catch (e) {} } else window.Capacitor = had;
+    window.Shop.render();
+  }
+  if (!doc.getElementById("shopBuy").disabled) throw new Error("should be web-disabled again");
+  if (!doc.getElementById("yieldBoostBadge").hidden) throw new Error("badge should be hidden again");
 });
 
 async function runAsyncChecks() {

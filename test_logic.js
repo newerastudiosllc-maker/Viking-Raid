@@ -1470,20 +1470,22 @@ console.log("\n== Weekly Saga Challenge ==");
 })();
 
 
-console.log("\n== Odin's Favor: x3 yields purchase ==");
+console.log("\n== Odin's Favor: 24h x3 yields boost ==");
 (function () {
-  // Save shape: version 3 adds purchases; old saves start locked.
-  ok("save version 3 adds the purchases bucket", State.SAVE_VERSION === 3);
+  // Save shape: version 4 stores the boost end time (ms).
+  ok("save version 4 stores the boost end time", State.SAVE_VERSION === 4);
   const oldSave = State.heal({ meta: { saveVersion: 2 }, gold: 50 });
-  ok("v2 saves migrate with x3 yields off", oldSave.meta.saveVersion === 3 && oldSave.purchases.yieldsX3 === false);
-  ok("an owned unlock survives heal", State.heal({ meta: { saveVersion: 3 }, purchases: { yieldsX3: true } }).purchases.yieldsX3 === true);
-  ok("junk purchases heal to off", State.heal({ purchases: "yes" }).purchases.yieldsX3 === false);
-  ok("fresh save starts locked", State.defaults().purchases.yieldsX3 === false && State.defaults().purchases.yieldsX3 !== undefined);
+  ok("v2 saves migrate with no boost", oldSave.meta.saveVersion === 4 && oldSave.purchases.yieldsX3Until === 0);
+  const v3Save = State.heal({ meta: { saveVersion: 3 }, purchases: { yieldsX3: true } });
+  ok("v3 saves migrate to a timed boost that starts off", v3Save.meta.saveVersion === 4 && v3Save.purchases.yieldsX3Until === 0);
+  ok("a running boost survives heal", State.heal({ meta: { saveVersion: 4 }, purchases: { yieldsX3Until: 123456789 } }).purchases.yieldsX3Until === 123456789);
+  ok("junk boost times heal to off", State.heal({ purchases: { yieldsX3Until: "soon" } }).purchases.yieldsX3Until === 0 && State.heal({ purchases: "yes" }).purchases.yieldsX3Until === 0);
+  ok("fresh save has no active boost", State.defaults().purchases.yieldsX3Until === 0);
 
-  function freshWith(owned, region, index) {
+  function freshWith(on, region, index, until) {
     State.wipe();
     const s = State.defaults();
-    s.purchases.yieldsX3 = owned === true;
+    s.purchases.yieldsX3Until = on ? (until != null ? until : Date.now() + 3600 * 1000) : 0;
     s.region = region;
     s.villageIndex = index;
     s.level = 30;
@@ -1491,8 +1493,8 @@ console.log("\n== Odin's Favor: x3 yields purchase ==");
     Sys.init(s);
     return s;
   }
-  function clearEvents(owned, region, index) {
-    const s = freshWith(owned, region, index);
+  function clearEvents(on, region, index) {
+    const s = freshWith(on, region, index);
     const ev = {};
     const cbs = [];
     ["clear", "cache", "regionChest"].forEach(function (name) {
@@ -1511,10 +1513,15 @@ console.log("\n== Odin's Favor: x3 yields purchase ==");
   }
   function ratio3(a, b) { return b > 0 && a / b > 2.9 && a / b < 3.1; }
 
-  // Locked: multiplier is 1
+  // Locked, active and expired multiplier
   freshWith(false, 0, 0);
-  ok("locked: yield multiplier is 1", Sys.hasYieldsX3() === false && Sys.yieldMult() === 1);
-  ok("owned: yield multiplier is 3", freshWith(true, 0, 0) && Sys.hasYieldsX3() === true && Sys.yieldMult() === 3);
+  ok("no boost: yield multiplier is 1", Sys.hasYieldsX3() === false && Sys.yieldMult() === 1 && Sys.yieldsX3Left() === 0);
+  freshWith(true, 0, 0);
+  ok("active boost: x3 yields while time remains", Sys.hasYieldsX3() === true && Sys.yieldMult() === 3 && Sys.yieldsX3Left() > 3500 * 1000 && Sys.yieldsX3Left() <= 3600 * 1000);
+  freshWith(true, 0, 0, Date.now() - 1000);
+  ok("expired boost: yields return to x1", Sys.hasYieldsX3() === false && Sys.yieldMult() === 1 && Sys.yieldsX3Left() === 0 && Sys.yieldsX3Until() > 0);
+  freshWith(true, 0, 0, Date.now() + 1500);
+  ok("boost holds just before the end time and stops after it", Sys.yieldMult(Date.now()) === 3 && Sys.yieldMult(Date.now() + 60000) === 1);
 
   // Normal village clear: gold and XP x3
   const cache4 = Sys.cacheIndices(4);
@@ -1522,26 +1529,26 @@ console.log("\n== Odin's Favor: x3 yields purchase ==");
   while (cache4.indexOf(idx4) >= 0) idx4++;
   const vOff = clearEvents(false, 4, idx4);
   const vOn = clearEvents(true, 4, idx4);
-  ok("village clear gold is x3 with the unlock", ratio3(vOn.ev.clear.gold, vOff.ev.clear.gold));
-  ok("village clear XP is x3 with the unlock", ratio3(vOn.ev.clear.xp, vOff.ev.clear.xp));
+  ok("village clear gold is x3 while boosted", ratio3(vOn.ev.clear.gold, vOff.ev.clear.gold));
+  ok("village clear XP is x3 while boosted", ratio3(vOn.ev.clear.xp, vOff.ev.clear.xp));
 
   // Boss: runes exactly x3, Jarl's Chest gold x3, boss clear gold x3
   const bOff = clearEvents(false, 2, CONFIG.BOSS_INDEX);
   const bOn = clearEvents(true, 2, CONFIG.BOSS_INDEX);
-  ok("boss runes are exactly x3 with the unlock", bOff.s.loot.runes > 0 && bOn.s.loot.runes === bOff.s.loot.runes * 3);
-  ok("Jarl's Chest gold is x3 with the unlock", ratio3(bOn.ev.regionChest.gold, bOff.ev.regionChest.gold));
-  ok("boss clear gold is x3 with the unlock", ratio3(bOn.ev.clear.gold, bOff.ev.clear.gold));
+  ok("boss runes are exactly x3 while boosted", bOff.s.loot.runes > 0 && bOn.s.loot.runes === bOff.s.loot.runes * 3);
+  ok("Jarl's Chest gold is x3 while boosted", ratio3(bOn.ev.regionChest.gold, bOff.ev.regionChest.gold));
+  ok("boss clear gold is x3 while boosted", ratio3(bOn.ev.clear.gold, bOff.ev.clear.gold));
 
   // Treasure cache: gold and runes x3
   const cacheIdx = Sys.cacheIndices(3)[0];
   const cOff = clearEvents(false, 3, cacheIdx);
   const cOn = clearEvents(true, 3, cacheIdx);
-  ok("treasure cache gold is x3 with the unlock", ratio3(cOn.ev.cache.gold, cOff.ev.cache.gold));
-  ok("treasure cache runes are exactly x3 with the unlock", cOff.ev.cache.runes > 0 && cOn.ev.cache.runes === cOff.ev.cache.runes * 3);
+  ok("treasure cache gold is x3 while boosted", ratio3(cOn.ev.cache.gold, cOff.ev.cache.gold));
+  ok("treasure cache runes are exactly x3 while boosted", cOff.ev.cache.runes > 0 && cOn.ev.cache.runes === cOff.ev.cache.runes * 3);
 
   // Rival duel runes x3
-  function duelRunes(owned) {
-    const s = freshWith(owned, 1, 0);
+  function duelRunes(on) {
+    const s = freshWith(on, 1, 0);
     if (!Sys.startRivalDuel()) return -1;
     G.village.hp = 0;
     const r0 = s.loot.runes;
@@ -1549,30 +1556,36 @@ console.log("\n== Odin's Favor: x3 yields purchase ==");
     return s.loot.runes - r0;
   }
   const dOff = duelRunes(false), dOn = duelRunes(true);
-  ok("rival duel runes are exactly x3 with the unlock", dOff > 0 && dOn === dOff * 3);
+  ok("rival duel runes are exactly x3 while boosted", dOff > 0 && dOn === dOff * 3);
 
-  // Offline haul: gold, XP and runes x3; march depth unchanged
-  function offlineRun(owned) {
+  // Offline haul while boosted / expired during the break / ended before it
+  const NOW = Date.UTC(2026, 11, 27, 12, 0, 0);
+  const FOUR_H = 4 * 3600 * 1000;
+  function offlineRun(until) {
     State.wipe();
     const s = State.defaults();
-    s.purchases.yieldsX3 = owned === true;
+    s.purchases.yieldsX3Until = until;
     s.level = 30;
     s.settings.haptics = false;
     Sys.init(s);
-    const rep = Sys.applyOffline(4 * 3600 * 1000);
+    const rep = Sys.applyOffline(FOUR_H, NOW);
     return { rep: rep, s: s };
   }
-  const oOff = offlineRun(false), oOn = offlineRun(true);
-  ok("offline haul gold is exactly x3 with the unlock", oOff.rep.gold > 0 && oOn.rep.gold === oOff.rep.gold * 3);
-  ok("offline haul XP is exactly x3 with the unlock", oOff.rep.xp > 0 && oOn.rep.xp === oOff.rep.xp * 3);
-  ok("offline runes are exactly x3 with the unlock", oOff.rep.runes > 0 && oOn.rep.runes === oOff.rep.runes * 2 + oOff.rep.runes);
-  ok("offline march reaches the same depth with the unlock", oOn.rep.cleared === oOff.rep.cleared && oOn.s.region === oOff.s.region && oOn.s.villageIndex === oOff.s.villageIndex);
+  const oOff = offlineRun(0), oOn = offlineRun(NOW + 3600 * 1000);
+  ok("offline haul gold is exactly x3 while boosted", oOff.rep.gold > 0 && oOn.rep.gold === oOff.rep.gold * 3);
+  ok("offline haul XP is exactly x3 while boosted", oOff.rep.xp > 0 && oOn.rep.xp === oOff.rep.xp * 3);
+  ok("offline runes are exactly x3 while boosted", oOff.rep.runes > 0 && oOn.rep.runes === oOff.rep.runes * 3);
+  ok("offline march reaches the same depth while boosted", oOn.rep.cleared === oOff.rep.cleared && oOn.s.region === oOff.s.region && oOn.s.villageIndex === oOff.s.villageIndex);
+  const oAway = offlineRun(NOW - 30 * 60 * 1000);
+  ok("offline haul keeps x3 if the boost ran out while away", oAway.rep.gold === oOff.rep.gold * 3 && oAway.rep.runes === oOff.rep.runes * 3);
+  const oGone = offlineRun(NOW - 5 * 3600 * 1000);
+  ok("offline haul is x1 when the boost ended before the break", oGone.rep.gold === oOff.rep.gold && oGone.rep.xp === oOff.rep.xp && oGone.rep.runes === oOff.rep.runes);
 
   // Weekly Challenge stays x1 so scores stay fair
-  function challengeGold(owned) {
+  function challengeGold(on) {
     State.wipe();
     const ch = Sys.startChallenge("2026-12-21");
-    ch.purchases.yieldsX3 = owned === true;
+    ch.purchases.yieldsX3Until = on ? Date.now() + 3600 * 1000 : 0;
     ch.level = 30;
     Sys.init(ch);
     let got = null;
@@ -1586,22 +1599,23 @@ console.log("\n== Odin's Favor: x3 yields purchase ==");
   }
   State.wipe();
   const chState = Sys.startChallenge("2026-12-21");
-  chState.purchases.yieldsX3 = true;
+  chState.purchases.yieldsX3Until = Date.now() + 3600 * 1000;
   Sys.init(chState);
-  ok("Weekly Challenge ignores the paid x3 boost", G.challengeActive === true && Sys.yieldMult() === 1 && challengeGold(true) === challengeGold(false));
+  ok("Weekly Challenge ignores the x3 boost while it runs", G.challengeActive === true && Sys.hasYieldsX3() === true && Sys.yieldMult() === 1 && challengeGold(true) === challengeGold(false));
 
-  // Prestige and ascension keep the paid unlock
+  // Prestige and ascension keep the running boost time
   State.wipe();
   const ps = State.defaults();
-  ps.purchases.yieldsX3 = true;
+  const endAt = Date.now() + 2 * 3600 * 1000;
+  ps.purchases.yieldsX3Until = endAt;
   ps.highestRegion = 4;
   Sys.init(ps);
   const prestiged = Sys.doPrestige();
-  ok("Set Sail keeps the paid unlock", prestiged === true && G.state.purchases.yieldsX3 === true && Sys.yieldMult() === 3);
+  ok("Set Sail keeps the paid boost time", prestiged === true && G.state.purchases.yieldsX3Until === endAt && Sys.hasYieldsX3() === true && Sys.yieldMult() === 3);
   G.state.saga.totalEarned = 500;
   G.state.valhalla.shardsAtAscend = 0;
   const ascended = Sys.ascend();
-  ok("Valhalla ascension keeps the paid unlock", ascended === true && G.state.purchases.yieldsX3 === true && Sys.yieldMult() === 3);
+  ok("Valhalla ascension keeps the paid boost time", ascended === true && G.state.purchases.yieldsX3Until === endAt && Sys.yieldMult() === 3);
   State.wipe();
 })();
 
@@ -1617,11 +1631,13 @@ ok("download link points at the latest release APK", AppUpdate.downloadUrl === "
 // ---- Async checks: Odin's Favor purchase flow with a mock Play plugin ----
 async function runShopFlowChecks() {
   console.log("\n== Odin's Favor: Google Play purchase flow ==");
+  const HOUR = 3600 * 1000;
+  const DAY = 24 * HOUR;
   State.wipe();
   Sys.init(State.defaults());
   let listeners = {};
-  let serverOwned = [];
-  let serverPending = [];
+  let credits = [];
+  let pending = [];
   let failRestore = false;
   const mock = {
     addListener: function (ev, cb) { listeners[ev] = cb; return { remove: function () {} }; },
@@ -1629,72 +1645,87 @@ async function runShopFlowChecks() {
     buy: function () { return Promise.resolve({ ok: true, started: true }); },
     restore: function () {
       if (failRestore) return Promise.resolve({ ok: false, message: "offline" });
-      return Promise.resolve({ ok: true, owned: serverOwned.slice(), pending: serverPending.slice() });
+      // A real restore consumes unclaimed purchases: hand each credit out once.
+      const out = { ok: true, credits: credits.slice(), pending: pending.slice() };
+      credits = [];
+      return Promise.resolve(out);
     },
   };
   global.Capacitor = { isNativePlatform: function () { return true; }, Plugins: { PlayBilling: mock } };
   Shop.init();
   ok("Shop: native Play billing is detected", Shop.nativeReady() === true && typeof listeners.purchaseUpdate === "function");
-  ok("Shop: starts locked before any purchase", Shop.owned() === false && Sys.yieldMult() === 1);
+  ok("Shop: starts with no boost", Shop.active() === false && Sys.yieldMult() === 1 && Shop.left() === 0);
 
   const prod = await Shop.refreshProduct();
   ok("Shop: price comes from Google Play when available", prod && prod.ok === true && Shop.priceLabel() === "$1.19");
 
+  const t0 = Date.now();
   const buy1 = await Shop.buy();
-  ok("Shop: buy opens the Google Play sheet", buy1 && buy1.ok === true && Shop.status() === "buying" && Shop.owned() === false);
+  ok("Shop: buy opens the Google Play sheet", buy1 && buy1.ok === true && Shop.status() === "buying" && Shop.active() === false);
 
   listeners.purchaseUpdate({ status: "error", productId: CONFIG.SHOP_YIELDS_X3_ID, message: "No connection" });
-  ok("Shop: a purchase error does not unlock and can be retried", Shop.owned() === false && Shop.status() === "error" && Shop.message() === "No connection" && Sys.yieldMult() === 1);
+  ok("Shop: a purchase error gives no boost and can be retried", Shop.active() === false && Shop.status() === "error" && Shop.message() === "No connection" && Sys.yieldMult() === 1);
 
   const buy2 = await Shop.buy();
   ok("Shop: a failed attempt can be retried", buy2 && buy2.ok === true && Shop.status() === "buying");
 
   listeners.purchaseUpdate({ status: "pending", productId: CONFIG.SHOP_YIELDS_X3_ID });
-  ok("Shop: a pending payment does not unlock yet", Shop.owned() === false && Shop.status() === "pending" && Sys.yieldMult() === 1);
+  ok("Shop: a pending payment gives no boost yet", Shop.active() === false && Shop.status() === "pending" && Sys.yieldMult() === 1);
 
   listeners.purchaseUpdate({ status: "purchased", productId: CONFIG.SHOP_YIELDS_X3_ID });
-  ok("Shop: a confirmed purchase unlocks x3 yields", Shop.owned() === true && Shop.status() === "owned" && Sys.yieldMult() === 3 && G.state.purchases.yieldsX3 === true);
+  const until1 = Shop.until();
+  ok("Shop: a confirmed purchase gives 24 hours of x3", Shop.active() === true && Sys.yieldMult() === 3 && until1 >= t0 + DAY - 5000 && until1 <= Date.now() + DAY + 5000);
+  ok("Shop: the time left reads about 24 hours", Shop.left() > 23.9 * HOUR && Shop.fmtLeft(Shop.left()).indexOf("24h") === 0);
   let savedRaw = null;
   try { savedRaw = JSON.parse(localStorage.getItem(CONFIG.SAVE_KEY)); } catch (e) {}
-  ok("Shop: the unlock is saved for offline play", !!savedRaw && savedRaw.purchases && savedRaw.purchases.yieldsX3 === true);
+  ok("Shop: the boost end time is saved for offline play", !!savedRaw && savedRaw.purchases && Math.abs(savedRaw.purchases.yieldsX3Until - until1) < 1);
+
+  listeners.purchaseUpdate({ status: "purchased", productId: CONFIG.SHOP_YIELDS_X3_ID });
+  const until2 = Shop.until();
+  ok("Shop: buying again adds another 24 hours", Math.abs((until2 - until1) - DAY) < 5000 && Shop.active() === true);
 
   listeners.purchaseUpdate({ status: "purchased", productId: "some_other_product" });
-  ok("Shop: updates for other products are ignored", Shop.owned() === true);
+  ok("Shop: updates for other products are ignored", Math.abs(Shop.until() - until2) < 1);
 
-  // New device: fresh save, Google Play restores the purchase
+  // New device: fresh save; Google Play returns an unconsumed credit
   State.wipe();
   Sys.init(State.defaults());
-  ok("Shop: a new save starts locked", Shop.owned() === false && Sys.yieldMult() === 1);
-  serverOwned = [CONFIG.SHOP_YIELDS_X3_ID];
+  ok("Shop: a new save starts with no boost", Shop.active() === false && Sys.yieldMult() === 1);
+  credits = [CONFIG.SHOP_YIELDS_X3_ID];
   const sync1 = await Shop.sync({ loud: false });
-  ok("Shop: restore grants the unlock on a new device", sync1.ok === true && sync1.owned === true && Shop.owned() === true && Sys.yieldMult() === 3);
+  ok("Shop: restore turns an unclaimed purchase into 24 hours", sync1.ok === true && sync1.credits === 1 && Shop.active() === true && Sys.yieldMult() === 3 && Shop.left() > 23.9 * HOUR);
+  const until3 = Shop.until();
+  const sync1b = await Shop.sync({ loud: false });
+  ok("Shop: a second restore grants nothing extra (credits are consumed once)", sync1b.ok === true && sync1b.credits === 0 && Math.abs(Shop.until() - until3) < 1 && Shop.active() === true);
 
-  // Google Play says this account owns nothing: clear a stale cached unlock
-  serverOwned = [];
-  const sync2 = await Shop.sync({ loud: false });
-  ok("Shop: an account without the purchase clears a stale unlock", sync2.ok === true && sync2.owned === false && Shop.owned() === false && Sys.yieldMult() === 1);
-
-  // A pending purchase reported by Google Play stays locked until confirmed
-  serverPending = [CONFIG.SHOP_YIELDS_X3_ID];
+  // Pending payment reported by Google Play
+  State.wipe();
+  Sys.init(State.defaults());
+  pending = [CONFIG.SHOP_YIELDS_X3_ID];
   const syncP = await Shop.sync({ loud: false });
-  ok("Shop: a pending payment reported by Play stays locked", syncP.ok === true && syncP.pending === true && Shop.owned() === false && Shop.status() === "pending" && Sys.yieldMult() === 1);
-  serverPending = [];
+  ok("Shop: a pending payment reported by Play stays off", syncP.ok === true && syncP.pending === true && Shop.active() === false && Shop.status() === "pending" && Sys.yieldMult() === 1);
+  pending = [];
 
-  // Failed check (offline): keep the cached unlock
-  listeners.purchaseUpdate({ status: "purchased", productId: CONFIG.SHOP_YIELDS_X3_ID });
+  // Offline / failed check keeps the running boost
+  credits = [CONFIG.SHOP_YIELDS_X3_ID];
+  await Shop.sync({ loud: false });
+  const beforeFail = Shop.until();
   failRestore = true;
   const sync3 = await Shop.sync({ loud: false });
-  ok("Shop: an offline check keeps the cached unlock", sync3.ok === false && Shop.owned() === true && Sys.yieldMult() === 3);
+  ok("Shop: a failed check keeps the running boost for offline play", sync3.ok === false && Shop.active() === true && Math.abs(Shop.until() - beforeFail) < 1 && Sys.yieldMult() === 3);
+  failRestore = false;
 
-  // Cancelled purchase does not unlock
+  // Cancelled purchase gives no boost
   State.wipe();
   Sys.init(State.defaults());
-  failRestore = false;
-  serverOwned = [];
-  await Shop.sync({ loud: false });
   const buy3 = await Shop.buy();
   listeners.purchaseUpdate({ status: "cancelled", productId: CONFIG.SHOP_YIELDS_X3_ID });
-  ok("Shop: cancelling the sheet leaves the game locked", buy3.ok === true && Shop.owned() === false && Shop.status() === "available" && Sys.yieldMult() === 1);
+  ok("Shop: cancelling the sheet leaves the game unboosted", buy3.ok === true && Shop.active() === false && Shop.status() === "available" && Sys.yieldMult() === 1);
+
+  // Expiry: 24h boost ends and yields return to x1
+  G.state.purchases.yieldsX3Until = Date.now() - 1;
+  ok("Shop: the boost ends when its 24 hours run out", Shop.active() === false && Sys.yieldMult() === 1 && Shop.left() === 0);
+  ok("Shop: duration formatting reads hours, minutes and seconds", Shop.fmtLeft(23 * HOUR + 12 * 60 * 1000) === "23h 12m" && Shop.fmtLeft(4 * 60 * 1000 + 5000) === "4m 05s" && Shop.fmtLeft(12000) === "12s");
 
   // Web build (no native plugin) cannot buy
   delete global.Capacitor;
@@ -1702,7 +1733,7 @@ async function runShopFlowChecks() {
   Sys.init(State.defaults());
   ok("Shop: web build detects no Play billing", Shop.nativeReady() === false);
   const webBuy = await Shop.buy();
-  ok("Shop: web build cannot start a purchase", webBuy.ok === false && webBuy.reason === "not-native" && Shop.owned() === false);
+  ok("Shop: web build cannot start a purchase", webBuy.ok === false && webBuy.reason === "not-native" && Shop.active() === false);
   State.wipe();
 }
 

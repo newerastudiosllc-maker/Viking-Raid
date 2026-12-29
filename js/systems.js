@@ -1971,14 +1971,23 @@
     return Sys.welcomeBoostLeft(now) > 0 ? 1 + CONFIG.WELCOME_BACK_BONUS : 1;
   };
 
-  // --- Paid unlock: Odin's Favor (x3 yields, Google Play purchase) ----
-  Sys.hasYieldsX3 = function () {
-    return !!(G.state && G.state.purchases && G.state.purchases.yieldsX3);
+  // --- Paid boost: Odin's Favor (24h x3 yields, Google Play purchase) --
+  Sys.yieldsX3Until = function () {
+    const v = G.state && G.state.purchases && Number(G.state.purchases.yieldsX3Until);
+    return isFinite(v) && v > 0 ? v : 0;
   };
-  // Triples gold, XP and rune yields. Stays 1 in the Weekly Challenge so
-  // every run and score stays fair.
-  Sys.yieldMult = function () {
-    if (!Sys.hasYieldsX3() || G.challengeActive) return 1;
+  Sys.hasYieldsX3 = function (now) {
+    const t = now != null ? now : Date.now();
+    return Sys.yieldsX3Until() > t;
+  };
+  Sys.yieldsX3Left = function (now) {
+    const t = now != null ? now : Date.now();
+    return Math.max(0, Sys.yieldsX3Until() - t);
+  };
+  // Triples gold, XP and rune yields while the 24h boost runs. Stays 1 in
+  // the Weekly Challenge so every run and score stays fair.
+  Sys.yieldMult = function (now) {
+    if (!Sys.hasYieldsX3(now) || G.challengeActive) return 1;
     return CONFIG.SHOP_YIELDS_X3_MULT || 3;
   };
 
@@ -1991,7 +2000,10 @@
     const seconds = capped / 1000;
     if (seconds < 10) return null;
     const d = ensureDerived();
-    const ym = Sys.yieldMult();
+    // Offline haul: x3 if the 24h boost is still running or was running when
+    // the player left (it ran out during the break).
+    const boostOn = Sys.hasYieldsX3(t) || Sys.yieldsX3Until() > (t - Math.max(0, offlineMs));
+    const ym = (boostOn && !G.challengeActive) ? (CONFIG.SHOP_YIELDS_X3_MULT || 3) : 1;
     const goal = (DATA.AWAY_GOAL_BY_ID && DATA.AWAY_GOAL_BY_ID[s.offlineGoal]) || DATA.AWAY_GOALS[0];
     const crew = d.crewDps * CONFIG.OFFLINE_EFFICIENCY;
     const rawGold = crew * seconds;

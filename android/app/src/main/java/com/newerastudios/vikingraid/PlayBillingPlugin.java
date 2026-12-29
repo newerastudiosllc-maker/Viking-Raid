@@ -2,12 +2,12 @@ package com.newerastudios.vikingraid;
 
 import android.app.Activity;
 
-import com.android.billingclient.api.AcknowledgePurchaseParams;
-import com.android.billingclient.api.AcknowledgePurchaseResponseListener;
 import com.android.billingclient.api.BillingClient;
 import com.android.billingclient.api.BillingClientStateListener;
 import com.android.billingclient.api.BillingFlowParams;
 import com.android.billingclient.api.BillingResult;
+import com.android.billingclient.api.ConsumeParams;
+import com.android.billingclient.api.ConsumeResponseListener;
 import com.android.billingclient.api.PendingPurchasesParams;
 import com.android.billingclient.api.ProductDetails;
 import com.android.billingclient.api.ProductDetailsResponseListener;
@@ -31,8 +31,10 @@ import java.util.List;
 /**
  * Google Play Billing bridge for Viking Raid.
  *
- * One-time in-app products only (no subscriptions). The JS side asks for
- * product details, starts the purchase sheet, and restores owned products.
+ * Consumable in-app products only (no subscriptions). Each finished purchase
+ * is consumed right away so it can be bought again; JS turns each consumed
+ * purchase into 24 hours of boosted yields. The JS side asks for product
+ * details, starts the purchase sheet, and restores unclaimed purchases.
  * Purchase results arrive through the "purchaseUpdate" event.
  */
 @CapacitorPlugin(name = "PlayBilling")
@@ -169,20 +171,28 @@ public class PlayBillingPlugin extends Plugin implements PurchasesUpdatedListene
         });
     }
 
-    private void acknowledge(String token) {
-        if (client == null || token == null) return;
+    // Consume a finished purchase so it can be bought again. Only report
+    // "purchased" once Google Play confirms the consume (the JS side then
+    // adds 24h). A failed consume stays unconsumed; the next restore retries.
+    private void consumeAndEmit(final Purchase p) {
+        List<String> products = p.getProducts();
+        final String pid = (products != null && !products.isEmpty()) ? products.get(0) : null;
         try {
-            AcknowledgePurchaseParams params = AcknowledgePurchaseParams.newBuilder()
-                    .setPurchaseToken(token)
+            ConsumeParams params = ConsumeParams.newBuilder()
+                    .setPurchaseToken(p.getPurchaseToken())
                     .build();
-            client.acknowledgePurchase(params, new AcknowledgePurchaseResponseListener() {
+            client.consumeAsync(params, new ConsumeResponseListener() {
                 @Override
-                public void onAcknowledgePurchaseResponse(BillingResult result) {
-                    // A failed acknowledgement is retried on the next restore.
+                public void onConsumeResponse(BillingResult result, String purchaseToken) {
+                    if (result.getResponseCode() == BillingClient.BillingResponseCode.OK) {
+                        emitResult("purchased", pid, null);
+                    } else {
+                        emitResult("error", pid, "Google Play could not finish the purchase. Tap Restore Purchase.");
+                    }
                 }
             });
         } catch (Exception e) {
-            // Keep playing; the next restore retries the acknowledgement.
+            emitResult("error", pid, "Could not finish the purchase. Tap Restore Purchase.");
         }
     }
 
@@ -191,8 +201,7 @@ public class PlayBillingPlugin extends Plugin implements PurchasesUpdatedListene
         String pid = (products != null && !products.isEmpty()) ? products.get(0) : null;
         int state = p.getPurchaseState();
         if (state == Purchase.PurchaseState.PURCHASED) {
-            if (!p.isAcknowledged()) acknowledge(p.getPurchaseToken());
-            emitResult("purchased", pid, null);
+            consumeAndEmit(p);
         } else if (state == Purchase.PurchaseState.PENDING) {
             emitResult("pending", pid, null);
         } else {
@@ -331,29 +340,60 @@ public class PlayBillingPlugin extends Plugin implements PurchasesUpdatedListene
                             call.resolve(errorObj(code, null));
                             return;
                         }
-                        JSONArray owned = new JSONArray();
-                        JSONArray pending = new JSONArray();
+                        final JSONArray credits = new JSONArray();
+                        final JSONArray pending = new JSONArray();
+                        final List<Purchase> toConsume = new ArrayList<>();
                         if (purchases != null) {
                             for (Purchase p : purchases) {
                                 List<String> prods = p.getProducts();
                                 if (prods == null) continue;
                                 if (p.getPurchaseState() == Purchase.PurchaseState.PURCHASED) {
-                                    if (!p.isAcknowledged()) acknowledge(p.getPurchaseToken());
-                                    for (String id : prods) owned.put(id);
+                                    toConsume.add(p);
                                 } else if (p.getPurchaseState() == Purchase.PurchaseState.PENDING) {
                                     for (String id : prods) pending.put(id);
                                 }
                             }
                         }
-                        JSObject o = new JSObject();
-                        o.put("ok", true);
-                        o.put("owned", owned);
-                        o.put("pending", pending);
-                        call.resolve(o);
+                        if (toConsume.isEmpty()) {
+                            finishRestore(call, credits, pending);
+                            return;
+                        }
+                        final int[] left = { toConsume.size() };
+                        for (final Purchase p : toConsume) {
+                            try {
+                                ConsumeParams cp = ConsumeParams.newBuilder()
+                                        .setPurchaseToken(p.getPurchaseToken())
+                                        .build();
+                                client.consumeAsync(cp, new ConsumeResponseListener() {
+                                    @Override
+                                    public void onConsumeResponse(BillingResult r, String token) {
+                                        if (r.getResponseCode() == BillingClient.BillingResponseCode.OK) {
+                                            List<String> prods = p.getProducts();
+                                            if (prods != null) {
+                                                for (String id : prods) credits.put(id);
+                                            }
+                                        }
+                                        left[0]--;
+                                        if (left[0] <= 0) finishRestore(call, credits, pending);
+                                    }
+                                });
+                            } catch (Exception e) {
+                                left[0]--;
+                                if (left[0] <= 0) finishRestore(call, credits, pending);
+                            }
+                        }
                     }
                 });
             }
         });
+    }
+
+    private static void finishRestore(PluginCall call, JSONArray credits, JSONArray pending) {
+        JSObject o = new JSObject();
+        o.put("ok", true);
+        o.put("credits", credits);
+        o.put("pending", pending);
+        call.resolve(o);
     }
 
     @Override
