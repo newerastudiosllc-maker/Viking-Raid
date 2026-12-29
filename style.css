@@ -164,7 +164,7 @@ button { font-family: inherit; cursor: pointer; border: none; color: inherit; ba
 }
 .ab-btn:active { transform: scale(0.92); }
 .ab-icon { font-size: 24px; filter: drop-shadow(0 1px 2px #000000); }
-.ab-art { position: absolute; top: -2px; right: -2px; bottom: -2px; left: -2px; width: calc(100% + 4px); height: calc(100% + 4px); object-fit: cover; border-radius: 50%; pointer-events: none; }
+.ab-btn .ab-art { position: absolute; top: -2px; right: -2px; bottom: -2px; left: -2px; width: calc(100% + 4px); height: calc(100% + 4px); object-fit: cover; border-radius: 50%; pointer-events: none; }
 .ab-btn .ab-lock, .ab-btn .ab-cd { z-index: 2; }
 .ab-lock {
   position: absolute; bottom: 3px; font-size: 9px; font-weight: 800; color: #ffffff;
@@ -308,7 +308,8 @@ button { font-family: inherit; cursor: pointer; border: none; color: inherit; ba
 .ab-info-list { display: flex; flex-direction: column; gap: 8px; padding-bottom: 10px; }
 .ab-info { display: flex; gap: 10px; padding: 8px 10px; border-radius: 10px; background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.06); }
 .ab-info.locked { opacity: 0.5; }
-.ab-info-icon { font-size: 22px; }
+.ab-info-icon { font-size: 22px; flex: 0 0 32px; display: flex; align-items: center; justify-content: center; }
+.ab-info-icon .ab-art { width: 32px; height: 32px; display: block; object-fit: contain; }
 .ab-info-desc { font-size: 11px; color: var(--muted); margin-top: 2px; }
 .muted { color: var(--muted); }
 
