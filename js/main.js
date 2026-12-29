@@ -135,10 +135,11 @@
     G.on("dailyLogin", function (d) {
       UI.toast("🎁 Day " + d.day + " login reward: +" + Render.formatNum(d.gold) + " gold" + (d.runes ? " +" + d.runes + " runes" : ""), 3000);
     });
-    G.on("retreat", function () {
+    G.on("retreat", function (d) {
       if (G.fx) G.fx.retreatFx();
       SFX.retreat();
-      UI.toast("⛵ Your longship retreated! Repair or reinforce.", 2600);
+      const lost = (d && d.lost) || 0;
+      UI.toast(lost ? "⛵ Driven back! You lost " + lost + " specialist" + (lost === 1 ? "" : "s") + "." : "⛵ Your longship retreated! Repair or reinforce.", 2800);
     });
     G.on("newRegion", function (reg) {
       UI.toast("🗺️ New region: " + DATA.regionName(reg));
@@ -230,8 +231,20 @@
     G.on("hire", function (e) {
       UI.refreshForge();
       const def = DATA.UNIT_BY_ID[e.id];
-      if (def) UI.toast("⚜️ Hired " + e.count + " " + def.name + "!");
+      if (!def) return;
+      const r = DATA.RARITY[e.best];
+      UI.toast("⚜️ Hired " + e.count + " " + def.name + (r ? " · best: " + r.glyph + " " + r.name : "") + "!", 2800);
     });
+    G.on("unitLost", function (e) {
+      const def = DATA.UNIT_BY_ID[e.id];
+      if (!def) return;
+      const r = DATA.RARITY[e.rarity] || DATA.RARITY[0];
+      const one = def.name.replace(/s$/, "");
+      UI.toast("☠ Your " + r.name + " " + one + " fell in battle!", 2600);
+      UI.refreshForge();
+    });
+    G.on("unitTrain", function () { UI.refreshForge(); });
+    G.on("unitBoost", function () { UI.refreshForge(); });
     G.on("routeChoice", function () { UI.showRouteChoice(); });
     G.on("route", function (rt) {
       if (rt.id !== "calm") UI.toast(rt.emoji + " " + rt.name + " — " + rt.flavor);

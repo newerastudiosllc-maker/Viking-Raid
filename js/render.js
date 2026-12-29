@@ -1287,7 +1287,7 @@
     const arrows = [];
     let ci = 0;
     for (const t of CREW_TYPES) {
-      if ((units[t.key] || 0) <= 0) continue;
+      if (Roster.count(units[t.key]) <= 0) continue;
       // compact spacing (12 crew pixels) keeps all three models on the deck
       // between the chieftain and a boss even on a 320px-wide phone
       let ccx = vx + cell * 16 + ci * crewCell * 12;

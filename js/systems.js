@@ -791,13 +791,14 @@
     const eq = computeEquipBonus();
     const powers = computeEquipPowers();
 
-    // warband specialists (crew units)
-    const u = s.units || {};
-    const unitCrewPct = (u.berserker || 0) * C.CREW_BERSERKER_CREW_PCT;
-    const unitTapPct = (u.archer || 0) * C.CREW_ARCHER_TAP_PCT;
-    const unitCrit = (u.archer || 0) * C.CREW_ARCHER_CRIT;
-    const shipDmgReduce = Math.min(C.CREW_SHIELD_REDUCE_CAP, (u.shieldmaiden || 0) * C.CREW_SHIELD_REDUCE);
-    const unitRegen = (u.shieldmaiden || 0) * C.CREW_SHIELD_REGEN;
+    // warband specialists (crew units): effective power = rarity × train level × rally boost
+    const wb = s.units || {};
+    const unitCrewPct = Roster.power(wb.berserker) * C.CREW_BERSERKER_CREW_PCT;
+    const unitTapPct = Roster.power(wb.archer) * C.CREW_ARCHER_TAP_PCT;
+    const unitCrit = Roster.power(wb.archer) * C.CREW_ARCHER_CRIT;
+    const shieldPower = Roster.power(wb.shieldmaiden);
+    const shipDmgReduce = Math.min(C.CREW_SHIELD_REDUCE_CAP, shieldPower * C.CREW_SHIELD_REDUCE);
+    const unitRegen = shieldPower * C.CREW_SHIELD_REGEN;
 
     const d = {
       statMul: statMul,
@@ -969,6 +970,11 @@
     s.shipHp -= hit;
     if (G.runtime) G.runtime.flash = Math.max(G.runtime.flash || 0, 0.45);
     G.emit("bossHeavy", { village: v, dmg: hit });
+    // A landed heavy strike can cost the warband one specialist.
+    if (Sys.totalUnits() > 0) {
+      const roll = G.rng || Math.random;
+      if (roll() < CONFIG.UNIT_LOSS_BOSS_HEAVY) Sys.loseRandomUnit();
+    }
     return false;
   };
 
@@ -1076,6 +1082,12 @@
   Sys.tick = function (dt) {
     if (G.paused) return;
     const rt = G.runtime;
+    // expire finished Rally boosts about once a second
+    const nowMs = Date.now();
+    if (!G._boostCheckAt || nowMs - G._boostCheckAt >= 1000) {
+      G._boostCheckAt = nowMs;
+      if (Sys.clearExpiredBoosts) Sys.clearExpiredBoosts(nowMs);
+    }
     // hit-stop: freeze simulation briefly for impact weight
     if (rt && rt.hitstop > 0) {
       rt.hitstop = Math.max(0, rt.hitstop - dt);
@@ -1443,7 +1455,7 @@
     s.stats = { str: 0, led: 0, vit: 0, fot: 0 };
     s.upgrades = {};
     DATA.UPGRADES.forEach(function (u) { s.upgrades[u.id] = 0; });
-    s.units = { berserker: 0, archer: 0, shieldmaiden: 0 };
+    s.units = State.freshUnits();
     s.route = "calm";
     s.oath = "none";
     if (s.rival) s.rival.duelRegion = -1;
@@ -1546,6 +1558,8 @@
   Sys.onRetreat = function () {
     const s = G.state;
     s.shipHp = G.derived.shipMaxHp * 0.6;
+    // A retreat costs the warband a share of its specialists.
+    const lostUnits = Sys.loseUnitsFraction(CONFIG.UNIT_LOSS_PER_RETREAT);
     const dv = G.village;
     if (dv && dv.isDuel) {
       // The ambush is spent for this region; the village you left waits again.
@@ -1553,14 +1567,14 @@
       s.rival.duelRegion = dv.region;
       Sys.addChronicle(Sys.rival().name + " broke your duel and drove the warband back (Region " + (dv.region + 1) + ")");
       Sys.setVillage(dv.region, dv.index);
-      G.emit("retreat");
+      G.emit("retreat", { lost: lostUnits.length });
       return;
     }
     if (G.village) {
       G.village.hp = G.village.maxHp; // must re-defeat
       G.village.hitFlash = 0;
     }
-    G.emit("retreat");
+    G.emit("retreat", { lost: lostUnits.length });
   };
 
   // --- Instant repair (gold) ---------------------------------------
@@ -1642,20 +1656,49 @@
   };
 
   // --- Warband specialists (crew units) ----------------------------
+  // Each unit type is a Roster entry (see roster.js): counts per rarity
+  // tier, a Train level and a temporary Rally boost. Units can be lost in
+  // battle. The same Roster functions can back other collections later.
+  function unitEntry(id) {
+    const s = G.state;
+    if (!s.units) s.units = {};
+    const e = Roster.entry(s.units[id]);
+    s.units[id] = e;
+    return e;
+  }
+  function unitEntryRead(id, state) {
+    const s = state || G.state;
+    return Roster.entry(s && s.units && s.units[id]);
+  }
+  Sys.unitCount = function (id, state) { return Roster.count(unitEntryRead(id, state)); };
+  Sys.unitPower = function (id, state, now) { return Roster.power(unitEntryRead(id, state), now); };
+  Sys.unitLevel = function (id, state) { return unitEntryRead(id, state).level; };
+  Sys.unitTiers = function (id, state) { return unitEntryRead(id, state).tiers.slice(); };
+
   Sys.unitCost = function (id, count) {
     const def = DATA.UNIT_BY_ID[id];
     return F.upgradeCost(def.baseCost, def.growth, count);
   };
 
   Sys.unitUnlocked = function (id) {
-    return G.state.level >= DATA.UNIT_BY_ID[id].unlockLevel;
+    const def = DATA.UNIT_BY_ID[id];
+    return !!def && G.state.level >= def.unlockLevel;
+  };
+
+  // Better rarity odds as the saga grows: regions reached + bosses defeated.
+  Sys.unitLuck = function (state) {
+    const s = state || G.state;
+    if (!s) return 0;
+    const regionLuck = (s.highestRegion || 0) * CONFIG.UNIT_RARITY_LUCK_REGION;
+    const bossLuck = Math.min(0.2, ((s.totals && s.totals.bosses) || 0) * CONFIG.UNIT_RARITY_LUCK_BOSS);
+    return Math.min(1, regionLuck + bossLuck);
   };
 
   // how many of a unit we can hire with current gold (max `cap`)
   Sys.unitMaxAffordable = function (id, cap) {
     const s = G.state;
     const def = DATA.UNIT_BY_ID[id];
-    let n = (s.units && s.units[id]) || 0;
+    let n = Sys.unitCount(id);
     let gold = s.gold;
     let count = 0;
     cap = cap || 100000;
@@ -1669,6 +1712,7 @@
     return { count: count, spent: s.gold - gold, nextCost: F.upgradeCost(def.baseCost, def.growth, n) };
   };
 
+  // Acquire: every hire rolls a rarity tier (luck improves with progress).
   Sys.hireUnit = function (id, qty) {
     const s = G.state;
     const def = DATA.UNIT_BY_ID[id];
@@ -1676,17 +1720,130 @@
     const aff = Sys.unitMaxAffordable(id, qty === "max" ? 100000 : qty || 1);
     if (aff.count <= 0) return false;
     s.gold -= aff.spent;
-    if (!s.units) s.units = {};
-    s.units[id] = (s.units[id] || 0) + aff.count;
+    const e = unitEntry(id);
+    const roll = G.rng || Math.random;
+    const luck = Sys.unitLuck();
+    const rolled = [0, 0, 0, 0, 0, 0];
+    let best = 0;
+    for (let i = 0; i < aff.count; i++) {
+      const r = Roster.rollRarity(roll, luck);
+      Roster.add(e, r, 1);
+      rolled[r] += 1;
+      if (r > best) best = r;
+    }
+    Sys.lastHire = { id: id, count: aff.count, best: best, rolled: rolled };
     Sys.daily("hires", aff.count);
     G.dirty = true;
-    G.emit("hire", { id: id, count: aff.count });
+    G.emit("hire", { id: id, count: aff.count, best: best });
     return true;
   };
 
   Sys.totalUnits = function () {
-    const u = G.state.units || {};
-    return (u.berserker || 0) + (u.archer || 0) + (u.shieldmaiden || 0);
+    const s = G.state;
+    let total = 0;
+    DATA.UNITS.forEach(function (def) { total += Roster.count(s.units && s.units[def.id]); });
+    return total;
+  };
+
+  // Upgrade: Train raises one unit type's level (+10% power per level).
+  Sys.unitTrainCost = function (id) {
+    const def = DATA.UNIT_BY_ID[id];
+    if (!def) return Infinity;
+    const e = unitEntryRead(id);
+    return Math.ceil(def.baseCost * CONFIG.UNIT_TRAIN_BASE_MULT * Math.pow(CONFIG.UNIT_TRAIN_GROWTH, Math.max(0, e.level - 1)));
+  };
+  Sys.unitTrainMaxed = function (id) { return unitEntryRead(id).level >= CONFIG.UNIT_TRAIN_MAX; };
+  Sys.unitTrain = function (id) {
+    const s = G.state;
+    if (!DATA.UNIT_BY_ID[id] || !Sys.unitUnlocked(id)) return false;
+    const e = unitEntry(id);
+    if (Roster.count(e) <= 0) return false;
+    if (e.level >= CONFIG.UNIT_TRAIN_MAX) return false;
+    const cost = Sys.unitTrainCost(id);
+    if (s.gold < cost) return false;
+    s.gold -= cost;
+    e.level += 1;
+    G.dirty = true;
+    G.emit("unitTrain", { id: id, level: e.level });
+    return true;
+  };
+
+  // Boost: Rally doubles that unit type's power for 10 minutes.
+  Sys.unitBoostCost = function (id) {
+    if (!DATA.UNIT_BY_ID[id]) return Infinity;
+    const n = Sys.unitCount(id);
+    return Math.max(50, Math.ceil(Sys.unitCost(id, n) * CONFIG.UNIT_BOOST_COST_MULT));
+  };
+  Sys.unitBoostLeft = function (id, now) {
+    return Roster.boostLeft(unitEntryRead(id), now);
+  };
+  Sys.unitBoost = function (id) {
+    const s = G.state;
+    if (!DATA.UNIT_BY_ID[id] || !Sys.unitUnlocked(id)) return false;
+    const e = unitEntry(id);
+    if (Roster.count(e) <= 0) return false;
+    if (Roster.isBoosted(e)) return false;
+    const cost = Sys.unitBoostCost(id);
+    if (s.gold < cost) return false;
+    s.gold -= cost;
+    Roster.boost(e, CONFIG.UNIT_BOOST_MS);
+    G.dirty = true;
+    G.emit("unitBoost", { id: id, until: e.boostUntil });
+    return true;
+  };
+
+  // Drop a finished Rally boost so recompute stops doubling the power.
+  Sys.clearExpiredBoosts = function (now) {
+    const s = G.state;
+    if (!s || !s.units) return 0;
+    const t = now == null ? Date.now() : now;
+    let changed = 0;
+    DATA.UNITS.forEach(function (def) {
+      const raw = s.units[def.id];
+      if (raw && typeof raw === "object" && raw.boostUntil > 0 && raw.boostUntil <= t) {
+        raw.boostUntil = 0;
+        changed++;
+      }
+    });
+    if (changed) G.dirty = true;
+    return changed;
+  };
+
+  // Losses: one random living specialist falls (weighted across types/rarities).
+  Sys.loseRandomUnit = function () {
+    const s = G.state;
+    let total = 0;
+    DATA.UNITS.forEach(function (def) { total += Roster.count(s.units && s.units[def.id]); });
+    if (total <= 0) return null;
+    const roll = G.rng || Math.random;
+    let pick = Math.floor(roll() * total);
+    let id = null;
+    for (let i = 0; i < DATA.UNITS.length; i++) {
+      const def = DATA.UNITS[i];
+      const n = Roster.count(s.units && s.units[def.id]);
+      if (pick < n) { id = def.id; break; }
+      pick -= n;
+    }
+    if (!id) return null;
+    const e = unitEntry(id);
+    const rarity = Roster.take(e, roll);
+    if (rarity < 0) return null;
+    G.dirty = true;
+    G.emit("unitLost", { id: id, rarity: rarity });
+    return { id: id, rarity: rarity };
+  };
+  // Lose a share of the warband (retreat). Returns the list of losses.
+  Sys.loseUnitsFraction = function (frac) {
+    const out = [];
+    const total = Sys.totalUnits();
+    if (total <= 0) return out;
+    const count = Math.max(1, Math.ceil(total * Math.max(0, Number(frac) || 0)));
+    for (let i = 0; i < count && i < total; i++) {
+      const lost = Sys.loseRandomUnit();
+      if (!lost) break;
+      out.push(lost);
+    }
+    return out;
   };
 
   // --- Abilities ---------------------------------------------------
@@ -1759,7 +1916,7 @@
     s.stats = { str: 0, led: 0, vit: 0, fot: 0 };
     s.upgrades = {};
     DATA.UPGRADES.forEach((u) => (s.upgrades[u.id] = 0));
-    s.units = { berserker: 0, archer: 0, shieldmaiden: 0 };
+    s.units = State.freshUnits();
     s.route = "calm";
     s.oath = "none";
     if (s.rival) s.rival.duelRegion = -1;

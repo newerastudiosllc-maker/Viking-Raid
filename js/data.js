@@ -354,8 +354,8 @@
       { id: "rich",       name: "Dragon's Hoard",       icon: "🪙", desc: "Earn 1,000,000 total gold.",      check: (s) => s.totals.goldEarned >= 1e6, reward: { runes: 20 } },
       { id: "saga_1",     name: "A New Saga",           icon: "🌀", desc: "Prestige for the first time.",    check: (s) => s.saga.totalEarned > 0,     reward: { shards: 3 } },
       { id: "combo_50",   name: "Fury Unleashed",       icon: "⚡", desc: "Reach a 50-hit combo.",           check: (s) => (s.totals.maxCombo || 0) >= 50, reward: { runes: 12 } },
-      { id: "warband_10", name: "Growing Warband",      icon: "🪓", desc: "Hire 10 specialists.",            check: (s) => { const u = s.units || {}; return ((u.berserker||0)+(u.archer||0)+(u.shieldmaiden||0)) >= 10; }, reward: { runes: 10 } },
-      { id: "warband_100",name: "Legion of the North",  icon: "⚜️", desc: "Hire 100 specialists.",           check: (s) => { const u = s.units || {}; return ((u.berserker||0)+(u.archer||0)+(u.shieldmaiden||0)) >= 100; }, reward: { shards: 5 } },
+      { id: "warband_10", name: "Growing Warband",      icon: "🪓", desc: "Hire 10 specialists.",            check: (s) => { const u = s.units || {}; return (Roster.count(u.berserker) + Roster.count(u.archer) + Roster.count(u.shieldmaiden)) >= 10; }, reward: { runes: 10 } },
+      { id: "warband_100",name: "Legion of the North",  icon: "⚜️", desc: "Hire 100 specialists.",           check: (s) => { const u = s.units || {}; return (Roster.count(u.berserker) + Roster.count(u.archer) + Roster.count(u.shieldmaiden)) >= 100; }, reward: { shards: 5 } },
       { id: "storm_5",    name: "Storm Chaser",         icon: "🌊", desc: "Brave the Storm Strait 5 times.", check: (s) => ((s.routeStats && s.routeStats.storm) || 0) >= 5, reward: { runes: 12 } },
       { id: "cursed_5",   name: "Grave Robber",         icon: "🧭", desc: "Dare the Cursed Channel 5 times.", check: (s) => ((s.routeStats && s.routeStats.cursed) || 0) >= 5, reward: { shards: 4 } },
       { id: "cache_5",    name: "Treasure Hunter",      icon: "💰", desc: "Plunder 5 treasure caches.",      check: (s) => ((s.totals && s.totals.caches) || 0) >= 5, reward: { runes: 10 } },
@@ -441,8 +441,8 @@
       { id: "cache", icon: "💰", title: "Hidden Hoard", text: "Two villages in every region hide a treasure cache. The Saga Chart shows the way. This chapter also reveals the Weekly Challenge.", goal: "Plunder a treasure cache", reward: { runes: 8 },
         check: (s) => (s.totals.caches || 0) >= 1, progress: (s) => Math.min(1, (s.totals.caches || 0) / 1) },
       { id: "warband", icon: "⚜️", title: "Raise the Warband", text: "Hire specialists in the Forge tab — Berserkers, Archers, and Shieldmaidens reshape your build.", goal: "Hire your first specialist", reward: { goldFactor: 10 },
-        check: (s) => (((s.units && s.units.berserker) || 0) + ((s.units && s.units.archer) || 0) + ((s.units && s.units.shieldmaiden) || 0)) >= 1,
-        progress: (s) => ((((s.units && s.units.berserker) || 0) + ((s.units && s.units.archer) || 0) + ((s.units && s.units.shieldmaiden) || 0)) >= 1 ? 1 : 0) },
+        check: (s) => { const u = (s && s.units) || {}; return (Roster.count(u.berserker) + Roster.count(u.archer) + Roster.count(u.shieldmaiden)) >= 1; },
+        progress: (s) => { const u = (s && s.units) || {}; return (Roster.count(u.berserker) + Roster.count(u.archer) + Roster.count(u.shieldmaiden)) >= 1 ? 1 : 0; } },
       { id: "sail", icon: "🌀", title: "Set Sail", text: "Conquer Region 3, then Set Sail to earn Saga Shards and permanent boons. This chapter reveals Valhalla.", goal: "Prestige once", reward: { runes: 12 },
         check: (s) => ((s.saga && s.saga.totalEarned) || 0) > 0, progress: (s) => Math.min(1, (s.highestRegion || 0) / CONFIG.SAGA_MIN_REGION) },
       { id: "weekly", icon: "🏁", title: "Weekly Saga", text: "The Weekly Saga Challenge gives everyone the same start. Finish a run, then paste a friend's score code to race them.", goal: "Play a Weekly Challenge run", reward: { shards: 2 },
@@ -567,6 +567,7 @@
 
     // --- What's New: shown once to returning players after an update ---
     WHATS_NEW: [
+      { icon: "⚔️", title: "Warband rosters", text: "Specialists now come in six rarity tiers. Hires roll their rarity, Train raises power, Rally doubles it for 10 minutes, and specialists can fall in battle." },
       { icon: "🎨", title: "Profile Colors", text: "Settings → Profile Colors changes the colours of your whole game. Pick Black & White at once, and unlock five more palettes by playing." },
       { icon: "📖", title: "Summary tab", text: "A new Summary tab shows what Viking Raid is about, how your saga is going, and your next goal." },
       { icon: "🎨", title: "New title screen", text: "The title screen is now black, gold and white." },

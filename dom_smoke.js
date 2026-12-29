@@ -39,7 +39,7 @@ let errors = [];
 window.addEventListener("error", (e) => errors.push("window.error: " + (e.error ? e.error.stack : e.message)));
 
 // ---- inject scripts in order ----
-const files = ["js/config.js", "js/data.js", "js/state.js", "js/systems.js", "js/render.js", "js/audio.js", "js/notify.js", "js/cloud.js", "js/ui.js", "js/back.js", "js/update.js", "js/build-info.js", "js/app-update.js", "js/main.js"];
+const files = ["js/config.js", "js/roster.js", "js/data.js", "js/state.js", "js/systems.js", "js/render.js", "js/audio.js", "js/notify.js", "js/cloud.js", "js/ui.js", "js/back.js", "js/update.js", "js/build-info.js", "js/app-update.js", "js/main.js"];
 for (const f of files) {
   const s = window.document.createElement("script");
   s.textContent = fs.readFileSync(f, "utf8");
@@ -243,13 +243,48 @@ check("hire button hires a unit", () => {
   const btn = doc.querySelector('#unitList .unit[data-unit="berserker"] [data-hire]');
   if (!btn) throw new Error("no hire button");
   btn.dispatchEvent(new window.Event("click", { bubbles: true }));
-  if ((G().state.units.berserker || 0) < 1) throw new Error("berserker not hired");
+  if (window.Sys.unitCount("berserker") < 1) throw new Error("berserker not hired");
 });
 
 check("unit count shown after hire", () => {
   window.UI.refreshForge();
   const cnt = doc.querySelector('#unitList .unit[data-unit="berserker"] [data-count]');
   if (!cnt || cnt.textContent.indexOf("×") < 0 || cnt.textContent === "×0") throw new Error("count not updated: " + (cnt && cnt.textContent));
+});
+
+check("warband roster: rarity badges, train and rally buttons work", () => {
+  const st = G().state;
+  const origGold = st.gold, origLevel = st.level;
+  st.level = 20; st.gold = 1e9; window.G.dirty = true;
+  st.units.berserker = { tiers: [0, 0, 2, 0, 0, 1], level: 1, boostUntil: 0 };
+  window.UI.refreshForge();
+  const card = doc.querySelector('#unitList .unit[data-unit="berserker"]');
+  try {
+    const tiers = card.querySelector("[data-tiers]").textContent;
+    if (tiers.indexOf("Rare") < 0 || tiers.indexOf("Mythic") < 0) throw new Error("rarity badges missing: " + tiers);
+    if (card.querySelector("[data-train-lv]").textContent.indexOf("Lv 1") < 0) throw new Error("train level missing: " + card.querySelector("[data-train-lv]").textContent);
+    const trainBtn = card.querySelector("[data-train]");
+    trainBtn.dispatchEvent(new window.Event("click", { bubbles: true }));
+    if (window.Sys.unitLevel("berserker") !== 2) throw new Error("train click did not level up: " + window.Sys.unitLevel("berserker"));
+    window.UI.refreshForge();
+    const boostBtn = card.querySelector("[data-boost]");
+    boostBtn.dispatchEvent(new window.Event("click", { bubbles: true }));
+    if (!(st.units.berserker.boostUntil > Date.now())) throw new Error("boost click did not start rally");
+    window.UI.refreshForge();
+    if (!card.classList.contains("boosted")) throw new Error("boosted card style missing");
+    if (boostBtn.querySelector(".ub").textContent.indexOf("×2") < 0) throw new Error("rally timer missing: " + boostBtn.querySelector(".ub").textContent);
+    if (!boostBtn.disabled) throw new Error("rally button should be disabled while active");
+    const before = window.Sys.unitCount("berserker");
+    window.Sys.loseRandomUnit();
+    window.UI.refreshForge();
+    if (window.Sys.unitCount("berserker") !== before - 1) throw new Error("loss did not remove a unit");
+    if (card.querySelector("[data-count]").textContent !== "×" + (before - 1)) throw new Error("count not updated after loss: " + card.querySelector("[data-count]").textContent);
+  } finally {
+    st.units.berserker = window.Roster.empty();
+    st.gold = origGold; st.level = origLevel;
+    window.G.dirty = true;
+    window.UI.refreshForge();
+  }
 });
 
 check("locked unit shows unlock level", () => {

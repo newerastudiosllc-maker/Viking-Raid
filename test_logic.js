@@ -11,7 +11,7 @@ global.localStorage = {
 const fs = require("fs");
 const vm = require("vm");
 function load(f) { vm.runInThisContext(fs.readFileSync(f, "utf8"), { filename: f }); }
-["js/config.js", "js/data.js", "js/state.js", "js/systems.js", "js/build-info.js", "js/app-update.js"].forEach(load);
+["js/config.js", "js/roster.js", "js/data.js", "js/state.js", "js/systems.js", "js/build-info.js", "js/app-update.js"].forEach(load);
 
 let pass = 0, fail = 0;
 function ok(name, cond) { if (cond) { pass++; console.log("  ✓ " + name); } else { fail++; console.log("  ✗ FAIL: " + name); } }
@@ -221,7 +221,7 @@ function der() { Sys.recompute(); return G.derived; }
   const d0 = der();
   const crew0 = d0.crewDps, tap0 = d0.tapDmg, crit0 = d0.critChance, reduce0 = d0.shipDmgReduce || 0;
   ok("hire berserker succeeds", Sys.hireUnit("berserker", 10) === true);
-  ok("berserker count tracked", s.units.berserker === 10);
+  ok("berserker count tracked", Sys.unitCount("berserker") === 10 && Array.isArray(s.units.berserker.tiers));
   ok("berserkers boost crew dps", der().crewDps > crew0);
   ok("hire archer boosts tap+crit", (function () {
     Sys.hireUnit("archer", 10);
@@ -255,10 +255,122 @@ function der() { Sys.recompute(); return G.derived; }
     if (!healed) { // heal not exported; go through import/export
       const code = State.exportCode(old);
       const imp = State.importCode(code);
-      return imp && imp.units && imp.units.berserker === 0;
+      return imp && imp.units && Roster.count(imp.units.berserker) === 0;
     }
-    return healed.units && healed.units.berserker === 0;
+    return healed.units && Roster.count(healed.units.berserker) === 0;
   })());
+})();
+
+console.log("\n== Warband roster: rarity, train, rally, losses ==");
+(function () {
+  // Generic Roster helpers (reusable for other collections)
+  ok("Roster: empty entry shape", JSON.stringify(Roster.empty()) === '{"tiers":[0,0,0,0,0,0],"level":1,"boostUntil":0}');
+  ok("Roster: numbers read as Common units", Roster.count(7) === 7 && Roster.entry(5).tiers[0] === 5 && Roster.bestTier(5) === 0);
+  ok("Roster: junk heals to an empty entry", Roster.count(null) === 0 && Roster.count("x") === 0 && Roster.entry({ tiers: [1, "a", -5], level: 0, boostUntil: -1 }).level === 1);
+  const ge = Roster.empty();
+  Roster.add(ge, 2, 3); Roster.add(ge, 4, 1);
+  ok("Roster: add and count by tier", Roster.count(ge) === 4 && ge.tiers[2] === 3 && Roster.bestTier(ge) === 4);
+  ok("Roster: power weights rarity", Math.abs(Roster.power(ge) - (3 * Roster.RARITY_MULT[2] + Roster.RARITY_MULT[4])) < 1e-9);
+  ok("Roster: rarity roll respects odds and luck", Roster.rollRarity(function () { return 0; }, 0) === 0 && Roster.rollRarity(function () { return 0.999; }, 0) === 5 && Roster.rollRarity(function () { return 0.8; }, 0) === 1 && Roster.rollRarity(function () { return 0.8; }, 1) === 2);
+  const te = Roster.empty(); Roster.add(te, 1, 2); Roster.add(te, 3, 1);
+  ok("Roster: take removes one weighted by tier", Roster.take(te, function () { return 0.99; }) === 3 && Roster.count(te) === 2 && Roster.take(Roster.empty(), Math.random) === -1);
+
+  // Hire rolls a rarity per unit
+  State.wipe();
+  const s = State.defaults();
+  s.level = 20; s.gold = 1e9;
+  Sys.init(s);
+  G.rng = function () { return 0; };
+  ok("hire rolls a rarity per unit (Common with low rolls)", Sys.hireUnit("berserker", 5) === true && Sys.unitCount("berserker") === 5 && Sys.unitTiers("berserker")[0] === 5 && Sys.lastHire.best === 0);
+  ok("hire reports the best rarity rolled", Sys.lastHire.count === 5 && Array.isArray(Sys.lastHire.rolled) && Sys.lastHire.rolled[0] === 5);
+  G.rng = function () { return 0.999; };
+  Sys.hireUnit("archer", 1);
+  ok("a high roll hires a Mythic unit", Sys.unitCount("archer") === 1 && Sys.unitTiers("archer")[5] === 1 && Sys.lastHire.best === 5);
+
+  // Rarity and luck change power and odds
+  State.wipe();
+  const s2 = State.defaults(); s2.level = 20; s2.gold = 1e9; Sys.init(s2);
+  s2.units.berserker = { tiers: [1, 0, 0, 0, 0, 0], level: 1, boostUntil: 0 }; Sys.recompute(); const commonCrew = G.derived.crewDps; const commonPower = Sys.unitPower("berserker");
+  s2.units.berserker = { tiers: [0, 0, 1, 0, 0, 0], level: 1, boostUntil: 0 }; Sys.recompute(); const rareCrew = G.derived.crewDps; const rarePower = Sys.unitPower("berserker");
+  ok("higher rarity gives more crew power", rareCrew > commonCrew && Math.abs(rarePower / commonPower - 1.7) < 1e-9);
+  ok("rarity luck grows with regions and bosses", Sys.unitLuck(s2) === 0 && (function () { s2.highestRegion = 2; s2.totals.bosses = 5; return Sys.unitLuck(s2) > 0.2; })());
+
+  // Train (upgrade)
+  s2.units.berserker = { tiers: [1, 0, 0, 0, 0, 0], level: 1, boostUntil: 0 }; s2.gold = 1e9; Sys.recompute(); const crewLv1 = G.derived.crewDps;
+  const trainCost = Sys.unitTrainCost("berserker");
+  ok("train costs gold and adds a level", Sys.unitTrain("berserker") === true && Sys.unitLevel("berserker") === 2 && s2.gold < 1e9 && Sys.unitTrainCost("berserker") > trainCost);
+  Sys.recompute();
+  const lv2Power = Sys.unitPower("berserker");
+  Sys.init(s2); s2.level = 20; s2.gold = 1e9; Sys.recompute();
+  const lv1Power = Roster.power({ tiers: [1, 0, 0, 0, 0, 0], level: 1, boostUntil: 0 });
+  ok("train level raises crew power", G.derived.crewDps > crewLv1 && Math.abs(lv2Power / lv1Power - 1.1) < 1e-9);
+  ok("train refuses without gold", (function () { s2.gold = 0; return Sys.unitTrain("berserker") === false; })());
+  ok("train refuses with no units", (function () { State.wipe(); const z = State.defaults(); z.level = 20; z.gold = 1e9; Sys.init(z); return Sys.unitTrain("berserker") === false; })());
+  Sys.init(s2); s2.level = 20; s2.gold = 1e9;
+  s2.units.berserker = { tiers: [1, 0, 0, 0, 0, 0], level: CONFIG.UNIT_TRAIN_MAX, boostUntil: 0 };
+  ok("train stops at the level cap", Sys.unitTrainMaxed("berserker") === true && Sys.unitTrain("berserker") === false);
+
+  // Rally (boost)
+  State.wipe();
+  const s3 = State.defaults(); s3.level = 20; s3.gold = 1e9; Sys.init(s3);
+  s3.units.berserker = { tiers: [10, 0, 0, 0, 0, 0], level: 1, boostUntil: 0 }; Sys.recompute(); const crewBase = G.derived.crewDps; const basePower = Sys.unitPower("berserker");
+  const boostCost = Sys.unitBoostCost("berserker");
+  ok("rally costs gold and sets a boost timer", Sys.unitBoost("berserker") === true && Sys.unitBoostLeft("berserker") > 0 && s3.gold < 1e9 && boostCost >= 50);
+  Sys.recompute();
+  ok("rally doubles the unit power", Math.abs(Sys.unitPower("berserker") / basePower - 2) < 1e-9 && G.derived.crewDps > crewBase);
+  ok("rally cannot be bought twice while active", Sys.unitBoost("berserker") === false);
+  const be = s3.units.berserker;
+  be.boostUntil = Date.now() - 1;
+  ok("Roster.power drops after the rally ends", Math.abs(Roster.power(be) - 10) < 1e-9);
+  ok("expired rally is cleared and power returns to normal", Sys.clearExpiredBoosts() === 1 && be.boostUntil === 0 && (Sys.recompute(), Math.abs(G.derived.crewDps / crewBase - 1) < 1e-6));
+  ok("rally refuses with no units", (function () { State.wipe(); const z = State.defaults(); z.level = 20; z.gold = 1e9; Sys.init(z); return Sys.unitBoost("berserker") === false; })());
+
+  // Losses
+  State.wipe();
+  const s4 = State.defaults(); s4.level = 20; s4.gold = 1e9; Sys.init(s4);
+  G.rng = function () { return 0; };
+  Sys.hireUnit("berserker", 8); Sys.hireUnit("archer", 2);
+  ok("warband starts with 10 units", Sys.totalUnits() === 10);
+  let lostEv = null; G.on("unitLost", function (e) { lostEv = e; });
+  const lost1 = Sys.loseRandomUnit();
+  ok("a random unit can be lost", !!lost1 && Sys.totalUnits() === 9 && !!lostEv && lostEv.id === lost1.id && lostEv.rarity === lost1.rarity);
+  const lostMany = Sys.loseUnitsFraction(CONFIG.UNIT_LOSS_PER_RETREAT);
+  ok("a retreat share loses a fifth of the warband", lostMany.length === 2 && Sys.totalUnits() === 7);
+  s4.units.berserker = { tiers: [0, 1, 0, 0, 0, 0], level: 1, boostUntil: 0 }; s4.units.archer = Roster.empty();
+  G.rng = function () { return 0; };
+  const lostRare = Sys.loseRandomUnit();
+  ok("loss takes the unit from its rarity tier", !!lostRare && lostRare.rarity === 1 && Sys.totalUnits() === 0 && Sys.loseRandomUnit() === null && Sys.loseUnitsFraction(0.2).length === 0);
+
+  // Battle hooks: boss heavy strike and retreat
+  State.wipe();
+  const s5 = State.defaults(); s5.level = 20; Sys.init(s5);
+  s5.units.berserker = { tiers: [5, 0, 0, 0, 0, 0], level: 1, boostUntil: 0 };
+  G.rng = function () { return 0; };
+  const bv = { isBoss: true, tell: 0, braced: false, dps: 10, fury: false, region: 0, index: CONFIG.BOSS_INDEX, hp: 1000, maxHp: 1000 };
+  G.village = bv; s5.shipHp = 100;
+  Sys.bossHeavy(bv);
+  ok("a landed boss heavy strike can fell one specialist", Sys.totalUnits() === 4);
+  bv.braced = true; s5.shipHp = 100;
+  Sys.bossHeavy(bv);
+  ok("a braced heavy strike loses no specialists", Sys.totalUnits() === 4);
+  G.village = null;
+  Sys.onRetreat();
+  ok("a retreat costs a share of the warband", Sys.totalUnits() === 3);
+
+  // Resets and migration
+  ok("prestige reset makes fresh roster entries", (function () {
+    State.wipe();
+    const z = State.defaults(); z.level = 30; z.highestRegion = 99; z.saga.totalEarned = 50; Sys.init(z);
+    z.units.berserker = { tiers: [0, 2, 0, 0, 0, 0], level: 3, boostUntil: 0 };
+    if (!Sys.canPrestige()) return false;
+    Sys.doPrestige();
+    return Sys.totalUnits() === 0 && Array.isArray(z.units.berserker.tiers) && z.units.berserker.level === 1;
+  })());
+  const oldV1 = State.heal({ meta: { saveVersion: 1, createdAt: 1 }, units: { berserker: 12, archer: 0, shieldmaiden: 2 } });
+  ok("version-1 saves move unit counts into Common rosters", oldV1.units.berserker.tiers[0] === 12 && oldV1.units.shieldmaiden.tiers[0] === 2 && oldV1.meta.saveVersion === State.SAVE_VERSION);
+  const healedRoster = State.heal({ units: { berserker: { tiers: [0, 0, 2, 0, 0, 1], level: 6, boostUntil: 123456 } } }).units.berserker;
+  ok("roster entries survive a save round-trip", healedRoster.tiers[2] === 2 && healedRoster.tiers[5] === 1 && healedRoster.level === 6 && healedRoster.boostUntil === 123456);
+  G.rng = null;
 })();
 
 console.log("\n== Expedition routes ==");
@@ -541,7 +653,7 @@ console.log("\n== Valhalla Ascension (meta-prestige) ==");
   ok("ascend succeeds", Sys.ascend() === true);
   ok("marks granted", s.valhalla.marks === 3 && s.valhalla.totalMarks === 3 && s.valhalla.ascensions === 1);
   ok("saga burned down", s.saga.shards === 0 && (s.saga.upgrades.steel || 0) === 0);
-  ok("run fully reset", s.level === 1 && s.gold === 0 && s.region === 0 && s.units.berserker === 0);
+  ok("run fully reset", s.level === 1 && s.gold === 0 && s.region === 0 && Sys.unitCount("berserker") === 0);
   ok("no double-dip: marks need fresh shards", Sys.marksAvailable() === 0);
   // boons
   const tap0 = (function () { Sys.recompute(); return G.derived.tapDmg; })();

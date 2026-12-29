@@ -1164,3 +1164,17 @@ body.text-large .toast { font-size: 13px !important; }
 .color-swatch i:nth-child(1) { background: var(--c1, var(--pal-gold)); }
 .color-swatch i:nth-child(2) { background: var(--c2, var(--pal-gold-soft)); }
 .color-swatch i:nth-child(3) { background: var(--c3, var(--pal-bg2)); }
+
+/* ===================== WARBAND ROSTER ===================== */
+.unit-hint { font-family: "Silkscreen", monospace; font-size: 9.5px; line-height: 1.45; color: var(--pal-dim); margin: 0 2px 6px; }
+.unit-meta { display: flex; flex-wrap: wrap; gap: 3px 8px; align-items: center; margin-top: 3px; font-family: "Silkscreen", monospace; font-size: 9px; line-height: 1.35; }
+.unit-tiers { display: flex; flex-wrap: wrap; gap: 2px 6px; }
+.unit-tiers i { font-style: normal; font-weight: 700; }
+.unit-tiers i.muted { color: var(--muted); font-weight: 400; }
+.unit-train { color: var(--pal-soft); }
+.unit-actions { display: flex; gap: 5px; margin-top: 5px; }
+.unit-btn { flex: 1 1 0; padding: 5px 4px; background: var(--pal-panel); border: 2px solid var(--pal-edge); color: #ffffff; font-family: "Pixelify Sans", sans-serif; font-weight: 700; font-size: 11px; line-height: 1.2; }
+.unit-btn .ub { display: block; }
+.unit-btn.disabled { opacity: 0.45; }
+.upg.unit.boosted { border-color: var(--pal-gold) !important; box-shadow: inset 2px 2px 0 var(--pal-gold-lo), inset -2px -2px 0 var(--pal-bg) !important; }
+.upg.unit.boosted .unit-train { color: var(--pal-gold); font-weight: 700; }

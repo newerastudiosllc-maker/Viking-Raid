@@ -195,6 +195,17 @@
     CREW_SHIELD_REDUCE_CAP: 0.6,      // …capped at -60%
     CREW_SHIELD_REGEN: 0.0004,        // +0.04% ship regen per Shieldmaiden
 
+    // --- Warband roster (rarity, training, boosts, losses) ------------
+    UNIT_TRAIN_BASE_MULT: 4,          // train cost = hire base cost × 4 at level 1,
+    UNIT_TRAIN_GROWTH: 1.55,          // … × 1.55 for each level after
+    UNIT_TRAIN_MAX: 25,               // +10% power per level (see Roster.LEVEL_STEP)
+    UNIT_BOOST_COST_MULT: 6,          // rally cost = current hire cost × 6
+    UNIT_BOOST_MS: 600000,            // rally doubles that unit's power for 10 minutes
+    UNIT_LOSS_BOSS_HEAVY: 0.35,       // chance one specialist falls when a boss heavy hit lands
+    UNIT_LOSS_PER_RETREAT: 0.2,       // share of the warband lost when the ship is driven back
+    UNIT_RARITY_LUCK_REGION: 0.08,    // + rarity luck per region reached
+    UNIT_RARITY_LUCK_BOSS: 0.01,      // + rarity luck per boss defeated (capped at 0.2)
+
     // --- Expedition routes (chosen at each new region) ----------------
     ROUTE_UNLOCK_REGION: 1,           // choice appears entering region 2+
 

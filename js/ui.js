@@ -527,15 +527,33 @@
           '<div class="upg-body">' +
             '<div class="upg-name">' + u.name + ' <span class="upg-lv" data-count></span></div>' +
             '<div class="upg-desc">' + u.desc + '</div>' +
+            '<div class="unit-meta"><span class="unit-tiers" data-tiers></span><span class="unit-train" data-train-lv></span></div>' +
+            '<div class="unit-actions">' +
+              '<button class="unit-btn" type="button" data-train><span class="ub"></span></button>' +
+              '<button class="unit-btn" type="button" data-boost><span class="ub"></span></button>' +
+            '</div>' +
           '</div>' +
           '<button class="upg-buy" data-hire><span class="bc"></span></button>' +
         '</div>';
     });
     el.unitList.innerHTML = html;
     el.unitList.querySelectorAll(".unit").forEach(function (card) {
+      const id = card.dataset.unit;
       card.querySelector("[data-hire]").addEventListener("click", function () {
-        if (Sys.hireUnit(card.dataset.unit, buyMode)) { SFX.upgrade(); }
+        if (Sys.hireUnit(id, buyMode)) { SFX.upgrade(); }
         else { SFX.error(); }
+      });
+      card.querySelector("[data-train]").addEventListener("click", function () {
+        if (Sys.unitTrain(id)) {
+          SFX.upgrade();
+          UI.toast("⬆ " + DATA.UNIT_BY_ID[id].name + " trained to Lv " + Sys.unitLevel(id) + "!");
+        } else { SFX.error(); }
+      });
+      card.querySelector("[data-boost]").addEventListener("click", function () {
+        if (Sys.unitBoost(id)) {
+          SFX.upgrade();
+          UI.toast("⚡ " + DATA.UNIT_BY_ID[id].name + " rallied: ×2 power for 10 minutes!");
+        } else { SFX.error(); }
       });
     });
   }
@@ -557,20 +575,47 @@
       buyBtn.classList.toggle("disabled", !affordable);
       card.classList.toggle("maxed", false);
     });
-    // warband specialists
+    // warband specialists (roster: rarity tiers, Train level, Rally boost)
     if (el.unitList) el.unitList.querySelectorAll(".unit").forEach(function (card) {
       const id = card.dataset.unit;
       const def = DATA.UNIT_BY_ID[id];
-      const n = (G.state.units && G.state.units[id]) || 0;
+      const entry = Roster.entry(G.state.units && G.state.units[id]);
+      const n = Roster.count(entry);
       const locked = !Sys.unitUnlocked(id);
       card.classList.toggle("locked", locked);
       card.querySelector("[data-count]").textContent = "×" + n;
+      // rarity badges, highest tier first
+      const tiersEl = card.querySelector("[data-tiers]");
+      if (tiersEl) {
+        let th = "";
+        for (let r = Roster.TIER_COUNT - 1; r >= 0; r--) {
+          if (!entry.tiers[r]) continue;
+          const rd = DATA.RARITY[r];
+          th += '<i style="color:' + rd.color + '">' + rd.glyph + " " + rd.name + " ×" + entry.tiers[r] + "</i>";
+        }
+        tiersEl.innerHTML = th || '<i class="muted">No specialists yet</i>';
+      }
+      const trainLv = card.querySelector("[data-train-lv]");
+      if (trainLv) trainLv.textContent = n > 0 ? "Train Lv " + entry.level + " ×" + Roster.levelMult(entry.level).toFixed(2) : "";
+      card.classList.toggle("boosted", Roster.isBoosted(entry));
       const buyBtn = card.querySelector("[data-hire]");
+      const trainBtn = card.querySelector("[data-train]");
+      const boostBtn = card.querySelector("[data-boost]");
+      const setBtn = function (btn, text, disabled) {
+        if (!btn) return;
+        const ub = btn.querySelector(".ub");
+        if (ub) ub.textContent = text;
+        btn.classList.toggle("disabled", !!disabled);
+        btn.disabled = !!disabled;
+      };
       if (locked) {
         buyBtn.querySelector(".bc").textContent = "Lv " + def.unlockLevel;
         buyBtn.classList.add("disabled");
+        setBtn(trainBtn, "⬆ Train", true);
+        setBtn(boostBtn, "⚡ Rally", true);
         return;
       }
+      buyBtn.classList.remove("disabled");
       const aff = Sys.unitMaxAffordable(id, buyMode === "max" ? 100000 : buyMode);
       const label = buyMode === "max"
         ? (aff.count > 0 ? "+" + aff.count + " · 🪙" + fmt(aff.spent) : "🪙" + fmt(Sys.unitCost(id, n)))
@@ -578,6 +623,26 @@
       buyBtn.querySelector(".bc").textContent = label;
       const affordable = buyMode === "max" ? aff.count > 0 : gold >= Sys.unitCost(id, n);
       buyBtn.classList.toggle("disabled", !affordable);
+      // Train (upgrade)
+      if (n <= 0) setBtn(trainBtn, "⬆ Train", true);
+      else if (Sys.unitTrainMaxed(id)) setBtn(trainBtn, "⬆ Train MAX", true);
+      else {
+        const tc = Sys.unitTrainCost(id);
+        setBtn(trainBtn, "⬆ Train · 🪙" + fmt(tc), gold < tc);
+      }
+      // Rally (boost ×2 for 10 minutes)
+      if (n <= 0) setBtn(boostBtn, "⚡ Rally", true);
+      else {
+        const left = Sys.unitBoostLeft(id);
+        if (left > 0) {
+          const mins = Math.floor(left / 60000);
+          const secs = Math.floor((left % 60000) / 1000);
+          setBtn(boostBtn, "⚡ ×2 " + mins + ":" + (secs < 10 ? "0" : "") + secs, true);
+        } else {
+          const bcst = Sys.unitBoostCost(id);
+          setBtn(boostBtn, "⚡ Rally · 🪙" + fmt(bcst), gold < bcst);
+        }
+      }
     });
   };
 

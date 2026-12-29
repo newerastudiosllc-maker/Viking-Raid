@@ -16,7 +16,7 @@
   // Save-shape version. Saves without a version are treated as version 0.
   // Step N of MIGRATIONS upgrades a version-N save to version N+1. Never edit
   // a released step; add a new one and raise SAVE_VERSION instead.
-  const SAVE_VERSION = 1;
+  const SAVE_VERSION = 2;
   const MIGRATIONS = {
     // 0 -> 1: saves written before save versioning. They had no music toggle,
     // no text-size setting, and no rival duel record.
@@ -29,6 +29,15 @@
         if (typeof s.rival.duelWins !== "number" || s.rival.duelWins < 0) s.rival.duelWins = 0;
         if (typeof s.rival.duelRegion !== "number") s.rival.duelRegion = -1;
       }
+      return s;
+    },
+    // 1 -> 2: unit counts became rosters (rarity tiers, train level, boost
+    // timer). Each old count becomes that many Common units.
+    1: function (s) {
+      const u = (s && s.units) || {};
+      const out = {};
+      DATA.UNITS.forEach(function (def) { out[def.id] = Roster.copy(u[def.id]); });
+      s.units = out;
       return s;
     },
   };
@@ -48,6 +57,11 @@
   function freshUpgrades() {
     const o = {};
     DATA.UPGRADES.forEach((u) => (o[u.id] = 0));
+    return o;
+  }
+  function freshUnits() {
+    const o = {};
+    DATA.UNITS.forEach((u) => (o[u.id] = Roster.empty()));
     return o;
   }
   function freshAbilities() {
@@ -84,7 +98,7 @@
       unspentStatPoints: 0,
       stats: { str: 0, led: 0, vit: 0, fot: 0 },
       upgrades: freshUpgrades(),
-      units: { berserker: 0, archer: 0, shieldmaiden: 0 },
+      units: freshUnits(),
       route: "calm",        // active expedition route for the current region
       routeStats: { storm: 0, cursed: 0 }, // lifetime risky-route picks
       oath: "none",         // active region oath (rule twist) for the current region
@@ -169,7 +183,9 @@
     out.meta.saveVersion = Math.max(SAVE_VERSION, incoming);
     out.stats = Object.assign({}, d.stats, s.stats || {});
     out.upgrades = Object.assign(freshUpgrades(), s.upgrades || {});
-    out.units = Object.assign({ berserker: 0, archer: 0, shieldmaiden: 0 }, s.units || {});
+    const inUnits = s.units || {};
+    out.units = {};
+    DATA.UNITS.forEach(function (def) { out.units[def.id] = Roster.copy(inUnits[def.id]); });
     if (typeof out.route !== "string" || !out.route) out.route = "calm";
     out.routeStats = Object.assign({ storm: 0, cursed: 0 }, s.routeStats || {});
     out.oath = (typeof s.oath === "string" && DATA.OATH_BY_ID && DATA.OATH_BY_ID[s.oath]) ? s.oath : "none";
@@ -511,7 +527,7 @@
 
   global.State = {
     SAVE_VERSION, defaults, heal, save, load, wipe, exportCode, importCode,
-    freshAbilities, freshSagaUpgrades,
+    freshAbilities, freshSagaUpgrades, freshUnits,
     loadChallenge, weekKey, weekLabel, weekSeed, challengeCode,
     challengeBest, recordChallengeBest, storageKeyFor,
     parseChallengeCode, challengeScoreOf,
