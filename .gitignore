@@ -1,7 +1,6 @@
 # Node / Capacitor
 node_modules/
 www/
-android/
 ios/
 .gradle/
 .build/
@@ -15,6 +14,8 @@ js/cloud-config.js
 *.keystore
 *.jks
 keystore.properties
+# Debug-only signing key for test builds (not the release key)
+!android/debug.keystore
 
 # OS / editor
 .DS_Store

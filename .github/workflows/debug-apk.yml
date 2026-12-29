@@ -1,0 +1,71 @@
+# Builds the Android debug APK on every push and publishes it to a release
+# tagged "debug-latest". Download link (always the newest build):
+#   https://github.com/newerastudiosllc-maker/Viking-Raid/releases/latest/download/app-debug.apk
+# Release page: https://github.com/newerastudiosllc-maker/Viking-Raid/releases/latest
+
+name: Debug APK
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+# Only the newest push matters; cancel older builds that are still running.
+concurrency:
+  group: debug-apk
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK packages
+        run: |
+          yes | sdkmanager --licenses > /dev/null || true
+          sdkmanager "platforms;android-34" "build-tools;34.0.0" "platform-tools"
+
+      - run: npm ci
+
+      - name: Build web bundle
+        run: npm run build:web
+
+      - name: Sync Capacitor Android project
+        run: npx cap sync android
+
+      - name: Build debug APK
+        run: |
+          chmod +x android/gradlew
+          cd android && ./gradlew assembleDebug --console=plain
+
+      - name: Publish latest debug APK
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: debug-latest
+          name: Viking Raid debug APK
+          make_latest: true
+          body: |
+            Automatic debug build from the newest push.
+
+            - Commit: `${{ github.sha }}`
+            - Branch: `${{ github.ref_name }}`
+            - Built: ${{ github.run_started_at }}
+
+            Download `app-debug.apk` below and install it on the phone.
+            Direct link: https://github.com/newerastudiosllc-maker/Viking-Raid/releases/latest/download/app-debug.apk
+          files: android/app/build/outputs/apk/debug/app-debug.apk
