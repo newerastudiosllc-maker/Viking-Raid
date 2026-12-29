@@ -39,6 +39,10 @@
     UI.refreshHero();
     UI.refreshSaga();
     UI.applyComfort();
+    if (UI.checkWhatsNew) {
+      UI.checkWhatsNew();
+      State.save(G.state);
+    }
     if (window.Notify) Notify.sync(G.state);
     UI.checkCloudNewer();
     if (window.Back) Back.init();

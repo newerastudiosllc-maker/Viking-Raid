@@ -51,6 +51,12 @@ jobs:
 
       - run: npm ci
 
+      - name: Check JavaScript syntax
+        run: |
+          for f in js/*.js sw.js dom_smoke.js test_logic.js; do
+            node --check "$f" || exit 1
+          done
+
       - name: Run tests
         run: npm test
 

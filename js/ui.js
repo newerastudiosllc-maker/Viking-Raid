@@ -50,6 +50,7 @@
       panelSaga: $("panelSaga"),
       panelLoot: $("panelLoot"),
       panelSummary: $("panelSummary"), summaryBody: $("summaryBody"),
+      modalWhatsNew: $("modalWhatsNew"), wnList: $("wnList"), wnBuild: $("wnBuild"), wnClose: $("wnClose"),
       forgeList: $("forgeList"), buyModeBtn: $("buyMode"),
       unitList: $("unitList"),
       equipSlots: $("equipSlots"), itemDetail: $("itemDetail"),
@@ -107,6 +108,8 @@
       if (b.dataset.sumAct === "goal") {
         nextGoalState = UI._sumGoal || null;
         UI.goalGo();
+      } else if (b.dataset.sumAct === "share") {
+        UI.shareSummary();
       }
     });
 
@@ -158,6 +161,7 @@
     if (el.hallClose) el.hallClose.addEventListener("click", function () { UI.closeModal("modalHall"); });
     if (el.statsBtn) el.statsBtn.addEventListener("click", function () { UI.showStats(); });
     if (el.statsClose) el.statsClose.addEventListener("click", function () { UI.closeModal("modalStats"); });
+    if (el.wnClose) el.wnClose.addEventListener("click", function () { UI.closeModal("modalWhatsNew"); });
     el.achClose.addEventListener("click", function () { UI.closeModal("modalAchievements"); });
 
     // loot QoL
@@ -1031,10 +1035,12 @@
   OB.steps = [
     { icon: "⚔️", title: "Raid the Coast", text: "Tap anywhere on the raid screen to strike — the dark strip under the fighters is easy for your thumb. Keep tapping to build a COMBO for big damage!" },
     { icon: "🪓", title: "Your Warband", text: "Your crew attacks automatically. Watch the Longship bar — if it falls, reinforce with Armor & Rations." },
-    { icon: "🔨", title: "The Forge", text: "Spend plundered gold on upgrades. Tap x1 / x10 / MAX to buy in bulk." },
-    { icon: "🧔", title: "Level Up", text: "Earn XP, then spend stat points in the Hero tab. Unlock powerful Abilities as you grow." },
-    { icon: "🎒", title: "Loot & Runes", text: "Villages and Bosses drop gear. Equip it, salvage the rest for runes, and Enchant your favourites." },
-    { icon: "🌀", title: "Endless Saga", text: "Each region is harder than the last. Reach Region 3 to Set Sail and prestige for permanent power." },
+    { icon: "🔨", title: "The Forge", text: "Spend plundered gold on upgrades. Tap x1 / x10 / MAX to buy in bulk. Later, hire specialists at the bottom of the Forge." },
+    { icon: "🧔", title: "Level Up & Loot", text: "Earn XP, then spend stat points in the Hero tab. Villages and Bosses drop gear: equip it, salvage the rest for runes, and Enchant your favourites." },
+    { icon: "🧭", title: "Routes, Oaths & Storms", text: "Each new region asks you to pick a route and an oath. Routes trade safety for gold; oaths change a rule. On weekends a Rune Storm adds a bonus." },
+    { icon: "🌀", title: "Endless Saga", text: "Each region ends at a Jarl's fortress, and each land is harder than the last. Reach Region 3 to Set Sail and earn permanent Saga Shards. Much later, Ascend to Valhalla for boons that never reset." },
+    { icon: "🏁", title: "Weekly Challenge", text: "The Saga tab holds the Weekly Challenge: the same start for everyone. Finish a run, then paste a friend's score code to race them." },
+    { icon: "📖", title: "Your Summary", text: "Tap Summary any time for a plain view of what the game is about, how your saga is going, and your next goal." },
   ];
   OB.show = function () {
     if (!el.onboarding) return;
@@ -1803,7 +1809,72 @@
         '</div>';
     }
 
+    h += '<button class="btn-ghost sum-share" type="button" data-sum-act="share">📤 Share my saga</button>';
+
     body.innerHTML = h;
+  };
+
+  UI.summaryShareText = function (s, inChallenge) {
+    const d = UI.summaryData(s, inChallenge);
+    if (!d) return "";
+    return "Viking Raid - my saga: " + d.rank + ". Region " + (d.region + 1) + " (" + d.regionName + ")" +
+      ", Level " + d.level + ", " + d.bosses + " boss lair" + (d.bosses === 1 ? "" : "s") + " sacked, " +
+      d.achievements + "/" + d.achTotal + " achievements. Can you raid deeper?";
+  };
+
+  UI.shareSummary = function () {
+    const text = UI.summaryShareText(G.state, G.challengeActive);
+    if (!text) return;
+    if (SFX.upgrade) SFX.upgrade();
+    const copyFallback = function () {
+      const copied = copyText(text);
+      UI.toast(copied ? "Saga summary copied. Paste it to a friend!" : text, copied ? 2600 : 4200);
+    };
+    if (navigator.share) {
+      try {
+        navigator.share({ title: "Viking Raid - My Saga", text: text }).then(function () {
+          UI.toast("Saga shared!", 2200);
+        }).catch(function (err) {
+          if (err && err.name === "AbortError") return;
+          copyFallback();
+        });
+        return;
+      } catch (e) { /* fall through to copy */ }
+    }
+    copyFallback();
+  };
+
+  // ============================================================
+  //  WHAT'S NEW (one note per new build, for players already playing)
+  // ============================================================
+  UI.showWhatsNew = function (build) {
+    if (!el.modalWhatsNew || !el.wnList) return false;
+    const list = (window.DATA && DATA.WHATS_NEW) || [];
+    if (!list.length) return false;
+    let h = "";
+    list.forEach(function (w) {
+      h += '<div class="wn-item"><span class="wn-ico">' + w.icon + '</span><div class="wn-body"><b>' + w.title + '</b><span>' + w.text + '</span></div></div>';
+    });
+    el.wnList.innerHTML = h;
+    if (el.wnBuild) el.wnBuild.textContent = "build " + build;
+    UI.openModal("modalWhatsNew");
+    return true;
+  };
+
+  UI.checkWhatsNew = function () {
+    const s = G.state;
+    if (!s || G.challengeActive) return false;
+    const bi = window.VIKING_BUILD || {};
+    const build = Number(bi.versionCode) || 0;
+    if (!(build > 0)) return false;
+    if (!s.meta) s.meta = {};
+    const seen = Number(s.meta.seenBuild) || 0;
+    if (build <= seen) return false;
+    s.meta.seenBuild = build;
+    const returning = !!((s.totals && ((s.totals.raids || 0) > 0 || (s.meta.playtimeS || 0) > 30)));
+    if (!returning) return false; // first launch: the onboarding already says hello
+    if (s.onboarding && !s.onboarding.dismissed) return false;
+    return UI.showWhatsNew(build);
   };
 
   UI.showStats = function () {
@@ -2186,9 +2257,12 @@
     if (!cs) return;
     const ci = $("cloudCode");
     if (ci && !ci.value && window.Cloud) ci.value = Cloud.getCode();
-    if (!window.Cloud) { cs.textContent = "Cloud save unavailable."; return; }
+    const sec = $("cloudSection");
+    if (!window.Cloud) { if (sec) sec.style.display = "none"; cs.textContent = "Cloud save unavailable."; return; }
     let configured = Cloud.configured();
     if (!configured) { try { configured = await Cloud.ensureConfig(); } catch (e) { configured = false; } }
+    // Cloud Save is optional: keep the section hidden until it is set up.
+    if (sec) sec.style.display = configured ? "" : "none";
     if (!configured) { cs.textContent = "Not set up — add js/cloud-config.js (see README)."; return; }
     if (Cloud.remoteNewer) cs.textContent = "Newer cloud save ready — tap Download first (auto-upload paused). Linked · code " + Cloud.getCode();
     else cs.textContent = Cloud.isLinked() ? "Linked · code " + Cloud.getCode() + " · auto-upload on" : "Not linked · enter a code or create one.";

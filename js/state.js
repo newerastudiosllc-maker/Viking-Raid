@@ -76,6 +76,7 @@
         lastBackupReminderAt: 0,
         loginStreak: 0,
         loginClaimedDay: "",
+        seenBuild: 0,
       },
       gold: 0,
       xp: 0,
@@ -205,6 +206,7 @@
     if (typeof out.settings.autoTap !== "boolean") out.settings.autoTap = false;
     if (typeof out.meta.loginStreak !== "number") out.meta.loginStreak = 0;
     if (typeof out.meta.loginClaimedDay !== "string") out.meta.loginClaimedDay = "";
+    if (typeof out.meta.seenBuild !== "number" || out.meta.seenBuild < 0) out.meta.seenBuild = 0;
     out.achievements = Array.isArray(s.achievements) ? s.achievements : [];
     out.collection = Object.assign({ jarls: {}, rarity: [0, 0, 0, 0, 0, 0], mods: {} }, s.collection || {});
     if (!out.collection.jarls || typeof out.collection.jarls !== "object") out.collection.jarls = {};

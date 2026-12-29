@@ -538,6 +538,14 @@
     TITLE_BY_ID: {},
 
 
+    // --- What's New: shown once to returning players after an update ---
+    WHATS_NEW: [
+      { icon: "📖", title: "Summary tab", text: "A new Summary tab shows what Viking Raid is about, how your saga is going, and your next goal." },
+      { icon: "🎨", title: "New title screen", text: "The title screen is now black, gold and white." },
+      { icon: "📣", title: "Share your saga", text: "Tap Share my saga on the Summary tab to send your progress to a friend." },
+      { icon: "🧹", title: "Cleaner Settings", text: "Cloud Save is hidden until it is set up, so Settings stays short and clear." },
+    ],
+
     // Deterministic-ish RNG helpers (seedable for stable village names per save)
     rng(seed) {
       // mulberry32

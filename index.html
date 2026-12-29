@@ -283,6 +283,16 @@
     </div>
   </div>
 
+  <!-- ===================== WHAT'S NEW ===================== -->
+  <div id="modalWhatsNew" class="modal">
+    <div class="modal-card">
+      <h2>🎉 What's New</h2>
+      <div class="hall-sub">Fresh from the forge — here is what changed in <b id="wnBuild"></b>.</div>
+      <div id="wnList" class="wn-list"></div>
+      <button id="wnClose" class="btn-primary">Close</button>
+    </div>
+  </div>
+
   <!-- ===================== ONBOARDING ===================== -->
   <div id="onboarding" class="onboarding">
     <div class="ob-card">
@@ -325,6 +335,7 @@
         <button id="setImport" class="btn-ghost">📥 Import</button>
       </div>
       <button id="setWipe" class="btn-danger">🗑 Erase All Progress</button>
+      <div id="cloudSection" style="display:none">
       <h3>☁ Cloud Save</h3>
       <div id="cloudStatus" class="cloud-status">Not linked</div>
       <input id="cloudCode" class="cloud-input" maxlength="19" placeholder="XXXX-XXXX-XXXX-XXXX" autocomplete="off" autocapitalize="characters" spellcheck="false" />
@@ -337,6 +348,7 @@
         <button id="cloudNewCode" class="btn-ghost">✨ New Code</button>
       </div>
       <div class="cloud-note">Optional. Use the same code on two devices to sync progress. Needs internet and your Firebase setup.</div>
+      </div>
       <h3>Updates</h3>
       <div id="updateStatus" class="cloud-note">Installed: v1.1.0 · build 2</div>
       <div class="set-row">

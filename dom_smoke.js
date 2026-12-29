@@ -1124,6 +1124,59 @@ check("summary next goal button opens the right place", () => {
   if (!doc.querySelector('#tabs .tab[data-tab="raid"]').classList.contains("active")) throw new Error("raid tab not restored");
 });
 
+check("summary share button makes a short saga text", () => {
+  click('#tabs .tab[data-tab="summary"]');
+  const txt = window.UI.summaryShareText(G().state, false);
+  if (txt.indexOf("Viking Raid") < 0) throw new Error("no game name in share text");
+  if (txt.indexOf("Region ") < 0) throw new Error("no region in share text");
+  if (txt.indexOf("Level ") < 0) throw new Error("no level in share text");
+  const btn = doc.querySelector('#summaryBody [data-sum-act="share"]');
+  if (!btn) throw new Error("no share button");
+  btn.dispatchEvent(new window.Event("click", { bubbles: true }));
+  click('#tabs .tab[data-tab="raid"]');
+});
+
+check("what's new note shows once to a returning player after an update", () => {
+  const s = G().state;
+  const build = Number((window.VIKING_BUILD || {}).versionCode) || 0;
+  if (!(build > 1)) throw new Error("need build >= 2, got " + build);
+  const keep = { seen: s.meta.seenBuild, dismissed: s.onboarding.dismissed, raids: s.totals.raids };
+  s.meta.seenBuild = build - 1;
+  s.onboarding.dismissed = true;
+  s.totals.raids = 5;
+  try {
+    if (window.UI.checkWhatsNew() !== true) throw new Error("note not shown");
+    if (!doc.getElementById("modalWhatsNew").classList.contains("show")) throw new Error("modal not open");
+    if (doc.querySelectorAll("#wnList .wn-item").length !== window.DATA.WHATS_NEW.length) throw new Error("wrong item count");
+    if (s.meta.seenBuild !== build) throw new Error("seenBuild not updated");
+    doc.getElementById("wnClose").dispatchEvent(new window.Event("click", { bubbles: true }));
+    if (doc.getElementById("modalWhatsNew").classList.contains("show")) throw new Error("modal did not close");
+    if (window.UI.checkWhatsNew() !== false) throw new Error("note shown twice");
+    if (doc.getElementById("modalWhatsNew").classList.contains("show")) throw new Error("modal reopened");
+  } finally {
+    s.meta.seenBuild = keep.seen; s.onboarding.dismissed = keep.dismissed; s.totals.raids = keep.raids;
+  }
+});
+
+check("what's new note is skipped for a fresh save", () => {
+  const s = G().state;
+  const build = Number((window.VIKING_BUILD || {}).versionCode) || 0;
+  const keep = { seen: s.meta.seenBuild, raids: s.totals.raids, play: s.meta.playtimeS, dismissed: s.onboarding.dismissed };
+  s.meta.seenBuild = 0; s.totals.raids = 0; s.meta.playtimeS = 0; s.onboarding.dismissed = true;
+  try {
+    if (window.UI.checkWhatsNew() !== false) throw new Error("note shown on fresh save");
+    if (s.meta.seenBuild !== build) throw new Error("seenBuild not recorded");
+  } finally {
+    s.meta.seenBuild = keep.seen; s.totals.raids = keep.raids; s.meta.playtimeS = keep.play; s.onboarding.dismissed = keep.dismissed;
+  }
+});
+
+check("cloud save section is hidden until it is set up", () => {
+  const sec = doc.getElementById("cloudSection");
+  if (!sec) throw new Error("no cloud section wrapper");
+  if (sec.style.display !== "none") throw new Error("cloud section should start hidden");
+});
+
 check("export and import save buttons exist and are wired", () => {
   const ex = doc.getElementById("exportSave");
   const im = doc.getElementById("importSave");
