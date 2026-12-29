@@ -11,7 +11,7 @@ global.localStorage = {
 const fs = require("fs");
 const vm = require("vm");
 function load(f) { vm.runInThisContext(fs.readFileSync(f, "utf8"), { filename: f }); }
-["js/config.js", "js/data.js", "js/state.js", "js/systems.js"].forEach(load);
+["js/config.js", "js/data.js", "js/state.js", "js/systems.js", "js/build-info.js", "js/app-update.js"].forEach(load);
 
 let pass = 0, fail = 0;
 function ok(name, cond) { if (cond) { pass++; console.log("  ✓ " + name); } else { fail++; console.log("  ✗ FAIL: " + name); } }
@@ -1322,6 +1322,15 @@ console.log("\n== Weekly Saga Challenge ==");
   ok("prestige clears the rival duel record for the new saga", ds.rival.duelRegion === -1);
   State.wipe();
 })();
+
+console.log("\n== App update check ==");
+ok("build info present", !!AppUpdate.buildInfo().versionCode && !!AppUpdate.buildInfo().commit);
+ok("higher remote build is newer", AppUpdate.isNewer(100, 105) === true);
+ok("same build is not newer", AppUpdate.isNewer(105, 105) === false);
+ok("older remote build is not newer", AppUpdate.isNewer(105, 100) === false);
+ok("release notes build number parses", (AppUpdate.parseRelease({ body: "Automatic build\n\n- Commit: `abc`\n- Build: 105\n" }) || {}).versionCode === 105);
+ok("release notes without a build number return null", AppUpdate.parseRelease({ body: "no build line" }) === null && AppUpdate.parseRelease({}) === null);
+ok("download link points at the latest release APK", AppUpdate.downloadUrl === "https://github.com/newerastudiosllc-maker/Viking-Raid/releases/latest/download/app-debug.apk");
 
 console.log("\n========================================");
 console.log("RESULT: " + pass + " passed, " + fail + " failed");

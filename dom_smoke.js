@@ -39,7 +39,7 @@ let errors = [];
 window.addEventListener("error", (e) => errors.push("window.error: " + (e.error ? e.error.stack : e.message)));
 
 // ---- inject scripts in order ----
-const files = ["js/config.js", "js/data.js", "js/state.js", "js/systems.js", "js/render.js", "js/audio.js", "js/notify.js", "js/cloud.js", "js/ui.js", "js/back.js", "js/update.js", "js/main.js"];
+const files = ["js/config.js", "js/data.js", "js/state.js", "js/systems.js", "js/render.js", "js/audio.js", "js/notify.js", "js/cloud.js", "js/ui.js", "js/back.js", "js/update.js", "js/build-info.js", "js/app-update.js", "js/main.js"];
 for (const f of files) {
   const s = window.document.createElement("script");
   s.textContent = fs.readFileSync(f, "utf8");
@@ -1177,6 +1177,61 @@ async function runAsyncChecks() {
   const input = doc.getElementById("cloudCode");
 
   try {
+    await acheck("app update: build number parse and version compare", async () => {
+      const AU = window.AppUpdate;
+      if (!AU) throw new Error("AppUpdate missing");
+      if (!AU.buildInfo().versionCode) throw new Error("no local build info");
+      if (typeof AU.downloadUrl !== "string" || AU.downloadUrl.indexOf("releases/latest/download/app-debug.apk") < 0) throw new Error("download url wrong: " + AU.downloadUrl);
+      if (AU.isNewer(100, 105) !== true) throw new Error("higher build not newer");
+      if (AU.isNewer(105, 105) !== false) throw new Error("same build counted as newer");
+      if (AU.isNewer(105, 100) !== false) throw new Error("older build counted as newer");
+      const parsed = AU.parseRelease({ body: "Notes\n\n- Commit: `abc1234`\n- Build: 105\n- Branch: `main`\n" });
+      if (!parsed || parsed.versionCode !== 105) throw new Error("build line not parsed: " + JSON.stringify(parsed));
+      if (AU.parseRelease({ body: "no build line" }) !== null) throw new Error("missing build line should return null");
+    });
+
+    await acheck("app update: newer build shows the update button and opens the download link", async () => {
+      const AU = window.AppUpdate;
+      const banner = doc.getElementById("apkUpdate");
+      const installBtn = doc.getElementById("updateInstall");
+      const status = doc.getElementById("updateStatus");
+      const local = AU.buildInfo().versionCode;
+      const origFetch = window.fetch;
+      const origOpen = AU._open;
+      const opened = [];
+      let fetchUrl = "";
+      AU._open = function (url) { opened.push(url); return true; };
+      try {
+        window.fetch = async function (url) { fetchUrl = String(url); return { ok: true, json: async function () { return { body: "- Commit: `abc1234`\n- Build: " + (local + 7) + "\n" }; } }; };
+        const res = await AU.check();
+        if (res.status !== "update") throw new Error("check status: " + JSON.stringify(res));
+        if (fetchUrl.indexOf("api.github.com") < 0) throw new Error("wrong fetch url: " + fetchUrl);
+        if (banner.hidden) throw new Error("update banner not shown for a newer build");
+        if (banner.textContent.indexOf(String(local + 7)) < 0) throw new Error("banner text: " + banner.textContent);
+        if (installBtn.style.display === "none") throw new Error("install button hidden");
+        if (status.textContent.indexOf(String(local + 7)) < 0) throw new Error("status text: " + status.textContent);
+        click("#apkUpdate");
+        click("#updateInstall");
+        if (opened.length !== 2 || opened[0] !== AU.downloadUrl) throw new Error("download link not opened: " + JSON.stringify(opened));
+        window.fetch = async function () { return { ok: true, json: async function () { return { body: "- Build: " + local + "\n" }; } }; };
+        click("#updateCheck");
+        await new Promise(function (r) { setTimeout(r, 50); });
+        if (!banner.hidden) throw new Error("banner still shown when up to date");
+        if (installBtn.style.display !== "none") throw new Error("install button still shown");
+        if (status.textContent.indexOf("latest") < 0) throw new Error("status text: " + status.textContent);
+        window.fetch = async function () { throw new Error("offline"); };
+        const bad = await AU.check();
+        if (bad.status !== "error") throw new Error("failed check status: " + JSON.stringify(bad));
+        if (!banner.hidden) throw new Error("banner shown on failed check");
+        if (status.textContent.indexOf("Could not check") < 0) throw new Error("status text: " + status.textContent);
+      } finally {
+        AU._open = origOpen;
+        if (origFetch === undefined) { try { delete window.fetch; } catch (e) {} } else window.fetch = origFetch;
+        banner.hidden = true;
+        installBtn.style.display = "none";
+      }
+    });
+
     await acheck("native reminders schedule 14 daily + 8 storm slots and offline", async () => {
       const scheduled = [], cancelled = [];
       window.Capacitor = {

@@ -42,6 +42,10 @@
     if (window.Notify) Notify.sync(G.state);
     UI.checkCloudNewer();
     if (window.Back) Back.init();
+    if (window.AppUpdate) {
+      AppUpdate.init();
+      setTimeout(function () { AppUpdate.autoCheck(); }, 2500);
+    }
 
     // autosave (plus optional cloud auto-upload)
     setInterval(function () {

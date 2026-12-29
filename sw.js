@@ -2,7 +2,7 @@
    VIKING RAID — service worker (offline app shell)
    New Era Studios LLC
    ============================================================ */
-const CACHE = "viking-raid-v27";
+const CACHE = "viking-raid-v28";
 const SHELL = [
   "./",
   "./index.html",
@@ -19,6 +19,8 @@ const SHELL = [
   "./js/ui.js",
   "./js/back.js",
   "./js/update.js",
+  "./js/build-info.js",
+  "./js/app-update.js",
   "./js/main.js",
   "./assets/logo.webp",
   "./assets/hero_chieftain.webp",
@@ -78,6 +80,10 @@ self.addEventListener("activate", (e) => {
 self.addEventListener("fetch", (e) => {
   const req = e.request;
   if (req.method !== "GET") return;
+  // Leave other origins (for example the GitHub update check) to the browser.
+  let sameOrigin = true;
+  try { sameOrigin = new URL(req.url).origin === self.location.origin; } catch (err) {}
+  if (!sameOrigin) return;
   // Network-first for the HTML so updates roll out, cache fallback offline.
   if (req.mode === "navigate") {
     e.respondWith(

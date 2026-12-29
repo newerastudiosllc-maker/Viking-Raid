@@ -65,6 +65,10 @@
       <span class="update-text">New version ready —</span>
       <button id="updateReload" class="update-reload" type="button">Reload</button>
     </div>
+    <button id="apkUpdate" class="update-notice apk-update" type="button" hidden>
+      <span id="apkUpdateText" class="update-text">New version available —</span>
+      <span class="update-reload">Update</span>
+    </button>
     <div id="boostBanner" class="boost-banner" style="display:none">
       <span id="boostText"></span><span id="boostTimer"></span>
     </div>
@@ -327,6 +331,12 @@
         <button id="cloudNewCode" class="btn-ghost">✨ New Code</button>
       </div>
       <div class="cloud-note">Optional. Use the same code on two devices to sync progress. Needs internet and your Firebase setup.</div>
+      <h3>Updates</h3>
+      <div id="updateStatus" class="cloud-note">Installed: v1.1.0 · build 2</div>
+      <div class="set-row">
+        <button id="updateCheck" class="btn-ghost">🔄 Check for Updates</button>
+      </div>
+      <button id="updateInstall" class="btn-primary" style="display:none">⬇ Download Update</button>
       <button id="setClose" class="btn-primary">Close</button>
       <p class="version">Viking Raid v<span id="ver"></span> · New Era Studios LLC</p>
     </div>
@@ -381,6 +391,8 @@
   <script src="js/ui.js"></script>
   <script src="js/back.js"></script>
   <script src="js/update.js"></script>
+  <script src="js/build-info.js"></script>
+  <script src="js/app-update.js"></script>
   <script src="js/main.js"></script>
   <script>
     document.getElementById("ver").textContent = (window.CONFIG || {}).VERSION || "1.0";
