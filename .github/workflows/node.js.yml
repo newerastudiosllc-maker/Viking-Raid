@@ -30,3 +30,9 @@ jobs:
     - run: npm run build --if-present
     - run: npm test
     - run: npm run balance -- --strict
+    - name: Balance check on extra seeds
+      run: |
+        for seed in 1 7 12345; do
+          echo "Balance strict check, seed $seed"
+          npm run balance -- --strict --seed="$seed"
+        done
