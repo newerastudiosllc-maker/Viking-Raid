@@ -74,7 +74,7 @@
     if (state === "checking") return "Checking for updates…";
     if (state === "current") return "You have the latest build (v" + vn + " · build " + code + ")." + how;
     if (state === "update") {
-      if (lastError) return "Download failed: " + lastError + ". Tap Update to try again.";
+      if (lastError) return "Download failed: " + lastError + ". Tap Update to try again, or tap Download in Browser.";
       return "New build " + remoteBuild + " is ready. Tap Download Update.";
     }
     if (state === "downloading") return "Downloading build " + remoteBuild + "… " + progress + "%";
@@ -90,16 +90,22 @@
     const bannerText = $("apkUpdateText");
     const checkBtn = $("updateCheck");
     const installBtn = $("updateInstall");
+    const browserBtn = $("updateBrowser");
     const status = $("updateStatus");
     const found = state === "update" || state === "downloading" || state === "installing";
+    const failed = state === "update" && !!lastError;
     if (banner) {
       banner.hidden = !found;
       banner.disabled = isBusy();
       const lbl = banner.querySelector ? banner.querySelector(".update-reload") : null;
       if (lbl) lbl.textContent = state === "downloading" ? (progress > 0 ? progress + "%" : "…")
-        : state === "installing" ? "Install" : "Update";
+        : state === "installing" ? "Install" : failed ? "Use Browser" : "Update";
     }
-    if (bannerText) bannerText.textContent = found ? "New build " + remoteBuild + " is ready —" : "New version available —";
+    if (bannerText) {
+      bannerText.textContent = !found ? "New version available —"
+        : failed ? "Download failed — open in browser"
+        : "New build " + remoteBuild + " is ready —";
+    }
     if (checkBtn) {
       checkBtn.disabled = state === "checking" || isBusy();
       checkBtn.textContent = state === "checking" ? "Checking…" : "🔄 Check for Updates";
@@ -109,7 +115,13 @@
       installBtn.disabled = isBusy();
       if (state === "downloading") installBtn.textContent = "⬇ Downloading… " + progress + "%";
       else if (state === "installing") installBtn.textContent = "📲 Opening installer…";
+      else if (failed) installBtn.textContent = "🔁 Try In-App Download Again (build " + remoteBuild + ")";
       else if (state === "update") installBtn.textContent = "⬇ Download Update (build " + remoteBuild + ")";
+    }
+    if (browserBtn) {
+      browserBtn.style.display = found ? "" : "none";
+      // Always tappable while an update is known, even during a stuck download.
+      browserBtn.textContent = failed ? "🌐 Open APK Link in Browser" : "🌐 Download in Browser";
     }
     if (status) status.textContent = statusText();
   }
@@ -190,9 +202,17 @@
       }
       lastError = msg;
       setState(remoteBuild > localCode() ? "update" : "error");
-      toast("Update failed: " + msg + ". Tap Update to try again.", 4600);
+      toast("Update failed: " + msg + ". Use Browser or try again.", 4600);
     }
   }
+
+  // One-tap browser fallback: opens the same APK link in the phone browser.
+  AppUpdate.openInBrowser = function () {
+    lastError = "";
+    if (state === "update" || state === "downloading" || state === "installing") setState("update");
+    toast("Opening the APK link in your phone browser.", 3200);
+    return AppUpdate._open(DOWNLOAD_URL);
+  };
 
   AppUpdate.openDownload = function () {
     if (isBusy()) return true;
@@ -266,9 +286,15 @@
     const banner = $("apkUpdate");
     const checkBtn = $("updateCheck");
     const installBtn = $("updateInstall");
-    if (banner) banner.addEventListener("click", function () { AppUpdate.openDownload(); });
+    const browserBtn = $("updateBrowser");
+    if (banner) banner.addEventListener("click", function () {
+      // After a failed in-app download, the banner itself opens the browser link.
+      if (state === "update" && lastError) AppUpdate.openInBrowser();
+      else AppUpdate.openDownload();
+    });
     if (checkBtn) checkBtn.addEventListener("click", function () { AppUpdate.check(); });
     if (installBtn) installBtn.addEventListener("click", function () { AppUpdate.openDownload(); });
+    if (browserBtn) browserBtn.addEventListener("click", function () { AppUpdate.openInBrowser(); });
   }
 
   AppUpdate.init = function () {

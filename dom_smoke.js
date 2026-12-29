@@ -1286,6 +1286,7 @@ async function runAsyncChecks() {
       const AU = window.AppUpdate;
       const banner = doc.getElementById("apkUpdate");
       const installBtn = doc.getElementById("updateInstall");
+      const browserBtn = doc.getElementById("updateBrowser");
       const status = doc.getElementById("updateStatus");
       const local = AU.buildInfo().versionCode;
       const origFetch = window.fetch;
@@ -1301,26 +1302,32 @@ async function runAsyncChecks() {
         if (banner.hidden) throw new Error("update banner not shown for a newer build");
         if (banner.textContent.indexOf(String(local + 7)) < 0) throw new Error("banner text: " + banner.textContent);
         if (installBtn.style.display === "none") throw new Error("install button hidden");
+        if (browserBtn.style.display === "none") throw new Error("browser fallback button hidden while an update is ready");
         if (status.textContent.indexOf(String(local + 7)) < 0) throw new Error("status text: " + status.textContent);
         click("#apkUpdate");
         click("#updateInstall");
         if (opened.length !== 2 || opened[0] !== AU.downloadUrl) throw new Error("download link not opened: " + JSON.stringify(opened));
+        click("#updateBrowser");
+        if (opened.length !== 3 || opened[2] !== AU.downloadUrl) throw new Error("browser button did not open the download link: " + JSON.stringify(opened));
         window.fetch = async function () { return { ok: true, json: async function () { return { body: "- Build: " + local + "\n" }; } }; };
         click("#updateCheck");
         await new Promise(function (r) { setTimeout(r, 50); });
         if (!banner.hidden) throw new Error("banner still shown when up to date");
         if (installBtn.style.display !== "none") throw new Error("install button still shown");
+        if (browserBtn.style.display !== "none") throw new Error("browser fallback button still shown when up to date");
         if (status.textContent.indexOf("latest") < 0) throw new Error("status text: " + status.textContent);
         window.fetch = async function () { throw new Error("offline"); };
         const bad = await AU.check();
         if (bad.status !== "error") throw new Error("failed check status: " + JSON.stringify(bad));
         if (!banner.hidden) throw new Error("banner shown on failed check");
+        if (browserBtn.style.display !== "none") throw new Error("browser fallback button shown on failed check");
         if (status.textContent.indexOf("Could not check") < 0) throw new Error("status text: " + status.textContent);
       } finally {
         AU._open = origOpen;
         if (origFetch === undefined) { try { delete window.fetch; } catch (e) {} } else window.fetch = origFetch;
         banner.hidden = true;
         installBtn.style.display = "none";
+        browserBtn.style.display = "none";
       }
     });
 
@@ -1332,8 +1339,11 @@ async function runAsyncChecks() {
       const local = AU.buildInfo().versionCode;
       const origFetch = window.fetch, origOpen = AU._open, origCap = window.Capacitor;
       const calls = [];
-      let statusCb = null, openCalls = 0;
-      AU._open = function () { openCalls++; return true; };
+      const browserBtn = doc.getElementById("updateBrowser");
+      const lbl = banner.querySelector(".update-reload");
+      const opened = [];
+      let statusCb = null;
+      AU._open = function (url) { opened.push(url); return true; };
       window.Capacitor = {
         isNativePlatform: () => true,
         Plugins: { ApkUpdater: {
@@ -1346,7 +1356,7 @@ async function runAsyncChecks() {
         await AU.check();
         click("#updateInstall");
         if (calls.length !== 1 || calls[0].url !== AU.downloadUrl) throw new Error("native download not called: " + JSON.stringify(calls));
-        if (openCalls !== 0) throw new Error("browser link used while the native plugin exists");
+        if (opened.length !== 0) throw new Error("browser link used while the native plugin exists");
         if (!statusCb) throw new Error("no status listener registered");
         statusCb({ phase: "downloading", percent: 42 });
         if (installBtn.textContent.indexOf("42") < 0) throw new Error("progress not shown: " + installBtn.textContent);
@@ -1358,18 +1368,26 @@ async function runAsyncChecks() {
         if (banner.hidden) throw new Error("banner hidden after failed download");
         if (installBtn.disabled) throw new Error("button left disabled after failed download");
         if (status.textContent.indexOf("not enough storage space") < 0) throw new Error("clear error missing: " + status.textContent);
+        if (browserBtn.style.display === "none") throw new Error("browser fallback button hidden after failure");
+        if (browserBtn.textContent.indexOf("Browser") < 0) throw new Error("browser button text: " + browserBtn.textContent);
+        if (lbl && lbl.textContent !== "Use Browser") throw new Error("banner fallback label: " + lbl.textContent);
+        click("#apkUpdate");
+        if (opened.length !== 1 || opened[0] !== AU.downloadUrl) throw new Error("banner fallback did not open the APK link: " + JSON.stringify(opened));
+        click("#updateBrowser");
+        if (opened.length !== 2 || opened[1] !== AU.downloadUrl) throw new Error("browser button did not open the APK link: " + JSON.stringify(opened));
         if (AU.nativeReady() !== true) throw new Error("nativeReady should be true");
         delete window.Capacitor;
         if (AU.nativeReady() !== false) throw new Error("nativeReady should be false without Capacitor");
         click("#updateInstall");
-        if (openCalls !== 1) throw new Error("browser fallback not used: " + openCalls);
+        if (opened.length !== 3) throw new Error("browser fallback not used without the plugin: " + opened.length);
       } finally {
         AU._open = origOpen;
         if (origCap === undefined) { try { delete window.Capacitor; } catch (e) {} } else window.Capacitor = origCap;
         if (origFetch === undefined) { try { delete window.fetch; } catch (e) {} } else window.fetch = origFetch;
         banner.hidden = true; banner.disabled = false;
         installBtn.style.display = "none"; installBtn.disabled = false;
-        const lbl = banner.querySelector(".update-reload"); if (lbl) lbl.textContent = "Update";
+        browserBtn.style.display = "none";
+        if (lbl) lbl.textContent = "Update";
       }
     });
 
