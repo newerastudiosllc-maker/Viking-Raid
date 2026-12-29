@@ -72,7 +72,7 @@ Every equipment bonus feeds directly back into the derived-stat formulas, so the
 
 ## ⚔️ Combat depth (the gameplay upgrade)
 
-- **Village modifiers** — every fight can roll an affix that changes the encounter: **Wealthy/Golden** (bonus gold), **Stalwart** (fortified HP), **Frenzy/Bloodthirsty/Raging** (deadlier defenses), **Swift**, **Plagued**, or **Hexed** (no crits — but double gold). Chance scales with region depth; bosses always carry one. Shown as a badge on the target and in the HUD.
+- **Village modifiers** — every fight can roll an affix that changes the encounter: **Wealthy/Golden** (bonus gold), **Stalwart** (fortified HP), **Frenzy/Bloodthirsty/Raging** (deadlier defenses), **Swift**, **Plagued**, or **Hexed** (no crits — but double gold). Chance scales with region depth; bosses from Region 2 on always carry one (Region 1 stays clean). Shown as a badge on the target and in the HUD.
 - **Ragnarök ultimate** — a **Rage meter** charges from tapping and clearing villages. When full, unleash a screen-shaking burst of damage **plus an 8-second 2× power buff**. A dedicated glowing button with a live charge readout.
 - **Boss Fury / Stagger** — below 35% HP a boss **staggers** (a burst window where it takes double damage), then **enrages** — its defenses hit far harder, so time your **Shield Wall**. Reactive boss fights, not just bigger HP pools.
 - **Boss heavy strikes & brace** — every 8s a boss winds up for 1.6s (shrinking ring and a red `⚠ HEAVY STRIKE x.xs` pill). Tap in the final 0.5s to **brace** — or have Shield Wall active — to block the blow (worth 4s of boss defenses) and stagger the boss. When the window opens, a rising tick, a short vibration and a white pulsing ring signal it, and the deck cue beside the tap sigil changes from TAP to BRACE. A brace resets your tap combo, so tap-spam and perfect defense trade off.
@@ -271,11 +271,12 @@ All balance lives in **`js/config.js`**. Key levers:
 
 - `VILLAGE_BASE_HP` (280) and `VILLAGE_HP_REGION_GROWTH` (2.6) — starting village health and the rise between region tiers.
 - `VILLAGE_FIRST_REGION_HP_MULT` (0.35) — makes the first shore shorter before the climb starts.
+- `VILLAGE_EARLY_HP_MULT` (`[1, 1.7, 1.7, 2.25, 2.25, 2.25]`) — extra village health for Regions 2–3 (×1.7) and Regions 4–6 (×2.25) so the opening stays meaningful; Region 1 and Region 7+ are unchanged.
 - `VILLAGE_HP_PER_INDEX` (0.2) — extra health for later villages in a region, including the boss.
 - `BOSS_HP_MULT` (12) — boss health multiplier over a normal village.
 - `BOSS_TELL_INTERVAL_S` (8), `BOSS_TELL_WARN_S` (1.6), `BOSS_BRACE_WINDOW_S` (0.5), `BOSS_HEAVY_DPS_MULT` (4) — boss heavy-strike timing, brace window, and unblocked hit size.
 - `UNIQUE_DROP_CHANCE` (0.25), `GEAR_SET_CHANCE` (0.14) — unique relic and gear set drop rates. Unique relic affixes roll at Epic tier so the first relic does not flatten the early regions.
-- `OFFLINE_MAX_VILLAGES_PER_8H` (60), `OFFLINE_BOSS_PREP_MULT` (2.5), `OFFLINE_DROP_CHANCE` (0.22) — offline march cap, how much boss HP the crew needs before it will attack a lair, and gear find rate while away.
+- `OFFLINE_MAX_VILLAGES_PER_8H` (60), `OFFLINE_BOSS_PREP_MULT` (2.0), `OFFLINE_DROP_CHANCE` (0.22) — offline march cap, how much boss HP the crew needs before it will attack a lair, and gear find rate while away.
 - `VILLAGE_*_GROWTH` — gold/XP/dps curves.
 - `XP_GROWTH` (1.165) — leveling pace.
 - `UPG_COST_GROWTH` — how fast upgrades get expensive.

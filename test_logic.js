@@ -189,6 +189,15 @@ ok("village carries a modifier", !!G.village.mod && DATA.MODIFIER_BY_ID[G.villag
   ok("modifier hp formula applied", Math.abs(sv.maxHp - F.villageHp(2, 3) * sv.type.hp * sv.mod.hp) < 0.01);
 })();
 ok("hexed modifier disables crits", DATA.MODIFIER_BY_ID["hexed"].crit === false);
+(function () {
+  const b1 = Sys.genVillage(0, CONFIG.BOSS_INDEX);
+  const b2 = Sys.genVillage(1, CONFIG.BOSS_INDEX);
+  ok("region 1 boss stays clean (no modifier)", b1.mod.id === "none");
+  ok("region 2 boss carries a modifier", b2.mod.id !== "none");
+  const expected = CONFIG.VILLAGE_BASE_HP * CONFIG.VILLAGE_HP_REGION_GROWTH * CONFIG.VILLAGE_EARLY_HP_MULT[1];
+  ok("early regions get the early HP boost", Math.abs(F.villageHp(1, 0) - expected) < 0.01);
+  ok("region 7 skips the early HP boost", Math.abs(F.villageHp(6, 0) - CONFIG.VILLAGE_BASE_HP * Math.pow(CONFIG.VILLAGE_HP_REGION_GROWTH, 6)) < 0.01);
+})();
 G.runtime.rage = 0;
 for (let i = 0; i < 300; i++) Sys.tap();
 ok("rage builds from tapping", G.runtime.rage > 0);

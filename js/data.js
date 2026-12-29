@@ -386,7 +386,7 @@
     rollModifier(region, isBoss, rng) {
       const r = rng || Math.random;
       let chance = Math.min(CONFIG.MODIFIER_CHANCE_CAP, CONFIG.MODIFIER_CHANCE_BASE + region * CONFIG.MODIFIER_CHANCE_PER_REGION);
-      if (isBoss && CONFIG.MODIFIER_BOSS_ALWAYS) chance = 1;
+      if (isBoss && CONFIG.MODIFIER_BOSS_ALWAYS && region > 0) chance = 1; // region 1 boss stays clean (gentle intro)
       if (r() > chance) return DATA.MODIFIERS[0];
       const pool = DATA.MODIFIERS.filter((m) => m.weight > 0);
       let total = 0; pool.forEach((m) => (total += m.weight));

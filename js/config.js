@@ -33,6 +33,9 @@
     VILLAGE_BASE_HP: 280,
     VILLAGE_HP_REGION_GROWTH: 2.6,   // HP multiplier gained per region tier
     VILLAGE_FIRST_REGION_HP_MULT: 0.35, // shorter first shore before the climb starts
+    // Extra HP for the opening region tiers (0-based index = Region 1-6); later regions use 1.
+    // Regions 2-3 get x1.7 and Regions 4-6 get x2.25 so the early climb is not trivial.
+    VILLAGE_EARLY_HP_MULT: [1, 1.7, 1.7, 2.25, 2.25, 2.25],
     VILLAGE_HP_PER_INDEX: 0.2,       // additive growth as you clear a region
     BOSS_HP_MULT: 12.0,
 
@@ -174,7 +177,7 @@
     MODIFIER_CHANCE_PER_REGION: 0.07, // +7% chance per region tier
     MODIFIER_CHANCE_CAP: 0.65,
     MODIFIER_CHANCE_BASE: 0.0,        // region 0 stays clean (gentle intro)
-    MODIFIER_BOSS_ALWAYS: true,       // boss lairs always carry a modifier
+    MODIFIER_BOSS_ALWAYS: true,       // boss lairs from region 2 on always carry a modifier (region 1 stays clean)
 
     // --- Ragnarök ultimate (Rage meter) ------------------------------
     RAGE_PER_TAP: 0.0014,
@@ -256,7 +259,7 @@
 
     // --- Offline raids (away progress) -------------------------------
     OFFLINE_MAX_VILLAGES_PER_8H: 60, // hard cap on villages cleared per 8h of capped offline time
-    OFFLINE_BOSS_PREP_MULT: 2.5,     // boss lairs take extra prep time on the auto-raid
+    OFFLINE_BOSS_PREP_MULT: 2.0,     // boss lairs take extra prep time on the auto-raid
     OFFLINE_DROP_CHANCE: 0.22,       // per cleared village base chance to find gear while away
 
     // --- Weekly Saga Challenge (deterministic, local, no server) --------
@@ -296,7 +299,8 @@
     // Region HP multiplier for region tier r (0-indexed)
     regionHpMul(r) {
       const first = r === 0 ? CONFIG.VILLAGE_FIRST_REGION_HP_MULT : 1;
-      return Math.pow(CONFIG.VILLAGE_HP_REGION_GROWTH, r) * first;
+      const early = (CONFIG.VILLAGE_EARLY_HP_MULT && CONFIG.VILLAGE_EARLY_HP_MULT[r]) || 1;
+      return Math.pow(CONFIG.VILLAGE_HP_REGION_GROWTH, r) * first * early;
     },
 
     // Village base stats for a given region index + position
