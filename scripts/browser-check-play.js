@@ -29,6 +29,7 @@ const {
   SHRINE_ACTIVE_MS,
   SHRINE_INFO_EXPR,
   saveExpression,
+  createPageWatch,
   timerMinutes,
   checkShrineRules,
   nextPaint,
@@ -42,6 +43,7 @@ const {
 const PLAY_PRICE = "$1.19"; // differs from the $0.99 Play Console price, so the check proves the Play price is shown
 const HOUR_MS = 3600 * 1000;
 const DAY_MS = 24 * HOUR_MS;
+const PLAY_WATCHES = [];
 
 // Fake Capacitor PlayBilling plugin for the Google Play browser check.
 // It is installed with addInitScript so it exists before Shop.init().
@@ -184,6 +186,7 @@ async function newFakePlayPage(browser, targetUrl, playConfig, saveCfg) {
     isMobile: true,
   });
   const page = await context.newPage();
+  PLAY_WATCHES.push(createPageWatch(page, "play"));
   await page.addInitScript(fakePlayInit, playConfig);
   await page.goto(targetUrl);
   await page.evaluate(saveExpression(saveCfg));
@@ -1488,6 +1491,13 @@ async function runPlayChecks(browser, targetUrl) {
   await runAutoRestoreBackgroundCheck(browser, targetUrl);
   await runAutoRestoreActiveCheck(browser, targetUrl);
   await runPriceErrorRetryChecks(browser, targetUrl);
+  const errors = [];
+  PLAY_WATCHES.forEach(function (watch) {
+    watch.errors.forEach(function (message) { errors.push(watch.label + ": " + message); });
+  });
+  if (errors.length) {
+    throw new Error("Fake Play pages logged browser errors: " + errors.slice(0, 5).join(" | "));
+  }
 }
 
 module.exports = { runPlayChecks };

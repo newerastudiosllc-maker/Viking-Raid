@@ -466,8 +466,10 @@ check("Settings opens the Icon Legend and explains every screen icon", () => {
   ["Saga Chart", "Saga Path", "Daily Quests", "Odin's Shrine", "Settings & Menu", "Level and XP",
     "Gold", "Tap Damage", "Crew DPS", "Saga Shards", "Odin's Favor", "Repair",
     "Hall of Legends", "Statistics", "Achievements", "Runes", "Specialists", "Marks of Valhalla",
-    "Weekly Leaderboard", "Your best", "Rival", "Village", "Treasure cache", "Boss lair", "Uncharted",
-    "Next region", "Berserker Rage", "Shield Wall", "Raid Horn", "Valkyrie's Wrath", "Ragnarök"
+    "Weekly Leaderboard", "Icon Legend", "Your best", "Rival", "Village", "Treasure cache", "Boss lair", "Uncharted",
+    "Next region", "Wealthy", "Stalwart", "Gold Gale", "Allfather's Eye", "Calm Passage", "Storm Strait",
+    "Cursed Channel", "Berserkers", "Archers", "Shieldmaidens",
+    "Berserker Rage", "Shield Wall", "Raid Horn", "Valkyrie's Wrath", "Ragnarök"
   ].forEach(function (w) {
     if (txt.indexOf(w) < 0) throw new Error("legend missing " + w);
   });
@@ -477,8 +479,13 @@ check("Settings opens the Icon Legend and explains every screen icon", () => {
     const src = im.getAttribute("src");
     if (!src || !fs.existsSync(src)) throw new Error("legend icon file missing: " + src);
   });
-  if (doc.querySelectorAll("#legendList .legend-row").length !== 31) throw new Error("expected 31 legend rows, got " + doc.querySelectorAll("#legendList .legend-row").length);
-  if (doc.querySelectorAll("#legendList h3.legend-group").length !== 5) throw new Error("legend groups are not headings");
+  const expectedLegendRows = window.DATA.ICON_LEGEND.reduce(function (n, g) { return n + g.rows.length; }, 0);
+  const actualLegendRows = doc.querySelectorAll("#legendList .legend-row").length;
+  if (actualLegendRows !== expectedLegendRows || actualLegendRows < 31) throw new Error("legend rows " + actualLegendRows + " do not match DATA (" + expectedLegendRows + ")");
+  if (doc.querySelectorAll("#legendList h3.legend-group").length !== window.DATA.ICON_LEGEND.length) throw new Error("legend groups do not match DATA");
+  ["mod-wealthy", "storm-gold_gale", "route-calm", "unit-berserker"].forEach(function (k) {
+    if (!doc.querySelector('#legendList [data-legend-key="' + k + '"]')) throw new Error("legend row key missing: " + k);
+  });
   if (txt.indexOf("Enchant gear to raise its stats") < 0) throw new Error("Runes legend row lacks the real rune use");
   if (txt.indexOf("pay specialists") >= 0) throw new Error("legend still says runes pay specialists");
   const legendSrcs = Array.prototype.map.call(imgs, function (im) { return im.getAttribute("src"); });
@@ -507,9 +514,9 @@ check("Weekly Leaderboard is clear in Saga, the challenge modal, the map and Set
   if (mtxt.indexOf("Weekly Leaderboard") < 0) throw new Error("challenge modal title lacks Weekly Leaderboard");
   if (mtxt.indexOf("Weekly Saga Challenge") < 0) throw new Error("challenge modal drops the Weekly Saga Challenge name");
   if (mtxt.indexOf("no worldwide leaderboard") < 0) throw new Error("challenge modal does not explain there is no worldwide leaderboard");
-  if (mtxt.indexOf("one friend's score code") < 0) throw new Error("challenge modal does not say the board holds one friend code at a time");
+  if (mtxt.indexOf("friend rivals") < 0) throw new Error("challenge modal does not say the board holds friend rivals");
   const note = doc.getElementById("rivalNote").textContent;
-  if (note.indexOf("leaderboard") < 0) throw new Error("rival note does not mention the leaderboard: " + note);
+  if (note.indexOf("board") < 0) throw new Error("rival note does not mention the board: " + note);
   window.UI.closeModal("modalChallenge");
   window.UI.showMap();
   if (doc.getElementById("mapRace").textContent.indexOf("Weekly Leaderboard race") < 0) throw new Error("Saga Chart race title is unclear");
@@ -788,7 +795,11 @@ check("saga path modal lists chapters and gates weekly & storms", () => {
   try {
     window.UI.setTab("saga");
     window.UI.refreshSaga();
-    if (doc.getElementById("weeklyBanner").style.display !== "none") throw new Error("weekly banner shown before it is revealed");
+    const wb = doc.getElementById("weeklyBanner");
+    if (wb.style.display === "none") throw new Error("weekly banner hidden before it is revealed");
+    if (!wb.classList.contains("locked")) throw new Error("weekly banner not marked locked before cache chapter");
+    if (doc.getElementById("challengeBannerText").textContent.indexOf("Unlocks after: Treasure Cache chapter") < 0) throw new Error("locked weekly banner lacks the unlock hint: " + doc.getElementById("challengeBannerText").textContent);
+    if (doc.getElementById("challengeBannerText").textContent.indexOf("Settings") < 0) throw new Error("locked weekly banner lacks the Settings path");
     if (!doc.getElementById("valhallaBox").classList.contains("path-locked")) throw new Error("Valhalla shown before it is revealed");
     // storm banner stays hidden until the route chapter is claimed
     window.Sys.activeStorm = function () { return window.DATA.STORMS[0]; };
@@ -799,12 +810,13 @@ check("saga path modal lists chapters and gates weekly & storms", () => {
     if (doc.getElementById("stormBanner").style.display === "none") throw new Error("storm banner hidden after route chapter");
     window.Sys.activeStorm = origStorm;
     window.UI.update();
-    // cache chapter reveals the Weekly Challenge
+    // cache chapter unlocks the Weekly Leaderboard card
     window.UI.refreshSaga();
-    if (doc.getElementById("weeklyBanner").style.display !== "none") throw new Error("weekly banner shown before cache chapter");
+    if (!wb.classList.contains("locked")) throw new Error("weekly banner unlocked before cache chapter");
     st.sagaPath.claimed = ["first", "forge", "boss", "route", "cache"];
     window.UI.refreshSaga();
-    if (doc.getElementById("weeklyBanner").style.display === "none") throw new Error("weekly banner hidden after cache chapter");
+    if (wb.style.display === "none" || wb.classList.contains("locked")) throw new Error("weekly banner still locked after cache chapter");
+    if (doc.getElementById("challengeBannerText").textContent.indexOf("Unlocks after") >= 0) throw new Error("weekly banner still shows the unlock hint after cache chapter");
     if (!doc.getElementById("valhallaBox").classList.contains("path-locked")) throw new Error("Valhalla shown before sail chapter");
     // modal
     st.sagaPath.claimed = [];
@@ -946,7 +958,9 @@ check("weekly challenge rival code adds race markers, note and map flag", () => 
     if (!rv || rv.code !== bestCode) throw new Error("rival not stored: " + JSON.stringify(rv));
     if (input.value !== "") throw new Error("input not cleared after setting rival");
     if (!doc.querySelector("#challengeRace .race-mark.rival")) throw new Error("rival marker missing after set");
-    if (note().indexOf("Racing " + bestCode) < 0 || note().indexOf("Dead even") < 0) throw new Error("rival note wrong: " + note());
+    if (note().indexOf("Top rival") < 0 || note().indexOf(bestCode) < 0 || note().indexOf("Dead even") < 0) throw new Error("rival note wrong: " + note());
+    if (!doc.querySelector('#challengeBoard .board-row.board-you')) throw new Error("board lacks the You row");
+    if (!doc.querySelector('#challengeBoard [data-rival-remove]')) throw new Error("board lacks the remove button");
     if (doc.getElementById("rivalClear").style.display === "none") throw new Error("clear button hidden with a rival");
     // invalid and past-week codes are rejected without replacing the rival
     input.value = "NOT-A-CODE";
@@ -977,6 +991,209 @@ check("weekly challenge rival code adds race markers, note and map flag", () => 
     window.UI.setTab("raid");
     window.UI.update();
   }
+});
+
+check("Weekly Leaderboard board shows named rivals, past weeks and all-time best", () => {
+  const real = G().state;
+  const st = window.State.defaults();
+  window.Sys.init(st);
+  try {
+    click('#tabs .tab[data-tab="saga"]');
+    const week = window.State.weekKey();
+    window.State.clearChallengeRival(week);
+    window.State.recordChallengeBest("2020-01-06", { highestRegion: 0, villageIndex: 3, level: 4, raids: 2 });
+    window.State.recordChallengeBest(week, { highestRegion: 2, villageIndex: 4, level: 12, raids: 5, bosses: 1 });
+    const low = window.State.challengeCode({ highestRegion: 0, villageIndex: 1, level: 3 }, week);
+    const high = window.State.challengeCode({ highestRegion: 4, villageIndex: 0, level: 2 }, week);
+    doc.getElementById("rivalName").value = "Astrid";
+    doc.getElementById("rivalCode").value = low;
+    click("#rivalSet");
+    doc.getElementById("rivalCode").value = high;
+    click("#rivalSet");
+    if (doc.getElementById("rivalName").value !== "") throw new Error("name input not cleared");
+    const rows = doc.querySelectorAll("#challengeBoard .board-row");
+    if (rows.length !== 3) throw new Error("expected 3 board rows, got " + rows.length);
+    if (rows[0].textContent.indexOf("Friend") < 0) throw new Error("top unnamed rival is not first: " + rows[0].textContent);
+    if (rows[1].textContent.indexOf("You") < 0 || rows[1].textContent.indexOf("Region 3") < 0) throw new Error("You row wrong: " + rows[1].textContent);
+    if (rows[2].textContent.indexOf("Astrid") < 0 || rows[2].textContent.indexOf("Region 1") < 0) throw new Error("Astrid row wrong: " + rows[2].textContent);
+    const all = doc.getElementById("challengeAllTime").textContent;
+    if (all.indexOf("All-time best") < 0 || all.indexOf("Region 3") < 0) throw new Error("all-time best missing: " + all);
+    const hist = doc.getElementById("challengeHistory").textContent;
+    if (hist.indexOf("Past weeks") < 0 || hist.indexOf("Jan 6, 2020") < 0) throw new Error("past weeks missing: " + hist);
+    if (!doc.querySelector("#challengeRace .rl-rival") || doc.querySelector("#challengeRace .rl-rival").textContent.indexOf("Rival") < 0) throw new Error("top rival race label missing");
+    if (!doc.querySelector("#challengeCopy")) throw new Error("copy code button missing");
+    const removeBtn = doc.querySelector('#challengeBoard .board-row:last-child [data-rival-remove]');
+    if (!removeBtn) throw new Error("Astrid remove button missing");
+    removeBtn.dispatchEvent(new window.Event("click", { bubbles: true }));
+    if (window.State.challengeRivalsFor(week).length !== 1) throw new Error("remove did not leave one rival");
+    if (doc.querySelectorAll("#challengeBoard .board-row").length !== 2) throw new Error("board did not redraw after remove");
+    click("#rivalClear");
+    if (window.State.challengeRivalsFor(week).length !== 0) throw new Error("clear did not empty the board");
+    const rowsAfter = doc.querySelectorAll("#challengeBoard .board-row");
+    if (rowsAfter.length !== 1 || rowsAfter[0].textContent.indexOf("You") < 0) throw new Error("board after clear wrong");
+    const codeInput = doc.getElementById("rivalCode");
+    for (let i = 0; i < window.State.MAX_CHALLENGE_RIVALS + 1; i++) {
+      codeInput.value = window.State.challengeCode({ highestRegion: i, villageIndex: 0, level: 1 }, week);
+      click("#rivalSet");
+      if (i < window.State.MAX_CHALLENGE_RIVALS && window.State.challengeRivalsFor(week).length !== i + 1) throw new Error("rival " + (i + 1) + " not added");
+    }
+    if (window.State.challengeRivalsFor(week).length !== window.State.MAX_CHALLENGE_RIVALS) throw new Error("board passed the cap");
+    if (doc.getElementById("toast").textContent.indexOf("board is full") < 0) throw new Error("full board toast missing: " + doc.getElementById("toast").textContent);
+  } finally {
+    const week = window.State.weekKey();
+    window.State.clearChallengeRival(week);
+    window.UI.closeModal("modalChallenge");
+    G().state = real;
+    window.Sys.init(real);
+    window.UI.setTab("raid");
+    window.UI.update();
+  }
+});
+
+check("active challenge shows the live row code and a compact rival target", () => {
+  const real = G().state;
+  const st = window.State.defaults();
+  window.Sys.init(st);
+  window.confirm = () => true;
+  try {
+    const week = window.State.weekKey();
+    window.State.clearChallengeRival(week);
+    window.State.recordChallengeBest(week, { highestRegion: 0, villageIndex: 1, level: 3, raids: 1 });
+    const best = window.State.challengeBest(week);
+    const rc = window.State.challengeCode({ highestRegion: 4, villageIndex: 0, level: 2 }, week);
+    window.State.setChallengeRival(week, rc, "Astrid");
+    click('#tabs .tab[data-tab="saga"]');
+    click("#challengeOpen");
+    click("#challengeGo");
+    if (!G().challengeActive) throw new Error("challenge did not start");
+    G().state.highestRegion = 2; G().state.region = 2; G().state.villageIndex = 4; G().state.level = 15;
+    window.UI.update();
+    const bar = doc.getElementById("challengeBarText").textContent;
+    if (bar.indexOf("Rival: R5 V1") < 0) throw new Error("challenge bar lacks the rival target: " + bar);
+    if (bar.length > 40) throw new Error("challenge bar text is too long for 320px: " + bar.length + " " + bar);
+    if (bar.indexOf("Passed") >= 0) throw new Error("challenge bar says Passed before the rival is passed");
+    window.UI.refreshChallenge();
+    const youRow = doc.querySelector("#challengeBoard .board-row.board-you");
+    if (!youRow) throw new Error("no You row during a run");
+    const liveCode = window.State.challengeCode(G().state, week);
+    if (liveCode === best.code) throw new Error("test setup: live code matches best");
+    if (youRow.textContent.indexOf(liveCode) < 0) throw new Error("You row lacks the live code: " + youRow.textContent);
+    if (youRow.textContent.indexOf(best.code) >= 0) throw new Error("You row mixes the old best code with the live run: " + youRow.textContent);
+    if (youRow.textContent.indexOf("this run") < 0 || youRow.textContent.indexOf("In progress") < 0) throw new Error("You row lacks the in-progress label: " + youRow.textContent);
+    G().state.region = 5; G().state.highestRegion = 5; G().state.villageIndex = 2; G().state.level = 20;
+    window.UI.update();
+    const bar2 = doc.getElementById("challengeBarText").textContent;
+    if (bar2.indexOf("✓ Passed") < 0) throw new Error("challenge bar lacks the Passed mark: " + bar2);
+    if (bar2.length > 44) throw new Error("passed challenge bar text is too long: " + bar2.length + " " + bar2);
+    click("#challengeExit");
+    if (G().challengeActive) throw new Error("challenge did not exit");
+  } finally {
+    window.confirm = () => false;
+    const week = window.State.weekKey();
+    window.State.clearChallengeRival(week);
+    window.UI.closeModal("modalChallenge");
+    G().state = real;
+    window.Sys.init(real);
+    window.State.save(real);
+    window.UI.setTab("raid");
+    window.UI.update();
+  }
+});
+
+check("Summary, Saga Chart and ? buttons open the leaderboard and legend, and Escape closes one at a time", () => {
+  try {
+    click('#tabs .tab[data-tab="summary"]');
+    const chip = doc.querySelector('#summaryBody [data-sum-act="leaderboard"]');
+    if (!chip || chip.tagName !== "BUTTON") throw new Error("Summary weekly chip is not a button");
+    chip.dispatchEvent(new window.Event("click", { bubbles: true }));
+    if (!doc.getElementById("modalChallenge").classList.contains("show")) throw new Error("Summary chip did not open the leaderboard");
+    const cl = doc.getElementById("challengeLegend");
+    if (!cl || !cl.getAttribute("aria-label")) throw new Error("leaderboard legend button missing or unlabeled");
+    cl.focus(); cl.dispatchEvent(new window.Event("click", { bubbles: true }));
+    if (!doc.getElementById("modalLegend").classList.contains("show")) throw new Error("leaderboard ? did not open the legend");
+    if (doc.activeElement !== doc.querySelector("#modalLegend .modal-card")) throw new Error("legend card not focused");
+    doc.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    if (doc.getElementById("modalLegend").classList.contains("show")) throw new Error("Escape did not close the legend");
+    if (!doc.getElementById("modalChallenge").classList.contains("show")) throw new Error("Escape closed the leaderboard too");
+    if (doc.activeElement !== cl) throw new Error("focus did not return to the leaderboard legend button");
+    doc.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    if (doc.getElementById("modalChallenge").classList.contains("show")) throw new Error("Escape did not close the leaderboard");
+    const legendBtn = doc.querySelector('#summaryBody [data-sum-act="legend"]');
+    if (!legendBtn) throw new Error("Summary legend button missing");
+    legendBtn.dispatchEvent(new window.Event("click", { bubbles: true }));
+    if (!doc.getElementById("modalLegend").classList.contains("show")) throw new Error("Summary legend button did not open the legend");
+    doc.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    window.UI.showMap();
+    if (!doc.querySelector('#mapRace [data-map-act="leaderboard"]')) throw new Error("Saga Chart race has no leaderboard button");
+    const mapTitle = doc.querySelector("#mapRace .map-race-title");
+    if (!mapTitle) throw new Error("Saga Chart race title missing");
+    mapTitle.dispatchEvent(new window.Event("click", { bubbles: true }));
+    if (!doc.getElementById("modalChallenge").classList.contains("show")) throw new Error("tapping the Saga Chart race block did not open the leaderboard");
+    if (!doc.getElementById("modalMap").classList.contains("show")) throw new Error("Saga Chart closed under the leaderboard");
+    window.UI.closeModal("modalChallenge");
+    window.UI.closeModal("modalMap");
+    const sl = doc.getElementById("shrineLegend");
+    if (!sl || !sl.getAttribute("aria-label")) throw new Error("Shrine legend button missing or unlabeled");
+    window.UI.openModal("modalShop");
+    sl.focus(); sl.dispatchEvent(new window.Event("click", { bubbles: true }));
+    if (!doc.getElementById("modalLegend").classList.contains("show")) throw new Error("Shrine ? did not open the legend");
+    doc.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    if (doc.getElementById("modalLegend").classList.contains("show")) throw new Error("Escape did not close the Shrine legend");
+    if (doc.activeElement !== sl) throw new Error("focus did not return to the Shrine legend button");
+    window.UI.closeModal("modalShop");
+  } finally {
+    window.UI.closeModal("modalLegend");
+    window.UI.closeModal("modalChallenge");
+    window.UI.closeModal("modalMap");
+    window.UI.closeModal("modalShop");
+    click('#tabs .tab[data-tab="raid"]');
+  }
+});
+
+check("contextual legend jumps to the storm, modifier and unit rows", () => {
+  const origStorm = window.Sys.activeStorm;
+  const origEnds = window.Sys.stormEndsIn;
+  const origReveal = window.Sys.pathRevealed;
+  const v = G().village;
+  const origMod = v ? v.mod : null;
+  try {
+    window.Sys.activeStorm = function () { return window.DATA.STORMS[0]; };
+    window.Sys.stormEndsIn = function () { return 3600000; };
+    window.Sys.pathRevealed = function () { return true; };
+    window.UI.update();
+    const sb = doc.getElementById("stormBanner");
+    if (sb.style.display === "none") throw new Error("storm banner not shown for an active storm");
+    if (sb.dataset.legendKey !== "storm-gold_gale") throw new Error("storm banner key wrong: " + sb.dataset.legendKey);
+    if (!sb.getAttribute("aria-label")) throw new Error("storm banner lacks aria-label");
+    sb.dispatchEvent(new window.Event("click", { bubbles: true }));
+    if (!doc.getElementById("modalLegend").classList.contains("show")) throw new Error("storm banner did not open the legend");
+    if (!doc.querySelector('#legendList .legend-row.legend-focus[data-legend-key="storm-gold_gale"]')) throw new Error("storm row not focused in the legend");
+    doc.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    if (v) { v.mod = window.DATA.MODIFIER_BY_ID.wealthy; window.UI.update(); }
+    const ml = doc.getElementById("modLegend");
+    if (!v || ml.hidden || ml.dataset.legendKey !== "mod-wealthy") throw new Error("modifier badge not shown: " + ml.textContent);
+    if (ml.textContent.indexOf("Wealthy") < 0) throw new Error("modifier badge lacks the name: " + ml.textContent);
+    ml.dispatchEvent(new window.Event("click", { bubbles: true }));
+    if (!doc.querySelector('#legendList .legend-row.legend-focus[data-legend-key="mod-wealthy"]')) throw new Error("modifier row not focused in the legend");
+    doc.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    window.UI.showLegend("unit-berserker");
+    if (doc.querySelectorAll("#legendList .legend-focus").length !== 1 || !doc.querySelector('#legendList [data-legend-key="unit-berserker"]').classList.contains("legend-focus")) throw new Error("single legend highlight wrong");
+    doc.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    if (doc.getElementById("modalLegend").classList.contains("show")) throw new Error("Escape did not close the contextual legend");
+  } finally {
+    window.Sys.activeStorm = origStorm;
+    window.Sys.stormEndsIn = origEnds;
+    window.Sys.pathRevealed = origReveal;
+    if (v) v.mod = origMod;
+    window.UI.closeModal("modalLegend");
+    window.UI.update();
+  }
+});
+
+check("onboarding explains the Summary leaderboard and Icon Legend shortcuts", () => {
+  const steps = window.OB.steps.map((s) => s.text).join(" ");
+  if (steps.indexOf("Icon Legend") < 0) throw new Error("onboarding does not mention the Icon Legend");
+  if (steps.indexOf("Summary tab") < 0) throw new Error("onboarding does not mention the Summary leaderboard shortcut");
 });
 
 check("hall shows rival, unique relics, skins, titles and chronicle", () => {
@@ -1171,30 +1388,6 @@ check("saga chart duel button shows when a duel is offered", () => {
     if (btn.textContent.indexOf("Duel") < 0 || btn.textContent.indexOf("Bjarke") < 0) throw new Error("duel button text wrong: " + btn.textContent);
     doc.getElementById("mapClose").dispatchEvent(new window.Event("click", { bubbles: true }));
     if (doc.getElementById("modalMap").classList.contains("show")) throw new Error("map did not close");
-  } finally {
-    G().state = real;
-    window.Sys.init(real);
-    window.UI.setTab("raid");
-    window.UI.update();
-  }
-});
-
-check("share score code falls back to copy when no share sheet", () => {
-  const real = G().state;
-  const st = window.State.defaults();
-  window.Sys.init(st);
-  try {
-    const week = window.State.weekKey();
-    window.State.recordChallengeBest(week, { highestRegion: 1, villageIndex: 4, level: 12 });
-    const best = window.State.challengeBest(week);
-    if (!best || !best.code) throw new Error("no best recorded");
-    const origShare = window.navigator.share;
-    try { delete window.navigator.share; } catch (e) {}
-    window.navigator.share = undefined;
-    window.UI.shareChallengeScore();
-    const toast = doc.getElementById("toast");
-    if (!toast || (toast.textContent || "").indexOf(best.code) < 0) throw new Error("code not in toast: " + (toast && toast.textContent));
-    try { window.navigator.share = origShare; } catch (e) {}
   } finally {
     G().state = real;
     window.Sys.init(real);
@@ -1507,6 +1700,43 @@ async function runAsyncChecks() {
     ensureConfig: C.ensureConfig, connect: C.connect, save: C.save, load: C.load,
     configured: C.configured, reload: U.reload,
   };
+  await acheck("share score code copies when no share sheet, and a failed copy never says copied", async () => {
+    const real = G().state;
+    const st = window.State.defaults();
+    window.Sys.init(st);
+    const origShare = window.navigator.share;
+    const origExec = doc.execCommand;
+    try {
+      const week = window.State.weekKey();
+      window.State.recordChallengeBest(week, { highestRegion: 1, villageIndex: 4, level: 12 });
+      const best = window.State.challengeBest(week);
+      if (!best || !best.code) throw new Error("no best recorded");
+      try { delete window.navigator.share; } catch (e) {}
+      window.navigator.share = undefined;
+      // copy fallback succeeds
+      doc.execCommand = function () { return true; };
+      await window.UI.shareChallengeScore();
+      let toast = doc.getElementById("toast");
+      if (!toast || (toast.textContent || "").indexOf("Score code copied: ") !== 0 || toast.textContent.indexOf(best.code) < 0) throw new Error("code not in copy toast: " + (toast && toast.textContent));
+      // rejected clipboard must not report success without a working fallback
+      if (window.navigator.clipboard) {
+        Object.defineProperty(window.navigator.clipboard, "writeText", { value: function () { return Promise.reject(new Error("denied")); }, configurable: true });
+      }
+      doc.execCommand = function () { return false; };
+      await window.UI.copyChallengeCode();
+      toast = doc.getElementById("toast");
+      if (!toast || toast.textContent !== "Score code: " + best.code) throw new Error("failed copy toast wrong: " + (toast && toast.textContent));
+    } finally {
+      if (window.navigator.clipboard) { try { delete window.navigator.clipboard.writeText; } catch (e) {} }
+      doc.execCommand = origExec;
+      try { window.navigator.share = origShare; } catch (e) {}
+      G().state = real;
+      window.Sys.init(real);
+      window.State.save(real);
+      window.UI.setTab("raid");
+      window.UI.update();
+    }
+  });
   const hadCap = "Capacitor" in window;
   const origCap = window.Capacitor;
   const code = "ABCD-EFGH-IJKL-MNOP";

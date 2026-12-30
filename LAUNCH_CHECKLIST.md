@@ -41,7 +41,7 @@ Legend: ✅ already done in this repo · 🔲 your action · 💰 may cost money
 | "New version ready" reload notice when the offline cache updates | ✅ |
 | Returning-player catch-up (welcome-back boost, Mimir's Vigil offline cap boon, weekly streak repair) | ✅ |
 | Weekly Saga Challenge (deterministic seed, shareable score code) | ✅ |
-| Weekly Challenge rival codes (paste a friend's code; race track + map flag; no server) | ✅ |
+| Weekly Leaderboard (named board of up to 10 friend rivals, names, past weeks, all-time best, copy code, live rival target, Summary/Saga Chart links, locked Saga card hint; no server) | ✅ |
 | Guided first-week Saga Path (8 chapters, rewards, staged reveals) | ✅ |
 | Real offline raids + Away Goals (Gold/Depth/Loot) with report timeline | ✅ |
 | Boss heavy-strike tell + tap-to-brace / Shield Wall block + stagger | ✅ |
@@ -50,8 +50,8 @@ Legend: ✅ already done in this repo · 🔲 your action · 💰 may cost money
 | Optimized WebP runtime art (~1.6 MB vs ~27 MB PNG) | ✅ |
 | Automated balance bot (`npm run balance`) — plays to region 12 using abilities, enchanting, prestige, and Valhalla | ✅ |
 | Odin's Shrine purchase safety (repeat purchase IDs ignored, missing ID refused, one Play action at a time, Restore Retry, Play price with Retry, automatic Restore) | ✅ |
-| Tests (`npm test` → 646 checks: 532 logic + 114 DOM, 0 errors) | ✅ |
-| Fake Play browser check (`npm run browser:check`) — Odin's Shrine web checks and fake Google Play purchase outcomes (buy, repeat, ID fallbacks, missing ID, checkout failure, error, cancel, pending, blocked overlap, Restore Retry, auto Restore, price error); 28 screenshots; runs in CI | ✅ |
+| Tests (`npm test` → 664 checks: 545 logic + 119 DOM, 0 errors) | ✅ |
+| Browser check (`npm run browser:check`) — Weekly Leaderboard and Icon Legend in a real browser, Escape/focus, large text, 412px phone, offline reload, page error/console/404 watch, Odin's Shrine web checks and fake Google Play purchase outcomes; 32 screenshots; CI builds `www` and runs it with `--root www` | ✅ |
 | Android purchase ID unit tests (3 JUnit tests in `PlayBillingPluginTest`; see 5.11a) | ✅ |
 | Balance gate in CI (`npm run balance -- --strict`) | ✅ |
 
@@ -133,14 +133,14 @@ npx cap open android             # opens the project in Android Studio
 
 Run this pass on a build installed from the Internal testing link with a license tester account. Test purchases use a test card and cost nothing. The full checklist, expected text, run record, and the debugging test build for the repeat-callback and pending page checks are in [PLAY_BILLING_DEVICE_TEST.md](PLAY_BILLING_DEVICE_TEST.md).
 
-Before the device pass, run the local checks: `npm test`, `npm run browser:check`, and `cd android && ./gradlew :app:testDebugUnitTest` (JDK 17 + Android SDK).
+Before the device pass, run the local checks: `npm test`, `npm run browser:check`, `npm run build:web && node scripts/browser-check.js --root www`, and `cd android && ./gradlew :app:testDebugUnitTest` (JDK 17 + Android SDK).
 
 **What the app does now** (message table and details: [README.md](README.md) → 💳 In-app purchase setup → Purchase safety in the app)
 
 - **Repeat purchase safety:** granted purchase IDs are saved with the game (newest 100). A repeat `purchased` notice with the same ID is ignored. A notice with no ID is refused with "Purchase failed: Google Play did not return a purchase ID." The order ID, or the purchase token when the order ID is missing, is the purchase ID. Saved IDs survive reloads, save merges, cloud sync, and Erase All Progress.
 - **Blocked overlap:** Buy, Restore Purchase, and the automatic check block each other. While the other action runs, buttons show `Opening Google Play…` or `Checking Google Play…` and are disabled.
 - **Restore Retry:** a failed check while the blessing is off shows "Could not check Google Play purchases: … Tap Retry to try again.", Retry, and a disabled buy button. A failed check never ends a running blessing.
-- **Fake Play checks:** `npm run browser:check` uses a fake Play plugin. It covers the Play price load and Retry, buy and buy again, Restore, repeat purchase IDs before and after reload, token and order ID fallbacks, missing ID refusal, checkout start failure, purchase error, cancel, pending, pending confirmation, Restore-returned pending, blocked overlap, automatic Restore, Restore failure and Retry, and price failure. It writes 28 screenshots.
+- **Browser and fake Play checks:** `npm run browser:check` covers the Weekly Leaderboard, Icon Legend, Escape/focus, large text, a 412px phone, offline reload, page errors and failed requests, plus Odin's Shrine with a fake Play plugin (Play price load and Retry, buy and buy again, Restore, repeat purchase IDs before and after reload, token and order ID fallbacks, missing ID refusal, checkout start failure, purchase error, cancel, pending, pending confirmation, Restore-returned pending, blocked overlap, automatic Restore, Restore failure and Retry, and price failure). It writes 32 screenshots. CI runs the same check on the built `www` copy.
 
 **Setup**
 
@@ -182,12 +182,12 @@ Before the device pass, run the local checks: `npm test`, `npm run browser:check
 
 ## Phase 7 — Optional: Cloud save & leaderboards
 
-> The game currently saves locally (localStorage) + manual export/import codes. **There is no online or worldwide leaderboard in the game.** The in-game leaderboard is the Weekly Saga Challenge race, labeled **Weekly Leaderboard** (Settings → Help → Weekly Leaderboard on any save, or the Saga tab card once the Saga Path cache chapter unlocks it; the Saga Chart shows the race): your personal best for the week plus one friend score code at a time (a new code replaces the rival), with no server. Cloud sync and Play Games global leaderboards require an external service you set up. None of this is required to publish.
+> The game currently saves locally (localStorage) + manual export/import codes. **There is no online or worldwide leaderboard in the game.** The in-game leaderboard is the Weekly Saga Challenge, labeled **Weekly Leaderboard** (Settings → Help → Weekly Leaderboard on any save, the Summary tab chip, the Saga Chart race button, or the Saga tab card — shown locked with an unlock hint until the Saga Path cache chapter): your best run for the week plus a named board of up to 10 friend score codes, past weeks and your all-time best, with no server. Cloud sync and Play Games global leaderboards require an external service you set up. None of this is required to publish.
 
 | # | Feature | Where | What you need | Notes |
 |---|---|---|---|---|
 | 7.1 | ☁️ **Cloud save** | Firebase project → Firestore + Auth | A free **Firebase** project; copy `js/cloud-config.example.js` → `js/cloud-config.js` with your web config; enable Anonymous auth; add Firestore rules from README | **Code is already included** (`js/cloud.js`, Settings → Cloud Save). Sync codes let two devices share a save without email. Update **Data safety** (5.4) if enabled. |
-| 7.2 | 🏆 **Achievements & leaderboards** | Google Play Console → Play Games Services → set up | Link your app; define achievements (e.g. "First Boss", "Reach Region 5", "Mythic drop") + a "Deepest Region" leaderboard | Integrates via the `@capacitor-community/gameservices`-style plugin or a Cordova bridge; call from `systems.js` event hooks (`clear`, `newRegion`, `prestige`, `drop`). **In-game Weekly Leaderboard already ships without a backend** (Settings → Help → Weekly Leaderboard, or the Saga tab card once the Saga Path cache chapter unlocks it; paste a friend's `VRWC-…` code there, one rival at a time); Play Games global leaderboards are the optional next step. |
+| 7.2 | 🏆 **Achievements & leaderboards** | Google Play Console → Play Games Services → set up | Link your app; define achievements (e.g. "First Boss", "Reach Region 5", "Mythic drop") + a "Deepest Region" leaderboard | Integrates via the `@capacitor-community/gameservices`-style plugin or a Cordova bridge; call from `systems.js` event hooks (`clear`, `newRegion`, `prestige`, `drop`). **In-game Weekly Leaderboard already ships without a backend** (Settings → Help → Weekly Leaderboard, Summary chip, Saga Chart button, or the Saga tab card; paste friend `VRWC-…` codes there — named board of up to 10 rivals); Play Games global leaderboards are the optional next step. See [PLAY_GAMES_LEADERBOARD_PLAN.md](PLAY_GAMES_LEADERBOARD_PLAN.md). |
 | 7.3 | 🔔 **Remote push notifications** (optional) | Firebase Cloud Messaging | FCM setup + a Capacitor push plugin | **Not needed for reminders:** local daily-quest, Rune Storm, and Away Report reminders already ship via `@capacitor/local-notifications` (Android 13 asks for notification permission on first enable). Remote push is only for messages sent from a server. |
 
 Cloud save code (`js/cloud.js` + Settings UI) and local reminders (`js/notify.js`) are already wired in. Play Games achievements (7.2) and remote push (7.3) still need their projects/plugins if you want them.

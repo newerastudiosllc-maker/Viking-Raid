@@ -1114,6 +1114,34 @@ console.log("\n== Weekly Saga Challenge ==");
   State.wipe();
   ok("wipe clears stored rival codes", State.challengeRival("2026-12-21") === null);
 
+  // Board of several rivals, names, cap, remove, legacy and history
+  State.wipe();
+  const bw = "2026-12-21";
+  const b1 = "VRWC-261221-R3-V5-L12";
+  const b2 = "VRWC-261221-R5-V2-L4";
+  const b3 = "VRWC-261221-R1-V1-L1";
+  ok("adds named rivals to the same week", !!State.setChallengeRival(bw, b1, "Astrid") && !!State.setChallengeRival(bw, b2) && !!State.setChallengeRival(bw, b3, "Bjorn") && State.challengeRivalsFor(bw).length === 3);
+  ok("board is sorted by depth", State.challengeRivalsFor(bw)[0].code === b2 && State.challengeRivalsFor(bw)[1].label === "Astrid" && State.challengeRivalsFor(bw)[2].label === "Bjorn");
+  ok("same code updates the name without a new row", State.setChallengeRival(bw, b1, "Astrid the Bold").label === "Astrid the Bold" && State.challengeRivalsFor(bw).length === 3);
+  ok("rival names stop at 16 characters", State.setChallengeRival(bw, b3, "12345678901234567890").label === "1234567890123456");
+  ok("top rival is the deepest code", State.challengeRival(bw).code === b2);
+  for (let i = 1; i <= 10; i++) State.setChallengeRival(bw, State.parseChallengeCode("VRWC-261221-R" + i + "-V1-L1"), "F" + i);
+  ok("board holds at most 10 rivals", State.challengeRivalsFor(bw).length === 10 && State.setChallengeRival(bw, "VRWC-261221-R9-V9-L9", "Overflow") === null);
+  const firstCode = State.challengeRivalsFor(bw)[0].code;
+  ok("removing one rival keeps the rest", State.removeChallengeRival(bw, firstCode) === true && State.challengeRivalsFor(bw).length === 9 && !State.challengeRivalsFor(bw).some((x) => x.code === firstCode));
+  ok("removing a missing code returns false", State.removeChallengeRival(bw, "VRWC-261221-R9-V9-L9") === false);
+  localStorage.setItem(State.KEYS.CHALLENGE_RIVAL_KEY, JSON.stringify({ [bw]: State.parseChallengeCode(b1) }));
+  ok("an old single-rival save loads as a one-row board", State.challengeRivalsFor(bw).length === 1 && State.challengeRival(bw).code === b1);
+  ok("clear without a code removes the whole week", State.clearChallengeRival(bw) === true && State.challengeRivalsFor(bw).length === 0);
+  State.wipe();
+  State.recordChallengeBest("2026-12-14", { highestRegion: 1, villageIndex: 0, level: 5 });
+  State.recordChallengeBest("2026-12-21", { highestRegion: 4, villageIndex: 2, level: 9 });
+  State.recordChallengeBest("2026-12-28", { highestRegion: 2, villageIndex: 0, level: 3 });
+  ok("past weeks list is newest first without the current week", State.challengeHistory("2026-12-28").map((x) => x.week).join(",") === "2026-12-21,2026-12-14");
+  ok("all-time best is the deepest stored week", State.challengeAllTime().highestRegion === 4 && State.challengeAllTime().week === "2026-12-21");
+  ok("history is empty for a fresh save", (State.wipe(), State.challengeHistory("2026-12-28").length === 0 && State.challengeAllTime() === null));
+  State.wipe();
+
   console.log("\n== Unique relics & gear sets ==");
   State.wipe();
   s = State.defaults();

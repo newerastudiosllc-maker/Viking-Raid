@@ -53,7 +53,10 @@ jobs:
     - run: npm ci
     - name: Install Chromium
       run: npx playwright-core install --with-deps chromium
-    - run: npm run browser:check
+    - name: Build the web bundle
+      run: npm run build:web
+    - name: Run the browser check on the built web bundle
+      run: node scripts/browser-check.js --root www
     - name: Report job duration
       if: always()
       run: |

@@ -34,6 +34,12 @@ function timerMinutes(label) {
 
 const SHOTS = {
   away: "screenshots/away_report_5h_visible.png",
+  ui: {
+    legend: "screenshots/icon_legend.png",
+    legendWorld: "screenshots/icon_legend_world.png",
+    leaderboard: "screenshots/weekly_leaderboard.png",
+    leaderboardHistory: "screenshots/weekly_leaderboard_history.png",
+  },
   shrine: {
     ready: "screenshots/shrine_ready_web.png",
     rules: "screenshots/shrine_rules_web.png",
@@ -133,12 +139,13 @@ function normalizeBaseUrl(input) {
   return url.toString();
 }
 
-function startStaticServer() {
+function startStaticServer(rootDir) {
+  const base = rootDir ? path.resolve(rootDir) : ROOT;
   const server = http.createServer((req, res) => {
     const url = new URL(req.url, "http://127.0.0.1");
     const rel = decodeURIComponent(url.pathname);
-    const file = path.resolve(ROOT, "." + (rel === "/" ? "/index.html" : rel));
-    if (file !== ROOT && !file.startsWith(ROOT + path.sep)) {
+    const file = path.resolve(base, "." + (rel === "/" ? "/index.html" : rel));
+    if (file !== base && !file.startsWith(base + path.sep)) {
       res.writeHead(403, { "Content-Type": "text/plain" });
       res.end("Forbidden");
       return;
@@ -238,6 +245,42 @@ function findChrome() {
     if (hit && fs.existsSync(hit)) return hit;
   }
   throw new Error("Chrome/Chromium not found. Set CHROME_PATH to the browser executable.");
+}
+
+// Cloud Save is optional. js/cloud.js loads js/cloud-config.js, which is absent
+// unless a developer set up Firebase. Ignore that one expected 404.
+function isOptionalCloudConfig(url) {
+  return /\/js\/cloud-config\.js(\?.*)?$/.test(url || "");
+}
+
+// Watch one page for page errors, console errors, failed requests and HTTP 4xx/5xx.
+// Call watch.paused = true while a check expects the network to be offline.
+function createPageWatch(page, label) {
+  const watch = { label: label || "page", errors: [], paused: false };
+  page.on("pageerror", function (err) {
+    if (!watch.paused) watch.errors.push("pageerror: " + (err && err.message ? err.message : String(err)));
+  });
+  page.on("console", function (msg) {
+    if (watch.paused || msg.type() !== "error") return;
+    const loc = msg.location && msg.location();
+    if (loc && isOptionalCloudConfig(loc.url)) return;
+    // A fast reload or context close can cancel an in-flight icon request.
+    if (/Failed to load resource.*ERR_ABORTED/.test(msg.text())) return;
+    watch.errors.push("console.error: " + msg.text());
+  });
+  page.on("requestfailed", function (req) {
+    if (watch.paused || isOptionalCloudConfig(req.url())) return;
+    const failure = req.failure();
+    // Reloads and closed contexts cancel in-flight requests; real missing files
+    // still show up as HTTP 404/403 responses or network failures below.
+    if (failure && failure.errorText === "net::ERR_ABORTED") return;
+    watch.errors.push("request failed: " + req.url() + " (" + (failure ? failure.errorText : "unknown") + ")");
+  });
+  page.on("response", function (res) {
+    if (watch.paused || isOptionalCloudConfig(res.url())) return;
+    if (res.status() >= 400) watch.errors.push("HTTP " + res.status() + ": " + res.url());
+  });
+  return watch;
 }
 
 function saveExpression(cfg) {
@@ -453,6 +496,7 @@ module.exports = {
   startStaticServer,
   findChrome,
   saveExpression,
+  createPageWatch,
   timerMinutes,
   checkShrineRules,
   nextPaint,

@@ -1,7 +1,13 @@
 /* scripts/browser-check.js
    Repeatable browser check for the Away Report, Region 2-6 boss screens,
    and the Odin's Shrine page. The web shrine checks cover ready and active
-   states, live timer text, rules, and the Play-only notice. The fake Google
+   states, live timer text, rules, and the Play-only notice. The UI checks
+   live in scripts/browser-check-ui.js: locked Saga leaderboard card, Icon
+   Legend, Weekly Leaderboard (board, names, past weeks, all-time best, copy,
+   add, remove), Escape/focus order, Summary and Saga Chart links, contextual
+   legend, accessible names, large text, a 412px phone, and offline reload.
+   Every page is watched for page errors, console errors, failed requests and
+   HTTP 4xx/5xx responses. The fake Google
    Play checks live in scripts/browser-check-play.js: buy button, Play price,
    Restore option, buying again to extend an active blessing, duplicate
    purchase IDs, purchase ID fallbacks, purchase outcomes, overlapping taps
@@ -12,6 +18,10 @@
    screen, skips onboarding if it appears, checks the visible HUD/report text,
    and writes these screenshots:
      screenshots/away_report_5h_visible.png
+     screenshots/icon_legend.png
+     screenshots/icon_legend_world.png
+     screenshots/weekly_leaderboard.png
+     screenshots/weekly_leaderboard_history.png
      screenshots/region2_boss_swift.png
      screenshots/region3_boss_stalwart.png
      screenshots/region4_boss_wealthy.png
@@ -42,6 +52,7 @@
 
    Run:
      npm run browser:check
+     npm run browser:check -- --root www
      npm run browser:check -- --base-url=http://127.0.0.1:3000/index.html
 
    Requires Node 18+, `npm install`, and Chrome/Chromium. Set CHROME_PATH if the
@@ -63,6 +74,7 @@ const {
   startStaticServer,
   findChrome,
   saveExpression,
+  createPageWatch,
   checkShrineRules,
   nextPaint,
   enterGame,
@@ -71,6 +83,7 @@ const {
   takeScreenshot,
 } = require("./browser-check-helpers");
 const { runPlayChecks } = require("./browser-check-play");
+const { runUiChecks } = require("./browser-check-ui");
 
 const AWAY_AGE_MS = 5 * 3600 * 1000 + 10 * 1000; // a few extra seconds keep the floor-minute display at "5h"
 
@@ -325,6 +338,7 @@ async function waitForRegion(page, item) {
 async function run() {
   const baseArg = option("base-url") || process.env.BROWSER_CHECK_URL || process.env.BASE_URL;
   const baseUrl = baseArg ? normalizeBaseUrl(baseArg) : "";
+  const rootArg = option("root");
   const chromePath = findChrome();
 
   let browser = null;
@@ -342,10 +356,15 @@ async function run() {
       isMobile: true,
     });
     const page = await context.newPage();
+    const mainWatch = createPageWatch(page, "main");
 
     let targetUrl = baseUrl;
     if (!targetUrl) {
-      const started = await startStaticServer();
+      const serveRoot = rootArg ? path.resolve(__dirname, "..", rootArg) : path.resolve(__dirname, "..");
+      if (!fs.existsSync(path.join(serveRoot, "index.html"))) {
+        throw new Error("--root " + rootArg + " has no index.html (run npm run build:web first)");
+      }
+      const started = await startStaticServer(serveRoot);
       server = started.server;
       targetUrl = started.url;
     }
@@ -428,11 +447,21 @@ async function run() {
     const tick = await checkShrineTimerTick(page);
     console.log("PASS Odin's Shrine active (Blessing active, " + activeInfo.timer + ", live timer " + tick.from + " -> " + tick.to + " in " + tick.elapsedMs + "ms) -> " + SHOTS.shrine.active);
 
+    if (mainWatch.errors.length) {
+      throw new Error("Main page logged browser errors: " + mainWatch.errors.slice(0, 5).join(" | "));
+    }
+
+    await runUiChecks(browser, targetUrl);
     await runPlayChecks(browser, targetUrl);
+
+    if (mainWatch.errors.length) {
+      throw new Error("Main page logged browser errors: " + mainWatch.errors.slice(0, 5).join(" | "));
+    }
 
     const shots = [SHOTS.away]
       .concat(SHOTS.regions.map((item) => item.file))
-      .concat(Object.values(SHOTS.shrine));
+      .concat(Object.values(SHOTS.shrine))
+      .concat(Object.values(SHOTS.ui));
     console.log("Browser check passed. " + shots.length + " screenshots written:");
     shots.forEach((relativePath) => console.log("  " + relativePath));
   } finally {

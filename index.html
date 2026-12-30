@@ -55,9 +55,10 @@
       <div id="shards" class="res shard"><img class="px-ico" src="assets/icons/ui_gem.webp" alt="" /><span id="shardVal">0</span></div>
     </div>
     <button id="repairBtn" class="repair-btn" style="display:none"><img class="px-ico" src="assets/icons/ui_anchor.webp" alt="" /> REPAIR</button>
-    <div id="stormBanner" class="storm-banner" style="display:none">
+    <button id="stormBanner" class="storm-banner" type="button" style="display:none" aria-label="Open the Icon Legend for this Rune Storm">
       <span id="stormIcon"></span><span id="stormName"></span><span id="stormTimer"></span>
-    </div>
+    </button>
+    <button id="modLegend" class="mod-legend" type="button" hidden></button>
     <div id="challengeBar" class="challenge-bar" style="display:none">
       <span id="challengeBarText"></span>
       <button id="challengeExit">Exit</button>
@@ -196,7 +197,7 @@
   </div>
 
   <!-- ===================== DAILY MODAL ===================== -->
-  <div id="modalDaily" class="modal">
+  <div id="modalDaily" class="modal" role="dialog" aria-modal="true" aria-label="Daily Saga Quests">
     <div class="modal-card">
       <h2>📜 Daily Saga Quests</h2>
       <div class="daily-meta">🔥 Streak: <b id="dailyStreak">0</b> &nbsp;·&nbsp; Resets at UTC midnight</div>
@@ -207,7 +208,7 @@
   </div>
 
   <!-- ===================== HALL OF LEGENDS ===================== -->
-  <div id="modalHall" class="modal">
+  <div id="modalHall" class="modal" role="dialog" aria-modal="true" aria-label="Hall of Legends">
     <div class="modal-card">
       <h2>🏛️ Hall of Legends <span id="hallScore" class="ach-count"></span></h2>
       <div class="hall-sub">Your saga, carved in stone. Every jarl slain, every treasure claimed.</div>
@@ -231,7 +232,7 @@
   </div>
 
   <!-- ===================== STATISTICS ===================== -->
-  <div id="modalStats" class="modal">
+  <div id="modalStats" class="modal" role="dialog" aria-modal="true" aria-label="Statistics">
     <div class="modal-card">
       <h2>📊 Statistics</h2>
       <div id="statsList" class="stats-list"></div>
@@ -240,7 +241,7 @@
   </div>
 
   <!-- ===================== SAGA CHART (MAP) ===================== -->
-  <div id="modalMap" class="modal">
+  <div id="modalMap" class="modal" role="dialog" aria-modal="true" aria-label="Saga Chart">
     <div class="modal-card map-card">
       <h2>🗺️ Saga Chart <span id="mapRegionName" class="map-region"></span></h2>
       <div class="map-sub">Your voyage through this land. <b id="mapProgress"></b></div>
@@ -255,7 +256,7 @@
   </div>
 
   <!-- ===================== SAGA PATH MODAL ===================== -->
-  <div id="modalPath" class="modal">
+  <div id="modalPath" class="modal" role="dialog" aria-modal="true" aria-label="Saga Path">
     <div class="modal-card path-card">
       <h2>🛤️ Saga Path <span id="pathCount" class="ach-count"></span></h2>
       <div class="hall-sub">Your first week as a raider. Each chapter teaches one system and pays a reward.</div>
@@ -265,7 +266,7 @@
   </div>
 
   <!-- ===================== EXPEDITION ROUTE MODAL ===================== -->
-  <div id="modalRoute" class="modal">
+  <div id="modalRoute" class="modal" role="dialog" aria-modal="true" aria-label="Chart Your Course">
     <div class="modal-card">
       <h2>🧭 Chart Your Course</h2>
       <div class="route-sub">A new region lies ahead. Choose your passage — it shapes every raid in this land.</div>
@@ -277,7 +278,7 @@
   </div>
 
   <!-- ===================== ACHIEVEMENTS MODAL ===================== -->
-  <div id="modalAchievements" class="modal">
+  <div id="modalAchievements" class="modal" role="dialog" aria-modal="true" aria-label="Achievements">
     <div class="modal-card">
       <h2>🏆 Achievements <span id="achCount" class="ach-count"></span></h2>
       <div id="achList" class="ach-list"></div>
@@ -286,7 +287,7 @@
   </div>
 
   <!-- ===================== WHAT'S NEW ===================== -->
-  <div id="modalWhatsNew" class="modal">
+  <div id="modalWhatsNew" class="modal" role="dialog" aria-modal="true" aria-label="What's New">
     <div class="modal-card">
       <h2>🎉 What's New</h2>
       <div class="hall-sub">Fresh from the forge — here is what changed in <b id="wnBuild"></b>.</div>
@@ -301,6 +302,7 @@
       <div class="shrine-top">
         <button id="shopClose" class="shrine-back" type="button" aria-label="Back to the raid">← Back</button>
         <span class="shrine-top-title">TEMPLE OF THE ALLFATHER</span>
+        <button id="shrineLegend" class="shrine-back shrine-legend" type="button" aria-label="Open the Icon Legend">❓</button>
       </div>
       <div class="shrine-scroll">
         <section id="shrineHero" class="shrine-hero">
@@ -370,9 +372,9 @@
   </div>
 
   <!-- ===================== MODALS ===================== -->
-  <div id="modalSettings" class="modal">
+  <div id="modalSettings" class="modal" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
     <div class="modal-card">
-      <h2>⚙ Settings</h2>
+      <h2 id="settingsTitle">⚙ Settings</h2>
       <h3>Help</h3>
       <button id="leaderboardOpen" class="btn-ghost help-link">🥇 Weekly Leaderboard</button>
       <button id="legendOpen" class="btn-ghost help-link">❓ Icon Legend</button>
@@ -441,15 +443,25 @@
 
   <div id="modalChallenge" class="modal" role="dialog" aria-modal="true" aria-labelledby="challengeTitle">
     <div class="modal-card challenge-card">
-      <h2 id="challengeTitle">🥇 Weekly Leaderboard</h2>
+      <div class="modal-head">
+        <h2 id="challengeTitle">🥇 Weekly Leaderboard</h2>
+        <button id="challengeLegend" class="icon-btn small legend-help" type="button" aria-label="Open the Icon Legend">❓</button>
+      </div>
       <div id="challengeSummary" class="challenge-sub"></div>
       <h3 class="sub-head">This week's best</h3>
       <div id="challengeStats" class="saga-stats challenge-stats"></div>
+      <div id="challengeAllTime" class="challenge-alltime"></div>
+      <h3 class="sub-head">Your board</h3>
+      <div id="challengeBoard" class="challenge-board"></div>
       <div id="challengeRace" class="challenge-race"></div>
-      <h3 class="sub-head">Race a friend</h3>
+      <div id="challengeHistory"></div>
+      <h3 class="sub-head">Add a rival</h3>
+      <div class="rival-row rival-row-name">
+        <input id="rivalName" class="cloud-input rival-input rival-name" maxlength="16" placeholder="Name (optional)" autocomplete="off" spellcheck="false" />
+      </div>
       <div class="rival-row">
-        <input id="rivalCode" class="cloud-input rival-input" maxlength="40" placeholder="Rival code: VRWC-…" autocomplete="off" autocapitalize="characters" spellcheck="false" />
-        <button id="rivalSet" class="btn-ghost" type="button">🏁 Race</button>
+        <input id="rivalCode" class="cloud-input rival-input" maxlength="40" placeholder="Friend code: VRWC-…" autocomplete="off" autocapitalize="characters" spellcheck="false" />
+        <button id="rivalSet" class="btn-ghost" type="button">➕ Add</button>
         <button id="rivalClear" class="btn-ghost" type="button" style="display:none">Clear</button>
       </div>
       <div id="rivalNote" class="rival-note"></div>
@@ -460,14 +472,14 @@
     </div>
   </div>
 
-  <div id="modalOffline" class="modal">
+  <div id="modalOffline" class="modal" role="dialog" aria-modal="true" aria-label="Away Report">
     <div class="modal-card">
       <div id="offReport"></div>
       <button id="offClose" class="btn-primary">Claim</button>
     </div>
   </div>
 
-  <div id="modalPrestige" class="modal">
+  <div id="modalPrestige" class="modal" role="dialog" aria-modal="true" aria-label="Begin a New Saga">
     <div class="modal-card">
       <h2>🌀 Begin a New Saga?</h2>
       <div id="prestigeDetail"></div>
