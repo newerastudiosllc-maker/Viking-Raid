@@ -1241,7 +1241,7 @@
     pxRect(bx, by, Math.round(bw * frac), bh, hpColor(frac));
     ctx.fillStyle = "#000000";
     for (let sx = bx + 8; sx < bx + bw; sx += 8) ctx.fillRect(sx, by, 1, bh);
-    const hpTxt = (isBoss ? "BOSS " : v.isDuel ? "RIVAL " : "") + formatNum(Math.max(0, v.hp)) + " / " + formatNum(v.maxHp);
+    const hpTxt = (v.isEvent ? "EVENT " : isBoss ? "BOSS " : v.isDuel ? "RIVAL " : "") + formatNum(Math.max(0, v.hp)) + " / " + formatNum(v.maxHp);
     ctx.textAlign = "center";
     ctx.font = "bold " + Math.max(9, Math.round(10 * ly.U)) + "px " + F_UI;
     ctx.fillStyle = "#000000";

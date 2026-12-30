@@ -366,7 +366,10 @@
       { id: "set_3",      name: "Full Regalia",         icon: "⚜️", desc: "Equip 3 pieces of one gear set.", check: (s) => { const eq = (s.loot && s.loot.equipped) || {}; const c = {}; for (const k in eq) { const it = eq[k]; if (it && it.set) { c[it.set] = (c[it.set] || 0) + 1; if (c[it.set] >= 3) return true; } } return false; }, reward: { shards: 2 } },
       { id: "oath_1",     name: "Oath Sworn",           icon: "🤝", desc: "Swear a region oath.",            check: (s) => Object.keys(s.oathStats || {}).some((k) => (s.oathStats[k] || 0) > 0), reward: { runes: 8 } },
       { id: "rival_1",    name: "Rival's Bane",         icon: "🏁", desc: "Defeat your rival Jarl at a Boss Lair.", check: (s) => ((s.rival && s.rival.defeats) || 0) >= 1, reward: { runes: 8 } },
-      { id: "path_done",  name: "Path Walker",          icon: "🛤️", desc: "Finish every Saga Path chapter.", check: (s) => ((s.sagaPath && s.sagaPath.claimed) || []).length >= DATA.SAGA_PATH.length, reward: { shards: 2 } },
+      { id: "duel_1",     name: "Duelist",              icon: "⚔️", desc: "Win a rival Jarl duel.",        check: (s) => ((s.rival && s.rival.duelWins) || 0) >= 1, reward: { runes: 6, shards: 1 } },
+      { id: "week_1",     name: "Slayer of the Week",   icon: "🐉", desc: "Fell a weekly event boss.",     check: (s) => ((s.totals && s.totals.eventBosses) || 0) >= 1, reward: { shards: 2 } },
+      { id: "week_5",     name: "Seasoned Slayer",      icon: "🏆", desc: "Fell 5 weekly event bosses.",   check: (s) => ((s.totals && s.totals.eventBosses) || 0) >= 5, reward: { shards: 5 } },
+      { id: "path_done",  name: "Path Walker",          icon: "🛤️", desc: "Finish every Saga Path chapter.", check: (s) => ((s.sagaPath && s.sagaPath.claimed) || []).length >= DATA.SAGA_PATH.length, reward: { shards: 3 } },
     ],
 
     // --- Village modifiers (per-fight affixes; hp/dps/gold/xp are multipliers) ---
@@ -406,6 +409,8 @@
       { id: "enchant",  track: "enchants",  verb: "Enchant",     noun: "items",      goal: 1,   reward: { runes: 7, shards: 1 } },
       { id: "hire",     track: "hires",     verb: "Hire",        noun: "specialists", goal: 8,  reward: { runes: 4 } },
       { id: "cache",    track: "caches",    verb: "Plunder",     noun: "treasure caches", goal: 2, reward: { runes: 5 } },
+      { id: "duel",     track: "duels",     verb: "Win",         noun: "rival Jarl duels", goal: 1, reward: { runes: 6, shards: 1 }, minRegion: 1 },
+      { id: "weekboss", track: "eventBosses", verb: "Fell",      noun: "weekly event bosses", goal: 1, reward: { runes: 10, shards: 1 }, minRegion: 1 },
     ],
 
     // --- Region oaths: pick one per region for a rule twist -----------
@@ -447,6 +452,10 @@
         check: (s) => ((s.saga && s.saga.totalEarned) || 0) > 0, progress: (s) => Math.min(1, (s.highestRegion || 0) / CONFIG.SAGA_MIN_REGION) },
       { id: "weekly", icon: "🏁", title: "Weekly Saga", text: "The Weekly Saga Challenge gives everyone the same start. Finish a run, then paste a friend's score code to race them.", goal: "Play a Weekly Challenge run", reward: { shards: 2 },
         check: (s) => (s.totals.challenges || 0) >= 1, progress: (s) => Math.min(1, s.totals.challenges || 0) },
+      { id: "duel", icon: "⚔️", title: "Face the Jarl", text: "From Region 2 the Saga Chart offers a rival Jarl duel once per region. Win it to prove your warband.", goal: "Win a rival Jarl duel", reward: { runes: 8 },
+        check: (s) => ((s.rival && s.rival.duelWins) || 0) >= 1, progress: (s) => ((s.rival && s.rival.duelWins) ? 1 : 0) },
+      { id: "weekboss", icon: "🐉", title: "Boss of the Week", text: "From Region 2 the Saga Chart offers a weekly event boss. Win once this week for bonus gold, runes and a rare item.", goal: "Fell a weekly event boss", reward: { shards: 2 },
+        check: (s) => ((s.totals && s.totals.eventBosses) || 0) >= 1, progress: (s) => Math.min(1, (s.totals && s.totals.eventBosses) || 0) },
     ],
 
     // --- Rival Jarls: a recurring face at every boss lair -------------
@@ -488,6 +497,24 @@
         ] },
     ],
     RIVAL_BY_ID: {},
+
+
+    // --- Weekly event bosses: one returns each UTC week ----------------
+    EVENT_BOSSES: [
+      { id: "ymir", name: "Ymir the Frostbound", icon: "❄️", ruleName: "Frozen Hide",
+        ruleDesc: "40% more health than a normal event boss.", hpMult: 1.4, dpsMult: 1.0, goldMult: 1.0,
+        blurb: "A giant of ancient ice. His frozen hide shrugs off axes." },
+      { id: "jormun", name: "Jörmun the Tide-Wyrm", icon: "🐍", ruleName: "Tidal Fury",
+        ruleDesc: "Strikes 30% harder than a normal event boss.", hpMult: 1.0, dpsMult: 1.3, goldMult: 1.0,
+        blurb: "He rises with the spring tide and crushes hulls for sport." },
+      { id: "logi", name: "Logi the Ember-Jarl", icon: "🔥", ruleName: "Ember Hoard",
+        ruleDesc: "Pays 50% more gold. Hits 15% harder.", hpMult: 0.9, dpsMult: 1.15, goldMult: 1.5,
+        blurb: "His hall burns gold. His axe burns hotter." },
+      { id: "skadi", name: "Skadi of the Long Winter", icon: "🏹", ruleName: "Winter's Mark",
+        ruleDesc: "Tougher, stronger, and a richer prize.", hpMult: 1.15, dpsMult: 1.2, goldMult: 1.2,
+        blurb: "She hunts by moonlight. No longship escapes her arrow." },
+    ],
+    EVENT_BOSS_BY_ID: {},
 
     // --- Unique relics: rare named drops with one special rule -------
     UNIQUE_RELICS: [
@@ -565,9 +592,123 @@
     TITLE_BY_ID: {},
 
 
+    // --- Saga Guide topics (Settings → Help → Saga Guide) -------------
+    GUIDE_TOPICS: [
+      { id: "basics", icon: "⚔️", title: "Raiding and gold", text: "Tap the target to strike. Your warband attacks on its own. Clear villages for gold and XP. Spend gold in the Forge on upgrades and specialists. Watch the longship bar: if it falls, you retreat and lose some specialists." },
+      { id: "caches", icon: "💰", title: "Caches, storms and routes", text: "Each region hides two treasure caches on the Saga Chart. Routes trade safety for gold, and every new region asks for an oath that changes one rule. On weekends a Rune Storm adds a bonus. The Saga Chart shows caches, bosses and the next region." },
+      { id: "duels", icon: "🏴", title: "Rival Jarl duels", text: "From Region 2, open the Saga Chart. Once per region you can duel your rival Jarl. Each rival has one rule. A win pays runes and plunder. A retreat spends the duel for that region." },
+      { id: "event_boss", icon: "🐉", title: "Weekly event boss", text: "From Region 2, the Saga Chart offers one event boss each UTC week: Ymir, Jörmun, Logi or Skadi. Each boss has a rule. A win pays bonus gold, runes and a Rare or better item once per week. A retreat lets you try again. The boss changes when the week resets on Monday at 00:00 UTC." },
+      { id: "weekly_leaderboard", icon: "🥇", title: "Weekly Leaderboard and friend invites", text: "Open the Weekly Leaderboard from the Saga tab, Summary, or Settings → Help. Each week is a fresh run with the same start for everyone. Your best run gets a score code. Add up to 10 friend codes to race them, alongside three weekly House rivals. Share your code, invite link or QR code from the same window." },
+      { id: "valhalla", icon: "⚡", title: "Valhalla ascension", valhalla: true, text: "Valhalla sits below the Saga tab. First reach Region 3 and tap SET SAIL FOR NEW LANDS once to open it. After that, earn Saga Shards from prestige runs. Each 25 lifetime Shards since your last ascension gives 1 Mark of Valhalla. Ascending resets your whole Saga and run for Marks and permanent boons that never reset." },
+      { id: "quests", icon: "📜", title: "Daily quests, Saga Path and milestones", text: "Daily Quests give three goals each day and a login streak. The Saga Path guides your first week and reveals new systems. Every fifth region gives a milestone reward. A run can also earn achievements at any time." },
+      { id: "cloud", icon: "☁️", title: "Cloud save, backup and reports", text: "Your save stays on this device. Cloud Save is optional and needs a 16-character code on both devices. Use Settings → Save Data to export a backup. Report a Problem copies your version, device and play details so you can paste them into a bug report." },
+    ],
+
+    // --- One-time unlock tips (shown once per save) -------------------
+    GUIDE_TIPS: {
+      valhalla: { icon: "⚡", title: "Valhalla is open", text: "Your first Set Sail unlocked Valhalla in the Saga tab. Earn 25 lifetime Saga Shards for 1 Mark, then ascend for permanent boons.", guide: "valhalla" },
+      event: { icon: "🐉", title: "Weekly event boss", text: "The Saga Chart now offers a weekly event boss with its own rule. Win once this week for bonus gold, runes and a Rare or better item. You can retry after a retreat.", guide: "event_boss" },
+      duel: { icon: "⚔️", title: "Rival Jarl duel", text: "A rival Jarl waits on the Saga Chart once per region. Win for runes and plunder. Check the rule before you fight.", guide: "duels" },
+      weekly: { icon: "🥇", title: "Weekly Leaderboard", text: "The Weekly Leaderboard is now open in the Saga tab. Finish a run to get a score code, then add friend codes or share your invite link or QR code.", guide: "weekly_leaderboard" },
+      storm: { icon: "🌪️", title: "Rune Storm weekend", text: "A Rune Storm is active. Each storm gives a different bonus to gold, XP, damage, loot or boss runes. Check the storm banner for the timer.", guide: "caches" },
+      cache: { icon: "💰", title: "Treasure caches", text: "Two villages in every region hide treasure caches. Open the Saga Chart to find them. A cache pays extra gold and runes.", guide: "caches" },
+    },
+
+    // --- Icon Legend: the key icons on the screen (Settings → Help → Icon Legend) ---
+    ICON_LEGEND: [
+      {
+        title: "Top bar",
+        rows: [
+          { img: "ui_map", name: "Saga Chart", text: "Open the region map, the treasure caches and the weekly leaderboard race." },
+          { img: "ui_path", name: "Saga Path", text: "Your first-week chapters. Each chapter pays a reward." },
+          { img: "ui_scroll", name: "Daily Quests", text: "Today's three quests and your login streak. A badge means a reward is ready." },
+          { ico: "⚡", name: "Odin's Shrine", text: "Open Odin's Favor: 24 hours of ×3 gold, XP and runes through Google Play." },
+          { img: "ui_gear", name: "Settings & Menu", text: "Sound, display, save tools, the Weekly Leaderboard shortcut and this Icon Legend." },
+          { ico: "LVL", name: "Level and XP", text: "Your chieftain's level. The bar under it shows progress to the next level." },
+        ],
+      },
+      {
+        title: "HUD row",
+        rows: [
+          { img: "ui_coin", name: "Gold", text: "Plunder from raids. Spend it in the Forge, on specialists and on repairs." },
+          { img: "ui_sword", name: "Tap Damage", text: "Damage each tap deals to the raid target." },
+          { img: "ui_axe", name: "Crew DPS", text: "Damage per second from your warband." },
+          { img: "ui_gem", name: "Saga Shards", text: "Set Sail currency for permanent boons." },
+          { ico: "×3", name: "Odin's Favor", text: "Gold, XP and runes are ×3 while the blessing runs. Weekly Challenge runs stay ×1." },
+          { img: "ui_anchor", name: "Repair", text: "Spend gold to fix the Longship and keep raiding." },
+        ],
+      },
+      {
+        title: "Buttons and symbols",
+        rows: [
+          { ico: "🏛️", name: "Hall of Legends", text: "Your records: relics, Jarls, skins, titles and Saga Chronicle (Chieftain tab)." },
+          { ico: "📊", name: "Statistics", text: "Lifetime numbers: taps, clears, gold earned and play time (Chieftain tab)." },
+          { ico: "🏆", name: "Achievements", text: "Milestones that pay gold, runes or Saga Shards (Chieftain tab)." },
+          { ico: "🔮", name: "Runes", text: "Enchant gear to raise its stats. Salvage extra gear, or defeat bosses, caches and rival duels for more." },
+          { ico: "⚜️", name: "Specialists", text: "Hired warband units in the Forge: Berserkers, Archers and Shieldmaidens. They cost gold." },
+          { ico: "⚡", name: "Marks of Valhalla", text: "Ascend in the Saga tab to earn Marks and spend them on godly boons." },
+          { ico: "🥇", name: "Weekly Leaderboard", text: "Your best Weekly Challenge run and your friend rivals. Open it from Settings → Help, from Summary, or from the Saga tab." },
+          { ico: "❓", name: "Icon Legend", text: "This key. Open it from Settings → Help, Summary, Odin's Shrine or the Weekly Leaderboard." },
+          { ico: "🚩", name: "Your best", text: "The gold flag on the weekly race track: your deepest run this week." },
+          { ico: "🏴", name: "Rival", text: "The red flag on the weekly race track: the top friend code on your board." },
+        ],
+      },
+      {
+        title: "Saga Chart",
+        rows: [
+          { ico: "⚔", name: "Village", text: "A raid target. Clear it to plunder gold and XP." },
+          { ico: "💰", name: "Treasure cache", text: "Bonus plunder: about six villages of gold plus runes." },
+          { ico: "☠", name: "Boss lair", text: "The last target in each region. It guards the Jarl's Chest." },
+          { ico: "🌫", name: "Uncharted", text: "Scout closer to reveal the next villages." },
+          { ico: "🧭", name: "Next region", text: "Conquer the boss to sail on to a harder, richer land." },
+        ],
+      },
+      {
+        title: "Raids and weather",
+        rows: [
+          { key: "mod-wealthy", ico: "💰", name: "Wealthy", text: "+70% gold from this village." },
+          { key: "mod-golden", ico: "✨", name: "Golden", text: "+160% gold from this village." },
+          { key: "mod-stalwart", ico: "🛡️", name: "Stalwart", text: "Fortified: +130% HP and +50% gold." },
+          { key: "mod-frenzy", ico: "🔥", name: "Frenzied", text: "The village defenses strike twice as hard." },
+          { key: "mod-bloodthirsty", ico: "🩸", name: "Bloodthirsty", text: "Lethal defenses, rich plunder." },
+          { key: "mod-hexed", ico: "🔮", name: "Hexed", text: "Your critical hits are off, but gold is doubled." },
+          { key: "mod-swift", ico: "💨", name: "Swift", text: "Fast and fierce raiders." },
+          { key: "mod-plagued", ico: "☠️", name: "Plagued", text: "Tough and toxic defenders." },
+          { key: "mod-raging", ico: "😡", name: "Raging", text: "Enraged defenders with fat loot." },
+          { key: "storm-gold_gale", ico: "🌪️", name: "Gold Gale", text: "Rune Storm: +50% gold from every raid." },
+          { key: "storm-wyrd_tide", ico: "🌊", name: "Wyrd Tide", text: "Rune Storm: +15% loot drop chance." },
+          { key: "storm-blood_moon", ico: "🌕", name: "Blood Moon", text: "Rune Storm: +30% all damage and +25% XP." },
+          { key: "storm-rune_rain", ico: "🔮", name: "Rune Rain", text: "Rune Storm: bosses drop double runes." },
+          { key: "storm-allfathers", ico: "👁️", name: "Allfather's Eye", text: "Rune Storm: +25% gold and XP, +5% drop chance." },
+          { key: "route-calm", img: "route_calm", name: "Calm Passage", text: "Safe waters. A steady, unremarkable raid." },
+          { key: "route-storm", img: "route_storm", name: "Storm Strait", text: "Defenses hit 40% harder, but gold is +65% and XP +30%." },
+          { key: "route-cursed", img: "route_cursed", name: "Cursed Channel", text: "Villages have +60% HP, but gold is 2.2× and drops are +12%." },
+          { key: "unit-berserker", img: "unit_berserker", name: "Berserkers", text: "+2% Crew DPS each. Hire them with gold in the Forge." },
+          { key: "unit-archer", img: "unit_archer", name: "Archers", text: "+2% Tap damage and +0.05% Crit each. Hire them with gold." },
+          { key: "unit-shieldmaiden", img: "unit_shieldmaiden", name: "Shieldmaidens", text: "-0.8% ship damage taken and +0.04% regen each. Hire them with gold." },
+        ],
+      },
+      {
+        title: "Battle abilities",
+        rows: [
+          { img: "ab_berserk", name: "Berserker Rage", text: "×6 Tap and Crew damage for 7 seconds (unlocks at Lv 4)." },
+          { img: "ab_shield", name: "Shield Wall", text: "Take no Longship damage for 6 seconds (unlocks at Lv 9)." },
+          { img: "ab_horn", name: "Raid Horn", text: "Deal 30 seconds of Warband damage at once and gain +60% gold on the next raid (unlocks at Lv 16)." },
+          { img: "ab_valkyrie", name: "Valkyrie's Wrath", text: "Guaranteed critical hits and double Warband speed for 9 seconds (unlocks at Lv 28)." },
+          { img: "ab_ragnarok", name: "Ragnarök", text: "When the Rage meter is full, unleash a huge burst and ×2 power for 8 seconds." },
+        ],
+      },
+    ],
+
     // --- What's New: shown once to returning players after an update ---
     WHATS_NEW: [
-      { icon: "⚡", title: "Odin's Favor — 24h ×3 Yields", text: "Tap ⚡ in the top bar. $0.99 gives 24 hours of ×3 gold, XP and runes from raids, caches, chests, duels and offline hauls. Buy again to add 24 more hours. Weekly Challenge runs stay ×1." },
+      { icon: "📖", title: "Saga Guide and visible Valhalla", text: "Open Settings → Help → Saga Guide (or the Summary button) for short rules on every system. The ⚡ Valhalla box now always shows at the bottom of the Saga tab: it reads LOCKED with the Set Sail step, OPEN with your Shard progress, or READY when you can ascend. One-time tips point out new features, and every fifth region pays a milestone reward." },
+      { icon: "🐉", title: "Event boss preview, trophies and new goals", text: "The Saga Chart event boss now shows its first-win reward and the time left this week. Felled event bosses appear in the Hall of Legends. Daily quests, achievements and Saga Path chapters now include rival duels and event bosses. The invite QR has a Share QR PNG button, the friend code box has a Paste button, and Report a Problem adds the last 5 script errors when any occurred." },
+      { icon: "🐉", title: "Weekly event boss and QR codes", text: "From Region 2, the Saga Chart offers a weekly event boss: Ymir, Jörmun, Logi or Skadi, with a new rule each UTC week. Win once a week for bonus gold, runes and a rare item. A retreat lets you try again. The Weekly Leaderboard now has a QR button (invite link on web, score code on Android when no public game URL is set), and Cloud Save has a Show Sync QR button." },
+      { icon: "🏠", title: "House rivals, recap and share card", text: "Three House rivals now race every week, even with no friend codes. The Weekly Leaderboard shows last week's rank and passed rivals, a Share card PNG button and a Copy invite link button. Settings → Help has Report a Problem. Reminders now include a Sunday weekly challenge notice." },
+      { icon: "🥇", title: "Weekly Leaderboard", text: "The Saga tab card is now labeled Weekly Leaderboard. It shows your best Weekly Challenge run, past weeks and a ranked board of friend rivals (names and up to 10 codes). Copy your score code, or open it from Summary and Settings → Help. There is no worldwide leaderboard." },
+      { icon: "❓", title: "Icon Legend", text: "Settings → Help → Icon Legend explains the key icons: top bar, HUD row, buttons, Saga Chart, village modifiers, Rune Storms, routes, specialists and battle abilities. Open it from Summary, Odin's Shrine and the Weekly Leaderboard too." },
+      { icon: "⚡", title: "Odin's Favor — 24h ×3 Yields", text: "Tap ⚡ in the top bar to open Odin's Shrine. $0.99 gives 24 hours of ×3 gold, XP and runes from raids, caches, chests, duels and offline hauls. Buy again to add 24 more hours. Weekly Challenge runs stay ×1." },
       { icon: "⚔️", title: "Warband rosters", text: "Specialists now come in six rarity tiers. Hires roll their rarity, Train raises power, Rally doubles it for 10 minutes, and specialists can fall in battle." },
       { icon: "🎨", title: "Profile Colors", text: "Settings → Profile Colors changes the colours of your whole game. Pick Black & White at once, and unlock five more palettes by playing." },
       { icon: "📖", title: "Summary tab", text: "A new Summary tab shows what Viking Raid is about, how your saga is going, and your next goal." },
@@ -646,6 +787,7 @@
   DATA.OATHS.forEach((o) => (DATA.OATH_BY_ID[o.id] = o));
   DATA.AWAY_GOALS.forEach((g) => (DATA.AWAY_GOAL_BY_ID[g.id] = g));
   DATA.RIVALS.forEach((r) => (DATA.RIVAL_BY_ID[r.id] = r));
+  DATA.EVENT_BOSSES.forEach((b) => (DATA.EVENT_BOSS_BY_ID[b.id] = b));
   DATA.UNIQUE_RELICS.forEach((u) => (DATA.UNIQUE_BY_ID[u.id] = u));
   DATA.GEAR_SETS.forEach((g) => (DATA.GEAR_SET_BY_ID[g.id] = g));
   DATA.SKINS.forEach((k) => (DATA.SKIN_BY_ID[k.id] = k));

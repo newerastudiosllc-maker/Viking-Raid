@@ -36,3 +36,34 @@ jobs:
           echo "Balance strict check, seed $seed"
           npm run balance -- --strict --seed="$seed"
         done
+
+  browser-check:
+
+    runs-on: ubuntu-latest
+
+    steps:
+    - name: Start job timer
+      run: echo "JOB_START=$(date +%s)" >> "$GITHUB_ENV"
+    - uses: actions/checkout@v4
+    - name: Use Node.js 22.x
+      uses: actions/setup-node@v4
+      with:
+        node-version: 22.x
+        cache: 'npm'
+    - run: npm ci
+    - name: Install Chromium
+      run: npx playwright-core install --with-deps chromium
+    - name: Build the web bundle
+      run: npm run build:web
+    - name: Run the browser check on the built web bundle
+      run: node scripts/browser-check.js --root www
+    - name: Report job duration
+      if: always()
+      run: |
+        elapsed=$(( $(date +%s) - JOB_START ))
+        echo "Browser check job duration: ${elapsed} seconds"
+        {
+          echo "### Browser check duration"
+          echo ""
+          echo "**${elapsed} seconds**"
+        } >> "$GITHUB_STEP_SUMMARY"

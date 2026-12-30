@@ -9,6 +9,7 @@ const OUT = path.join(ROOT, "www");
 
 const INCLUDE = [
   "index.html",
+  "privacy.html",
   "style.css",
   "manifest.webmanifest",
   "sw.js",

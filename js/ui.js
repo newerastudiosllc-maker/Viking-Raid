@@ -19,9 +19,25 @@
   let modalStack = [];
   UI.recoveryNotice = null;
   UI.cloudNewer = false;
+  UI.pendingInvite = null;
 
   function $(id) { return document.getElementById(id); }
   function fmt(n) { return Render.formatNum(n); }
+  function esc(s) {
+    return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" }[c];
+    });
+  }
+  // The HUD bar runs every frame. Cache the top rival until the saved rival list or week changes.
+  let barTopCache = { week: "", raw: "", top: null };
+  function topRivalFor(week) {
+    let raw = "";
+    try { raw = localStorage.getItem(State.KEYS.CHALLENGE_RIVAL_KEY) || ""; } catch (e) {}
+    if (barTopCache.week === week && barTopCache.raw === raw) return barTopCache.top;
+    const top = (State.allRivalsFor ? State.allRivalsFor(week)[0] : null) || null;
+    barTopCache = { week: week, raw: raw, top: top };
+    return top;
+  }
   // Palette field name -> CSS custom property used by the 16-bit theme.
   const PAL_VARS = {
     gold: "--pal-gold", goldHi: "--pal-gold-hi", goldLo: "--pal-gold-lo",
@@ -62,6 +78,9 @@
       levelBadge: $("levelBadge"), xpFill: $("xpFill"), xpText: $("xpText"),
       tapVal: $("tapVal"), crewVal: $("crewVal"), repairBtn: $("repairBtn"),
       menuBtn: $("menuBtn"),
+      legendOpen: $("legendOpen"), leaderboardOpen: $("leaderboardOpen"),
+      shrineLegend: $("shrineLegend"), challengeLegend: $("challengeLegend"),
+      modalLegend: $("modalLegend"), legendList: $("legendList"), legendClose: $("legendClose"),
       stage: $("stage"),
       abilities: $("abilities"),
       nextGoal: $("nextGoal"), ngIcon: $("ngIcon"), ngKind: $("ngKind"),
@@ -88,7 +107,7 @@
       dailyList: $("dailyList"), dailyStreak: $("dailyStreak"), dailyRepair: $("dailyRepair"), dailyClose: $("dailyClose"),
       modalRoute: $("modalRoute"), routeList: $("routeList"), oathList: $("oathList"), oathHint: $("oathHint"),
       mapBtn: $("mapBtn"), modalMap: $("modalMap"), mapTrail: $("mapTrail"), mapRace: $("mapRace"),
-      mapRegionName: $("mapRegionName"), mapProgress: $("mapProgress"), mapClose: $("mapClose"), mapDuel: $("mapDuel"),
+      mapRegionName: $("mapRegionName"), mapProgress: $("mapProgress"), mapClose: $("mapClose"), mapDuel: $("mapDuel"), mapEvent: $("mapEvent"),
       pathBtn: $("pathBtn"), modalPath: $("modalPath"), pathList: $("pathList"), pathCount: $("pathCount"), pathClose: $("pathClose"),
       weeklyBanner: $("weeklyBanner"), valhallaBox: $("valhallaBox"),
       awayGoalRow: $("awayGoalRow"), awayGoalNote: $("awayGoalNote"),
@@ -97,6 +116,7 @@
       hallTitles: $("hallTitles"), hallTitleCount: $("hallTitleCount"),
       hallChronicle: $("hallChronicle"), hallChronicleCount: $("hallChronicleCount"),
       stormBanner: $("stormBanner"), stormIcon: $("stormIcon"), stormName: $("stormName"), stormTimer: $("stormTimer"),
+      modLegend: $("modLegend"),
       boostBanner: $("boostBanner"), boostText: $("boostText"), boostTimer: $("boostTimer"),
       onboarding: $("onboarding"), obIcon: $("obIcon"), obTitle: $("obTitle"),
       obText: $("obText"), obNext: $("obNext"), obSkip: $("obSkip"), obDots: $("obDots"),
@@ -112,9 +132,26 @@
       challengeOpen: $("challengeOpen"), challengeBannerText: $("challengeBannerText"),
       modalChallenge: $("modalChallenge"), challengeSummary: $("challengeSummary"),
       challengeStats: $("challengeStats"), challengeCodeBox: $("challengeCodeBox"),
+      challengeQrBox: $("challengeQrBox"),
+      challengeBoard: $("challengeBoard"), challengeAllTime: $("challengeAllTime"),
+      challengeRecap: $("challengeRecap"),
+      challengeHistory: $("challengeHistory"),
       challengeGo: $("challengeGo"), challengeShare: $("challengeShare"), challengeClose: $("challengeClose"),
       challengeRace: $("challengeRace"), rivalCode: $("rivalCode"), rivalSet: $("rivalSet"),
-      rivalClear: $("rivalClear"), rivalNote: $("rivalNote"),
+      rivalName: $("rivalName"), rivalClear: $("rivalClear"), rivalNote: $("rivalNote"), rivalPaste: $("rivalPaste"),
+      guideOpen: $("guideOpen"), modalGuide: $("modalGuide"), guideList: $("guideList"), guideClose: $("guideClose"),
+      modalTip: $("modalTip"), tipIcon: $("tipIcon"), tipTitle: $("tipTitle"), tipText: $("tipText"), tipGuide: $("tipGuide"), tipClose: $("tipClose"),
+      mapEventNote: $("mapEventNote"),
+      hallEventBosses: $("hallEventBosses"), hallEventBossCount: $("hallEventBossCount"),
+    };
+    // Recent script errors, newest last. Report a Problem adds them when present.
+    UI.errorLog = UI.errorLog || [];
+    UI.noteError = function (msg, where) {
+      const text = String(msg == null ? "Unknown error" : msg).replace(/\s+/g, " ").slice(0, 160);
+      const at = where ? " @ " + String(where).replace(/^.*\//, "").slice(0, 60) : "";
+      UI.errorLog.push(text + at);
+      while (UI.errorLog.length > 5) UI.errorLog.shift();
+      return text + at;
     };
 
     // tabs
@@ -131,6 +168,12 @@
         UI.goalGo();
       } else if (b.dataset.sumAct === "share") {
         UI.shareSummary();
+      } else if (b.dataset.sumAct === "leaderboard") {
+        UI.openChallenge();
+      } else if (b.dataset.sumAct === "legend") {
+        UI.showLegend();
+      } else if (b.dataset.sumAct === "guide") {
+        UI.showGuide();
       }
     });
 
@@ -150,6 +193,27 @@
 
     // menu
     el.menuBtn.addEventListener("click", function () { UI.openModal("modalSettings"); UI.refreshSettings(); });
+    if (el.legendOpen) el.legendOpen.addEventListener("click", function () { UI.showLegend(); });
+    if (el.legendClose) el.legendClose.addEventListener("click", function () { UI.closeModal("modalLegend"); });
+    if (el.guideOpen) el.guideOpen.addEventListener("click", function () { UI.showGuide(); });
+    if (el.guideClose) el.guideClose.addEventListener("click", function () { UI.closeModal("modalGuide"); });
+    if (el.tipClose) el.tipClose.addEventListener("click", function () { UI.closeModal("modalTip"); });
+    if (el.tipGuide) el.tipGuide.addEventListener("click", function () {
+      UI.closeModal("modalTip");
+      UI.showGuide(UI._tipGuide || "");
+    });
+    if (el.shrineLegend) el.shrineLegend.addEventListener("click", function () { UI.showLegend(); });
+    if (el.challengeLegend) el.challengeLegend.addEventListener("click", function () { UI.showLegend(); });
+    if (el.stormBanner) el.stormBanner.addEventListener("click", function () {
+      UI.showLegend(el.stormBanner.dataset.legendKey || "");
+    });
+    if (el.modLegend) el.modLegend.addEventListener("click", function () {
+      UI.showLegend(el.modLegend.dataset.legendKey || "");
+    });
+    if (el.leaderboardOpen) el.leaderboardOpen.addEventListener("click", function () {
+      UI.closeModal("modalSettings");
+      UI.openChallenge();
+    });
     el.repairBtn.addEventListener("click", function () {
       if (Sys.repair()) { SFX.upgrade(); UI.toast("Longship repaired!"); }
       else { SFX.error(); UI.toast("Not enough gold."); }
@@ -166,6 +230,27 @@
     if (el.challengeExit) el.challengeExit.addEventListener("click", function () { UI.exitChallenge(); });
     if (el.rivalSet) el.rivalSet.addEventListener("click", function () { UI.setRivalFromInput(); });
     if (el.rivalClear) el.rivalClear.addEventListener("click", function () { UI.clearRival(); });
+    if (el.rivalPaste) el.rivalPaste.addEventListener("click", function () { UI.pasteRivalCode(); });
+    if (el.challengeQrBox) el.challengeQrBox.addEventListener("click", function (e) {
+      const b = e.target && e.target.closest ? e.target.closest("button") : null;
+      if (b && b.id === "challengeQrPng") UI.shareInviteQrPng();
+    });
+    if (el.challengeBoard) el.challengeBoard.addEventListener("click", function (e) {
+      const b = e.target && e.target.closest ? e.target.closest("[data-rival-remove]") : null;
+      if (b) UI.removeRival(b.getAttribute("data-rival-remove"));
+    });
+    if (el.challengeCodeBox) el.challengeCodeBox.addEventListener("click", function (e) {
+      const b = e.target && e.target.closest ? e.target.closest("button") : null;
+      if (!b) return;
+      if (b.id === "challengeCopy") UI.copyChallengeCode();
+      else if (b.id === "challengeCard") UI.shareChallengeCard();
+      else if (b.id === "challengeInvite") UI.copyChallengeInvite();
+      else if (b.id === "challengeQr") UI.toggleInviteQr();
+    });
+    const cloudQrBtn = $("cloudQr");
+    if (cloudQrBtn) cloudQrBtn.addEventListener("click", function () { UI.toggleCloudQr(); });
+    const reportBtn = $("reportProblem");
+    if (reportBtn) reportBtn.addEventListener("click", function () { UI.reportProblem(); });
     if (el.pathBtn) el.pathBtn.addEventListener("click", function () { UI.showPath(); });
     if (el.pathClose) el.pathClose.addEventListener("click", function () { UI.closeModal("modalPath"); });
 
@@ -174,6 +259,16 @@
     if (el.mapBtn) el.mapBtn.addEventListener("click", function () { UI.showMap(); });
     if (el.mapClose) el.mapClose.addEventListener("click", function () { UI.closeModal("modalMap"); });
     if (el.mapDuel) el.mapDuel.addEventListener("click", function () { UI.acceptRivalDuel(); });
+    if (el.mapEvent) el.mapEvent.addEventListener("click", function () { UI.acceptEventBoss(); });
+    if (el.mapRace) el.mapRace.addEventListener("click", function (e) {
+      const b = e.target && e.target.closest ? e.target.closest("button") : null;
+      if (b && !b.hasAttribute("data-map-act")) return;
+      UI.openChallenge();
+    });
+    if (el.mapTrail) el.mapTrail.addEventListener("click", function (e) {
+      const b = e.target && e.target.closest ? e.target.closest("[data-map-mod]") : null;
+      if (b) UI.showLegend("mod-" + b.getAttribute("data-map-mod"));
+    });
     el.dailyClose.addEventListener("click", function () { UI.closeModal("modalDaily"); });
 
     // achievements
@@ -265,7 +360,7 @@
       if (window.Notify) Notify.sync(G.state);
       State.save(G.state);
       SFX.upgrade();
-      UI.toast("Reminders on: daily quests, Rune Storms, and loot ready.", 2800);
+      UI.toast("Reminders on: daily quests, Rune Storms, weekly challenge, and loot ready.", 2800);
     });
     const bindClick = function (id, fn) { const b = $(id); if (b) b.addEventListener("click", fn); };
     bindClick("cloudConnect", function () { UI.cloudConnect(); });
@@ -287,6 +382,13 @@
     // close modals on backdrop
     document.querySelectorAll(".modal").forEach(function (m) {
       m.addEventListener("click", function (e) { if (e.target === m) UI.closeModal(m.id); });
+    });
+    // Escape closes the top window, then the one below it.
+    document.addEventListener("keydown", function (e) {
+      if (e.key !== "Escape" && e.key !== "Esc") return;
+      const onboardShown = !!(el.onboarding && el.onboarding.classList.contains("show"));
+      if (!onboardShown && !topOpenModal()) return;
+      if (UI.handleBack()) e.preventDefault();
     });
   };
 
@@ -348,11 +450,18 @@
     el.splash.classList.add("hidden");
     setTimeout(function () { el.splash.style.display = "none"; }, 450);
     if (window.OB) OB.show();
+    if (UI.pendingMilestoneToasts && UI.pendingMilestoneToasts.length) {
+      const queued = UI.pendingMilestoneToasts.splice(0);
+      queued.forEach(function (msg, i) {
+        setTimeout(function () { UI.toast(msg, 4600); }, 1200 + i * 5200);
+      });
+    }
     if (UI.recoveryNotice) {
       const msg = UI.recoveryNotice; UI.recoveryNotice = null;
       setTimeout(function () { UI.toast(msg, 4800); }, 700);
     }
     UI.maybeBackupReminder();
+    UI.openPendingInvite();
     if (UI.cloudNewer) {
       UI.cloudNewer = false;
       setTimeout(function () { UI.toast("☁ A newer cloud save is ready. Open Settings → Cloud Save → Download.", 4800); }, 2400);
@@ -681,11 +790,84 @@
     el.abilityInfo.innerHTML = h;
   };
 
+  // --- Saga Guide and one-time unlock tips -------------------------
+  UI.showGuide = function (topicId) {
+    const list = el.guideList || $("guideList");
+    if (!list || !window.DATA || !DATA.GUIDE_TOPICS) return;
+    const s = (window.G && G.state) || {};
+    const vst = (window.Sys && Sys.valhallaStatus) ? Sys.valhallaStatus() : null;
+    const vh = s.valhalla || { marks: 0, ascensions: 0 };
+    let h = "";
+    DATA.GUIDE_TOPICS.forEach(function (t) {
+      let extra = "";
+      if (t.valhalla && vst) {
+        if (!vst.revealed) {
+          extra = '<div class="guide-status">🔒 Locked: clear Region ' + ((CONFIG.SAGA_MIN_REGION || 2) + 1) + ' and tap SET SAIL FOR NEW LANDS once in the Saga tab. You are in Region ' + ((s.region || 0) + 1) + '.</div>';
+        } else if (vst.canAscend) {
+          extra = '<div class="guide-status">✅ Ready: ' + vst.marksAvailable + ' ⚡ Mark' + (vst.marksAvailable === 1 ? '' : 's') + ' can be claimed now. Open the Saga tab and tap ASCEND TO VALHALLA.</div>';
+        } else {
+          extra = '<div class="guide-status">Open in the Saga tab: ' + (vh.marks || 0) + ' ⚡ Marks, ' + (vh.ascensions || 0) + ' ascensions. You have ' + vst.intoMark + ' of ' + vst.perMark + ' lifetime 💎 Shards toward the next Mark — ' + vst.needForNext + ' more to go.</div>';
+        }
+      }
+      h += '<div class="guide-card' + (t.valhalla ? ' guide-valhalla' : '') + (topicId === t.id ? ' guide-focus' : '') + '" data-guide="' + t.id + '"><h3>' + t.icon + ' ' + esc(t.title) + '</h3><p>' + esc(t.text) + '</p>' + extra + '</div>';
+    });
+    list.innerHTML = h;
+    UI.openModal("modalGuide");
+    const focus = topicId ? list.querySelector('[data-guide="' + topicId + '"]') : null;
+    if (focus && typeof focus.scrollIntoView === "function") {
+      try { focus.scrollIntoView({ block: "start" }); } catch (e) {}
+    }
+  };
+  UI.showTip = function (key) {
+    const def = DATA.GUIDE_TIPS && DATA.GUIDE_TIPS[key];
+    const s = window.G && G.state;
+    if (!def || !s || !el.modalTip) return false;
+    if (!s.tipsSeen || typeof s.tipsSeen !== "object") s.tipsSeen = {};
+    s.tipsSeen[key] = true;
+    UI._tipNextAt = Date.now() + 1500;
+    UI._tipCooldownUntil = Date.now() + 30000;
+    UI._tipGuide = def.guide || "";
+    if (el.tipIcon) el.tipIcon.textContent = def.icon;
+    if (el.tipTitle) el.tipTitle.textContent = def.title;
+    if (el.tipText) el.tipText.textContent = def.text;
+    UI.openModal("modalTip");
+    if (window.State && State.save) State.save(s);
+    return true;
+  };
+  UI.checkUnlockTips = function (force) {
+    const now = Date.now();
+    if (!force && UI._tipNextAt && now < UI._tipNextAt) return "";
+    if (!force && UI._tipCooldownUntil && now < UI._tipCooldownUntil) return "";
+    UI._tipNextAt = now + 1500;
+    if (!window.Sys || !window.G || !G.state || G.challengeActive || !window.DATA || !DATA.GUIDE_TIPS) return "";
+    const s = G.state;
+    if (!force && !UI.started) return "";
+    if (el.onboarding && el.onboarding.classList.contains("show")) return "";
+    if (document.querySelector && document.querySelector(".modal.show")) return "";
+    // Never interrupt a boss, duel or event boss fight with a tip.
+    if (G.village && (G.village.isBoss || G.village.isDuel || G.village.isEvent)) return "";
+    const seen = (s.tipsSeen && typeof s.tipsSeen === "object") ? s.tipsSeen : {};
+    let key = "";
+    if (!seen.valhalla && Sys.valhallaStatus && Sys.valhallaStatus().revealed) key = "valhalla";
+    else if (!seen.duel && Sys.rivalDuelReady && Sys.rivalDuelReady()) key = "duel";
+    else if (!seen.event && Sys.eventBossReady && Sys.eventBossReady()) key = "event";
+    else if (!seen.weekly && Sys.pathRevealed && Sys.pathRevealed("weekly")) key = "weekly";
+    else if (!seen.storm && Sys.activeStorm && Sys.activeStorm()) key = "storm";
+    else if (!seen.cache && Sys.isCacheVillage && Sys.isCacheVillage(s.region || 0, (G.village && G.village.index) || 0) && G.village && !G.village.isBoss && !G.village.isDuel && !G.village.isEvent) key = "cache";
+    if (!key) return "";
+    return UI.showTip(key) ? key : "";
+  };
+
   UI.refreshSaga = function () {
     const s = G.state;
-    if (el.weeklyBanner) el.weeklyBanner.style.display = (Sys.pathRevealed && !Sys.pathRevealed("weekly")) ? "none" : "";
+    const weeklyLocked = !!(Sys.pathRevealed && !Sys.pathRevealed("weekly"));
+    if (el.weeklyBanner) {
+      el.weeklyBanner.style.display = "";
+      el.weeklyBanner.classList.toggle("locked", weeklyLocked);
+    }
     if (el.pathBtn) el.pathBtn.style.display = G.challengeActive ? "none" : "";
-    if (el.valhallaBox) el.valhallaBox.classList.toggle("path-locked", !!(Sys.pathRevealed && !Sys.pathRevealed("valhalla")));
+    // Valhalla stays visible. Before Set Sail it shows what opens it.
+    if (el.valhallaBox) el.valhallaBox.classList.remove("path-locked");
     el.sagaShards.textContent = fmt(s.saga.shards);
     el.sagaTotal.textContent = fmt(s.saga.totalEarned);
     const gain = Sys.sagaGain();
@@ -697,10 +879,12 @@
       const wk = State.weekKey();
       const best = State.challengeBest(wk);
       const saved = State.loadChallenge(wk);
-      el.challengeBannerText.textContent = G.challengeActive
-        ? "Week of " + State.weekLabel(wk) + " — in progress: Region " + (s.highestRegion + 1)
-        : (best ? "Week of " + State.weekLabel(wk) + " — your best: Region " + (best.highestRegion + 1) + " · " + best.code
-          : (saved ? "Week of " + State.weekLabel(wk) + " — run in progress" : "Week of " + State.weekLabel(wk) + " · Same start for everyone"));
+      el.challengeBannerText.textContent = weeklyLocked
+        ? "Unlocks after: Treasure Cache chapter · Settings → Help → Weekly Leaderboard opens it now"
+        : (G.challengeActive
+          ? "Week of " + State.weekLabel(wk) + " — in progress: Region " + (s.highestRegion + 1)
+          : (best ? "Week of " + State.weekLabel(wk) + " — your best: Region " + (best.highestRegion + 1) + " · " + best.code
+            : (saved ? "Week of " + State.weekLabel(wk) + " — run in progress" : "Week of " + State.weekLabel(wk) + " · Same start for everyone")));
     }
     el.sagaList.querySelectorAll(".saga-upg").forEach(function (card) {
       const id = card.dataset.id;
@@ -717,11 +901,28 @@
     if (vm) {
       vm.textContent = fmt(s.valhalla.marks);
       va.textContent = s.valhalla.ascensions;
-      const gain = Sys.marksAvailable();
+      const vst = Sys.valhallaStatus ? Sys.valhallaStatus() : { revealed: true, marksAvailable: Sys.marksAvailable(), needForNext: CONFIG.ASCEND_SHARDS_PER_MARK, intoMark: 0, perMark: CONFIG.ASCEND_SHARDS_PER_MARK, canAscend: Sys.canAscend() };
+      const gain = vst.marksAvailable;
       vg.textContent = "+" + gain;
-      vb.classList.toggle("disabled", gain < 1 || G.challengeActive);
-      vb.textContent = G.challengeActive ? "Not available in Weekly Challenge" : (gain >= 1 ? "ASCEND TO VALHALLA  (+⚡" + gain + ")" : "Earn " + CONFIG.ASCEND_SHARDS_PER_MARK + " lifetime 💎 per ⚡ Mark");
+      vb.classList.toggle("disabled", !vst.canAscend);
+      vb.textContent = G.challengeActive ? "Not available in Weekly Challenge" : (!vst.revealed ? "LOCKED — SET SAIL ONCE TO OPEN" : (gain >= 1 ? "ASCEND TO VALHALLA  (+⚡" + gain + ")" : "Earn " + vst.perMark + " lifetime 💎 per ⚡ Mark"));
+      const lock = $("valhallaLock"), status = $("valhallaStatus");
+      if (lock) lock.textContent = vst.revealed ? (vst.marksAvailable >= 1 ? "READY" : "OPEN") : "LOCKED";
+      if (status) {
+        status.classList.toggle("ready", !!vst.revealed && vst.marksAvailable >= 1 && !G.challengeActive);
+        status.classList.toggle("locked", !vst.revealed);
+        if (!vst.revealed) {
+          status.innerHTML = "🔒 <b>Locked.</b> Clear Region " + ((CONFIG.SAGA_MIN_REGION || 2) + 1) + " and tap <b>SET SAIL FOR NEW LANDS</b> once. Set Sail opens after you clear Region " + ((CONFIG.SAGA_MIN_REGION || 2) + 1) + ". You are in Region " + ((s.region || 0) + 1) + ".";
+        } else if (G.challengeActive) {
+          status.innerHTML = "⚡ <b>Open.</b> Ascension is not available in the Weekly Challenge. Your marks carry over from the main saga.";
+        } else if (vst.marksAvailable >= 1) {
+          status.innerHTML = "✅ <b>Ready to ascend.</b> You can claim " + vst.marksAvailable + " ⚡ Mark" + (vst.marksAvailable === 1 ? "" : "s") + " now. The button below resets your whole Saga and run. Marks and boons stay.";
+        } else {
+          status.innerHTML = "⚡ <b>Open.</b> You have " + vst.intoMark + " of " + vst.perMark + " lifetime 💎 Shards toward the next Mark. Need " + vst.needForNext + " more. Each Set Sail run earns these Shards.";
+        }
+      }
       const list = $("boonList");
+      if (list) list.style.display = vst.revealed ? "" : "none";
       if (list) list.querySelectorAll(".boon").forEach(function (card) {
         const id = card.dataset.id;
         const def = DATA.BOON_BY_ID[id];
@@ -1137,9 +1338,9 @@
     { icon: "🔨", title: "The Forge", text: "Spend plundered gold on upgrades. Tap x1 / x10 / MAX to buy in bulk. Later, hire specialists at the bottom of the Forge." },
     { icon: "🧔", title: "Level Up & Loot", text: "Earn XP, then spend stat points in the Hero tab. Villages and Bosses drop gear: equip it, salvage the rest for runes, and Enchant your favourites." },
     { icon: "🧭", title: "Routes, Oaths & Storms", text: "Each new region asks you to pick a route and an oath. Routes trade safety for gold; oaths change a rule. On weekends a Rune Storm adds a bonus." },
-    { icon: "🌀", title: "Endless Saga", text: "Each region ends at a Jarl's fortress, and each land is harder than the last. Reach Region 3 to Set Sail and earn permanent Saga Shards. Much later, Ascend to Valhalla for boons that never reset." },
-    { icon: "🏁", title: "Weekly Challenge", text: "The Saga tab holds the Weekly Challenge: the same start for everyone. Finish a run, then paste a friend's score code to race them." },
-    { icon: "📖", title: "Your Summary", text: "Tap Summary any time for a plain view of what the game is about, how your saga is going, and your next goal." },
+    { icon: "🌀", title: "Endless Saga", text: "Each region ends at a Jarl's fortress, and each land is harder than the last. Reach Region 3 to Set Sail and earn permanent Saga Shards. The ⚡ Valhalla box sits at the bottom of the Saga tab: it shows LOCKED and what opens it, then OPEN and your Shard progress, then READY when you can Ascend for boons that never reset." },
+    { icon: "🥇", title: "Weekly Leaderboard", text: "The Weekly Leaderboard (the Weekly Saga Challenge) gives everyone the same start. Open it from Settings → Help → Weekly Leaderboard, from the Summary tab, or from the Saga tab once the Saga Path reveals that card. Finish a run, then add a friend's score code to your board and race them." },
+    { icon: "📖", title: "Your Summary", text: "Tap Summary any time for a plain view of the game, how your saga is going, and your next goal. The ❓ Icon Legend button there explains the icons on the screen. The 📖 Saga Guide (Summary or Settings → Help) explains every system, including Valhalla." },
   ];
   OB.show = function () {
     if (!el.onboarding) return;
@@ -1217,6 +1418,8 @@
     if (UI.refreshAwayGoals) UI.refreshAwayGoals();
     if (UI.refreshCloud) UI.refreshCloud();
   };
+  // Tests and support tools can read the buffer without copying the full report.
+  UI.recentErrors = function () { return (UI.errorLog || []).slice(-5); };
 
   // --- Next goal guide ---------------------------------------------
   // Pick the closest one of: next ability/unit unlock, Set Sail unlock,
@@ -1380,11 +1583,18 @@
     if (el.challengeBar) {
       if (G.challengeActive) {
         const wk = State.weekKey();
+        const liveRes = Sys.challengeResult(s);
+        const topRival = topRivalFor(wk);
         el.challengeBar.style.display = "flex";
-        el.challengeBarText.textContent = "⚔ WEEKLY CHALLENGE · " + State.weekLabel(wk) + " · Region " + (s.region + 1) + " · Village " + (s.villageIndex + 1);
+        let barText = "⚔ R" + (s.region + 1) + " V" + (s.villageIndex + 1);
+        if (topRival) {
+          const passed = State.challengeScoreOf(liveRes) > State.challengeScoreOf(topRival);
+          barText += " · Rival: R" + (topRival.highestRegion + 1) + " V" + (topRival.villageIndex + 1) + (passed ? " ✓ Passed" : "");
+        }
+        el.challengeBarText.textContent = barText;
         if (State.checkRivalBeaten) {
-          const beaten = State.checkRivalBeaten(wk, Sys.challengeResult(s));
-          if (beaten) { SFX.level(); UI.toast("🏁 You passed your rival! Region " + (s.highestRegion + 1) + " · Village " + (s.villageIndex + 1) + ".", 3400); }
+          const beaten = State.checkRivalBeaten(wk, liveRes);
+          if (beaten) { SFX.level(); UI.toast("🏁 You passed " + (beaten.label || "your rival") + "! Region " + (s.highestRegion + 1) + " · Village " + (s.villageIndex + 1) + ".", 3400); }
         }
       } else {
         el.challengeBar.style.display = "none";
@@ -1395,7 +1605,7 @@
     const oath = Sys.currentOath ? Sys.currentOath(s) : null;
     el.regionBadge.innerHTML = '<span class="rb-name">' + regName + "</span>" +
       '<span class="rb-sub">Village ' + (s.villageIndex + 1) + "/" + CONFIG.VILLAGES_PER_REGION +
-      (v && v.isBoss ? " · BOSS" : "") +
+      (v && v.isBoss ? (v.isEvent ? " · EVENT" : " · BOSS") : "") +
       (v && v.mod && v.mod.id !== "none" ? " · " + v.mod.name : "") +
       (rt && rt.id !== "calm" ? " · " + rt.name : "") +
       (oath && oath.id !== "none" ? " · " + oath.name : "") +
@@ -1416,6 +1626,8 @@
       const stormsShown = !Sys.pathRevealed || Sys.pathRevealed("storms");
       if (storm && stormsShown) {
         el.stormBanner.style.display = "flex";
+        el.stormBanner.dataset.legendKey = "storm-" + storm.id;
+        el.stormBanner.setAttribute("aria-label", "Open the Icon Legend for the " + storm.name + " Rune Storm");
         el.stormIcon.textContent = storm.icon;
         el.stormName.textContent = "RUNE STORM: " + storm.name.toUpperCase();
         const ms = Sys.stormEndsIn();
@@ -1427,7 +1639,27 @@
         }
       } else {
         el.stormBanner.style.display = "none";
+        delete el.stormBanner.dataset.legendKey;
         UI._stormSeen = null;
+      }
+    }
+    // current village modifier badge: opens the matching Icon Legend row
+    if (el.modLegend) {
+      const mod = v && v.mod && v.mod.id && v.mod.id !== "none" ? v.mod : null;
+      const key = mod ? "mod-" + mod.id : "";
+      if (UI._modKey !== key) {
+        UI._modKey = key;
+        if (mod) {
+          el.modLegend.hidden = false;
+          el.modLegend.style.display = "inline-flex";
+          el.modLegend.textContent = (mod.icon || "✨") + " " + mod.name + " ❓";
+          el.modLegend.dataset.legendKey = key;
+          el.modLegend.setAttribute("aria-label", "Open the Icon Legend for the " + mod.name + " village modifier");
+        } else {
+          el.modLegend.hidden = true;
+          el.modLegend.style.display = "none";
+          delete el.modLegend.dataset.legendKey;
+        }
       }
     }
     // welcome-back boost banner
@@ -1489,6 +1721,7 @@
       if (!UI._sumAt || now - UI._sumAt > 1000) { UI._sumAt = now; UI.refreshSummary(); }
     }
     updateDailyBadge();
+    if (UI.checkUnlockTips) UI.checkUnlockTips();
   };
 
   // --- Toast & modals ----------------------------------------------
@@ -1504,7 +1737,10 @@
     if (rival) html += '<span class="race-mark rival" style="left:' + pct(rival).toFixed(1) + '%"><b>🏴</b></span>';
     html += '</div><div class="race-labels">';
     html += '<span class="rl-you">🚩 ' + (best ? "Your best: Region " + (best.highestRegion + 1) + " · Village " + (best.villageIndex + 1) + " · Lv " + best.level : "Your best: —") + '</span>';
-    if (rival) html += '<span class="rl-rival">🏴 Rival: Region ' + (rival.highestRegion + 1) + " · Village " + (rival.villageIndex + 1) + " · Lv " + rival.level + '</span>';
+    if (rival) {
+      const rivalName = rival.label ? esc(rival.label) + " (Rival)" : "Rival";
+      html += '<span class="rl-rival">🏴 ' + rivalName + ': Region ' + (rival.highestRegion + 1) + " · Village " + (rival.villageIndex + 1) + " · Lv " + rival.level + '</span>';
+    }
     html += '</div>';
     return html;
   };
@@ -1516,13 +1752,19 @@
     const nodes = Sys.regionNodes();
     el.mapRegionName.textContent = DATA.regionName(s.region);
     const cleared = nodes.filter(function (n) { return n.cleared; }).length;
-    el.mapProgress.textContent = cleared + "/" + nodes.length + " conquered";
+    const every = CONFIG.REGION_MILESTONE_EVERY || 5;
+    let nextM = -1;
+    for (let mr = every - 1; mr <= (s.region || 0) + every * 3; mr += every) {
+      if ((s.milestones || []).indexOf(mr) < 0) { nextM = mr; break; }
+    }
+    el.mapProgress.textContent = cleared + "/" + nodes.length + " conquered" + (nextM >= 0 ? " · Next milestone: Region " + (nextM + 1) + " (+gold, +runes, Rare+ item)" : "");
     if (el.mapRace) {
       const week = State.weekKey();
       const best = State.challengeBest(week);
-      const rival = State.challengeRival ? State.challengeRival(week) : null;
-      el.mapRace.innerHTML = '<div class="map-race-title">⚔ Weekly Challenge race</div>' +
-        ((best || rival) ? UI.raceTrackHtml(best, rival) : '<div class="map-race-empty">No score yet this week. Your best run shows here as a faint flag.</div>');
+      const rival = State.allRivalsFor ? (State.allRivalsFor(week)[0] || null) : (State.challengeRival ? State.challengeRival(week) : null);
+      el.mapRace.innerHTML = '<div class="map-race-head"><div class="map-race-title">🥇 Weekly Leaderboard race</div>' +
+        '<button class="btn-ghost map-race-open" type="button" data-map-act="leaderboard" aria-label="Open the Weekly Leaderboard">Open</button></div>' +
+        ((best || rival) ? UI.raceTrackHtml(best, rival) : '<div class="map-race-empty">No score yet this week. Your best run shows here as a gold flag.</div>');
     }
     let html = "";
     nodes.forEach(function (n, i) {
@@ -1533,10 +1775,12 @@
       if (n.isBoss) cls.push("boss");
       if (n.cache) cls.push("cache");
       const icon = !n.scouted ? "🌫" : n.isBoss ? "☠" : n.cache ? "💰" : n.cleared ? "✓" : "⚔";
-      const sub = !n.scouted
+      const subBase = !n.scouted
         ? "Scout closer to reveal"
-        : (n.isBoss ? "Boss Lair" : n.cache ? "Treasure cache — bonus plunder!" : "Village " + (n.index + 1)) +
-          (n.mod ? " · " + n.mod.icon + " " + n.mod.name : "");
+        : (n.isBoss ? "Boss Lair" : n.cache ? "Treasure cache — bonus plunder!" : "Village " + (n.index + 1));
+      const sub = subBase + (n.scouted && n.mod && n.mod.id && n.mod.id !== "none"
+        ? ' · <button class="map-mod-link" type="button" data-map-mod="' + n.mod.id + '" aria-label="Open the Icon Legend for the ' + esc(n.mod.name) + ' village modifier">' + n.mod.icon + " " + esc(n.mod.name) + "</button>"
+        : "");
       html +=
         '<div class="' + cls.join(" ") + '">' +
           (i > 0 ? '<span class="map-link' + (n.cleared || n.current ? " lit" : "") + '"></span>' : "") +
@@ -1572,6 +1816,39 @@
         el.mapDuel.textContent = "⚔ Duel " + r.name + " (" + rule.name + ")";
       }
     }
+    // Weekly event boss offer (one reward per UTC week)
+    if (el.mapEvent && window.Sys && Sys.eventBossDef) {
+      const def = Sys.eventBossDef();
+      const active = !!(G.village && G.village.isEvent);
+      const done = !!(Sys.eventBossDefeated && Sys.eventBossDefeated());
+      const unlocked = (s.region || 0) >= (CONFIG.EVENT_BOSS_UNLOCK_REGION || 0) && !G.challengeActive;
+      const ready = !!(Sys.eventBossReady && Sys.eventBossReady());
+      const show = !!(unlocked && def && (active || done || ready));
+      el.mapEvent.style.display = show ? "block" : "none";
+      el.mapEvent.disabled = active || done || !ready;
+      el.mapEvent.classList.toggle("done", done);
+      if (active) el.mapEvent.textContent = "🐉 Weekly event boss in progress";
+      else if (done) el.mapEvent.textContent = "🏆 Weekly event boss defeated (" + def.icon + " " + def.name + ")";
+      else if (def) el.mapEvent.textContent = "🐉 Weekly event boss: " + def.icon + " " + def.name + " — " + def.ruleName;
+      const note = el.mapEventNote || $("mapEventNote");
+      if (note) {
+        if (show) {
+          const left = fmtCountdown(Sys.msUntilWeekEnd ? Sys.msUntilWeekEnd() : 0);
+          if (done) {
+            note.textContent = "Reward claimed this week. The next boss arrives in " + left + ".";
+          } else if (active) {
+            note.textContent = "Win this fight for the weekly reward. The week resets in " + left + ".";
+          } else {
+            const pv = Sys.eventBossRewardPreview ? Sys.eventBossRewardPreview(s.region, def) : null;
+            note.textContent = pv ? "First win: +" + fmt(pv.gold) + " gold · +" + pv.runes + " runes · " + pv.rarityName + "+ item. Retreat and retry as you like. Week resets in " + left + "." : "";
+          }
+          note.style.display = note.textContent ? "block" : "none";
+        } else {
+          note.style.display = "none";
+          note.textContent = "";
+        }
+      }
+    }
     el.mapTrail.innerHTML = html;
     UI.openModal("modalMap");
     // auto-scroll the trail to the current node
@@ -1589,6 +1866,25 @@
     const rule = Sys.rivalRule(r);
     if (window.confirm && !confirm("Duel " + r.name + "?\n" + rule.name + ": " + rule.desc + "\n\nWin: runes, plunder, and a line in the Saga Chronicle. Lose: the ambush is gone for this region.")) return;
     if (Sys.startRivalDuel()) {
+      SFX.boss();
+      UI.closeModal("modalMap");
+    } else { SFX.error(); }
+  };
+
+  UI.acceptEventBoss = function () {
+    const done = !!(window.Sys && Sys.eventBossDefeated && Sys.eventBossDefeated());
+    if (!window.Sys || !Sys.eventBossReady || !Sys.eventBossReady()) {
+      SFX.error();
+      UI.toast(done ? "You already beat this week's event boss. A new one comes next week." :
+        "The weekly event boss waits for a clear village in Region 2 or later.", 3000);
+      return;
+    }
+    const def = Sys.eventBossDef();
+    if (!def) return;
+    if (window.confirm && !confirm("Fight the weekly event boss " + def.name + "?\n" + (def.blurb ? def.blurb + "\n" : "") +
+      def.ruleName + ": " + def.ruleDesc +
+      "\n\nWin once this week for bonus gold, runes, and a rare item. If you retreat, you can try again.")) return;
+    if (Sys.startEventBoss()) {
       SFX.boss();
       UI.closeModal("modalMap");
     } else { SFX.error(); }
@@ -1674,6 +1970,20 @@
     });
     if (!names.length) jh = '<div class="hall-empty">No jarls have fallen to your axe… yet. Reach the Boss Lair at the end of a region.</div>';
     $("hallJarls").innerHTML = jh;
+    // weekly event boss trophies
+    if (el.hallEventBosses) {
+      const eb = (c.eventBosses && typeof c.eventBosses === "object") ? c.eventBosses : {};
+      const bosses = DATA.EVENT_BOSSES || [];
+      let won = 0, eh = "";
+      bosses.forEach(function (b) {
+        const n = eb[b.id] || 0;
+        if (n > 0) won++;
+        eh += '<div class="hall-chip' + (n > 0 ? "" : " locked") + '" style="--chip:' + (n > 0 ? "#d98a49" : "#555") + '">' +
+          '<b>' + (n > 0 ? b.icon + " " + esc(b.name) : "???") + '</b><span>' + (n > 0 ? "×" + n + " · " + esc(b.ruleName || "") : "not felled yet") + '</span></div>';
+      });
+      el.hallEventBosses.innerHTML = eh || '<div class="hall-empty">No weekly event bosses yet. From Region 2 the Saga Chart offers one each week.</div>';
+      if (el.hallEventBossCount) el.hallEventBossCount.textContent = won + "/" + bosses.length + " felled";
+    }
     // rarities
     $("hallRarityCount").textContent = sum.raritiesFound + "/6";
     let rh = "";
@@ -1839,6 +2149,14 @@
     };
   };
 
+  function fmtCountdown(ms) {
+    const totalMin = Math.max(0, Math.floor((ms || 0) / 60000));
+    const d = Math.floor(totalMin / 1440), h = Math.floor((totalMin % 1440) / 60), m = totalMin % 60;
+    if (d > 0) return d + "d " + h + "h";
+    if (h > 0) return h + "h " + m + "m";
+    return m + "m";
+  }
+
   function fmtPlayTime(min) {
     if (min < 1) return "Under 1 min";
     const h = Math.floor(min / 60), m = min % 60;
@@ -1907,12 +2225,16 @@
       ["Achievements", d.achievements + ' / ' + d.achTotal],
       ["Saga Path", d.pathDone + ' / ' + d.pathTotal + ' chapters'],
       ["Daily streak", d.streak + ' day' + (d.streak === 1 ? '' : 's')],
-      ["Weekly Challenge", weekly],
+      ["Weekly leaderboard", weekly],
       ["Play time", fmtPlayTime(d.playMin)],
     ];
     h += '<div class="sum-grid">';
     chips.forEach(function (c) {
-      h += '<div class="sum-chip"><span>' + c[0] + '</span><b>' + c[1] + '</b></div>';
+      if (c[0] === "Weekly leaderboard") {
+        h += '<button class="sum-chip sum-chip-btn" type="button" data-sum-act="leaderboard" aria-label="Open the Weekly Leaderboard"><span>' + c[0] + ' ↗</span><b>' + c[1] + '</b></button>';
+      } else {
+        h += '<div class="sum-chip"><span>' + c[0] + '</span><b>' + c[1] + '</b></div>';
+      }
     });
     h += '</div>';
 
@@ -1925,7 +2247,9 @@
         '</div>';
     }
 
-    h += '<button class="btn-ghost sum-share" type="button" data-sum-act="share">📤 Share my saga</button>';
+    h += '<button class="btn-ghost sum-share" type="button" data-sum-act="share">📤 Share my saga</button>' +
+      '<button class="btn-ghost sum-share" type="button" data-sum-act="guide">📖 Saga Guide</button>' +
+      '<button class="btn-ghost sum-share" type="button" data-sum-act="legend">❓ Icon Legend</button>';
 
     body.innerHTML = h;
   };
@@ -1943,8 +2267,9 @@
     if (!text) return;
     if (SFX.upgrade) SFX.upgrade();
     const copyFallback = function () {
-      const copied = copyText(text);
-      UI.toast(copied ? "Saga summary copied. Paste it to a friend!" : text, copied ? 2600 : 4200);
+      copyText(text).then(function (copied) {
+        UI.toast(copied ? "Saga summary copied. Paste it to a friend!" : text, copied ? 2600 : 4200);
+      });
     };
     if (navigator.share) {
       try {
@@ -2003,6 +2328,7 @@
       ["Max combo", t.maxCombo || 0],
       ["Villages cleared", t.raids || 0],
       ["Boss lairs sacked", t.bosses || 0],
+      ["Weekly event bosses felled", t.eventBosses || 0],
       ["Treasure caches", t.caches || 0],
       ["Max frenzy", t.maxFrenzy || 0],
       ["Gold earned", t.goldEarned || 0],
@@ -2017,6 +2343,34 @@
     });
     el.statsList.innerHTML = h;
     UI.openModal("modalStats");
+  };
+
+  // Icon Legend: the key icons on the screen and what they mean.
+  // Pass a row key (for example "mod-wealthy") to jump to that row.
+  UI.showLegend = function (focusKey) {
+    if (!el.modalLegend || !el.legendList) return;
+    const groups = (window.DATA && DATA.ICON_LEGEND) || [];
+    let h = "";
+    groups.forEach(function (g) {
+      h += '<h3 class="legend-group">' + g.title + '</h3>';
+      g.rows.forEach(function (r) {
+        const ico = r.img ? '<img src="assets/icons/' + r.img + '.webp" alt="" />' : r.ico;
+        h += '<div class="legend-row"' + (r.key ? ' data-legend-key="' + r.key + '"' : "") + '><span class="legend-ico" aria-hidden="true">' + ico + '</span>' +
+          '<div class="legend-body"><b>' + r.name + '</b><span>' + r.text + '</span></div></div>';
+      });
+    });
+    el.legendList.innerHTML = h;
+    UI.openModal("modalLegend");
+    if (focusKey) {
+      const row = el.legendList.querySelector('[data-legend-key="' + focusKey + '"]');
+      if (row) {
+        row.classList.add("legend-focus");
+        if (row.scrollIntoView) row.scrollIntoView({ block: "center" });
+      }
+    } else {
+      const card = el.modalLegend.querySelector(".modal-card");
+      if (card) card.scrollTop = 0;
+    }
   };
 
   UI.exportSave = function () {
@@ -2083,17 +2437,45 @@
   UI.openModal = function (id) {
     const m = $(id);
     if (!m) return;
+    const wasOpen = m.classList.contains("show");
+    if (!wasOpen) {
+      const active = document.activeElement;
+      m._opener = active && active !== document.body ? active : null;
+    }
     const i = modalStack.indexOf(id);
     if (i >= 0) modalStack.splice(i, 1);
     modalStack.push(id);
+    // The top modal must paint above older modals, whatever the DOM order is.
+    modalStack.forEach(function (mid, idx) {
+      const mm = $(mid);
+      if (mm) mm.style.zIndex = String(100 + idx * 10);
+    });
     m.classList.add("show");
+    if (!wasOpen) {
+      const card = m.querySelector(".modal-card") || m.firstElementChild || m;
+      if (card && typeof card.focus === "function") {
+        if (!card.hasAttribute("tabindex")) card.setAttribute("tabindex", "-1");
+        try { card.focus({ preventScroll: true }); } catch (e) { card.focus(); }
+      }
+    }
   };
   UI.closeModal = function (id) {
     const m = $(id);
-    if (m) m.classList.remove("show");
+    const opener = m ? m._opener : null;
+    if (m) { m.classList.remove("show"); m._opener = null; }
     const i = modalStack.indexOf(id);
     if (i >= 0) modalStack.splice(i, 1);
+    modalStack.forEach(function (mid, idx) {
+      const mm = $(mid);
+      if (mm) mm.style.zIndex = String(100 + idx * 10);
+    });
     if (id === "modalOffline") Sys.activateWelcomeBoost();
+    if (opener && document.body.contains(opener) && typeof opener.focus === "function") {
+      const host = opener.closest ? opener.closest(".modal") : null;
+      if (!host || host.classList.contains("show")) {
+        try { opener.focus({ preventScroll: true }); } catch (e) { opener.focus(); }
+      }
+    }
   };
   function topOpenModal() {
     while (modalStack.length) {
@@ -2159,6 +2541,11 @@
       if (report.depth && (report.depth.to.region !== report.depth.from.region || report.depth.to.index !== report.depth.from.index)) {
         html += '<div class="off-row"><span>🗺️ Now at</span><b>' + DATA.regionName(report.depth.to.region) + " · Village " + (report.depth.to.index + 1) + "</b></div>";
       }
+      if (report.milestones && report.milestones.length) {
+        report.milestones.forEach(function (m) {
+          html += '<div class="off-row"><span>🏅 Region ' + m.displayRegion + ' milestone</span><b>+' + fmt(m.gold) + ' 🪙 · +' + m.runes + ' 🔮' + (m.item ? " · " + esc(m.item) : "") + "</b></div>";
+        });
+      }
       if (report.heldBoss) {
         html += '<div class="off-note">🛡 The crew holds at the gates of <b>' + report.heldBoss + "</b>. Return to lead the assault.</div>";
       }
@@ -2213,7 +2600,13 @@
     const week = State.weekKey();
     const saved = State.loadChallenge(week);
     const best = State.challengeBest(week);
-    el.challengeSummary.innerHTML = "Week of <b>" + State.weekLabel(week) + "</b>. Everyone gets the same starting gold and the same seeded world. Reach the deepest region by Sunday night (UTC). No offline progress and no prestige.";
+    const rivals = State.challengeRivalsFor ? State.challengeRivalsFor(week) : [];
+    const boardRivals = State.allRivalsFor ? State.allRivalsFor(week) : rivals;
+    const recap = State.challengeRecap ? State.challengeRecap(week) : null;
+    const maxRivals = State.MAX_CHALLENGE_RIVALS || 10;
+    const allTime = State.challengeAllTime ? State.challengeAllTime() : null;
+    const history = State.challengeHistory ? State.challengeHistory(week) : [];
+    el.challengeSummary.innerHTML = "Weekly Saga Challenge: <b>Week of " + State.weekLabel(week) + "</b>. Everyone gets the same starting gold and the same seeded world. Reach the deepest region by Sunday night (UTC). No offline progress and no prestige. Your best run, three weekly House rivals and your friend rivals make up your leaderboard; there is no worldwide leaderboard.";
     if (G.challengeActive) {
       const cur = Sys.challengeResult(G.state);
       el.challengeSummary.innerHTML += " <b>Your run: Region " + (cur.highestRegion + 1) + ", Village " + (cur.villageIndex + 1) + ", Level " + cur.level + ".</b>";
@@ -2222,30 +2615,115 @@
       '<div><span>Best region</span><b>' + (best ? (best.highestRegion + 1) : "—") + '</b></div>' +
       '<div><span>Best village</span><b>' + (best ? (best.villageIndex + 1) : "—") + '</b></div>' +
       '<div><span>Best level</span><b>' + (best ? best.level : "—") + '</b></div>';
-    const rival = State.challengeRival ? State.challengeRival(week) : null;
     const live = G.challengeActive ? Sys.challengeResult(G.state) : null;
-    const you = (live && (!best || State.challengeScoreOf(live) >= State.challengeScoreOf(best))) ? live : best;
+    const liveChosen = !!(live && (!best || State.challengeScoreOf(live) >= State.challengeScoreOf(best)));
+    const you = liveChosen ? live : best;
+    if (el.challengeAllTime) {
+      el.challengeAllTime.innerHTML = allTime
+        ? '<span>👑 All-time best:</span> <b>Region ' + (allTime.highestRegion + 1) + " · Village " + (allTime.villageIndex + 1) + " · Lv " + allTime.level + '</b> <span class="muted">(' + State.weekLabel(allTime.week) + ')</span>'
+        : "";
+    }
+    if (el.challengeBoard) {
+      const rows = [];
+      if (you) {
+        rows.push({
+          you: true, live: liveChosen,
+          name: liveChosen ? "You · this run" : "You",
+          code: liveChosen ? State.challengeCode(live, week) : (best ? best.code : ""),
+          score: State.challengeScoreOf(you), depth: you, rival: null
+        });
+      }
+      boardRivals.forEach(function (r) {
+        rows.push({
+          you: false, house: !!r.house, name: r.label || (r.house ? "House rival" : "Friend"),
+          code: r.code, score: State.challengeScoreOf(r), depth: r, rival: r.house ? null : r, foe: r
+        });
+      });
+      if (!rows.length) {
+        el.challengeBoard.innerHTML = '<div class="board-empty">No scores yet. Start a run, or add a friend\'s code below.</div>';
+      } else {
+        if (!you) rows.push({ you: true, name: "You", code: "", score: -1, depth: null, rival: null });
+        rows.sort(function (a, b) {
+          if (b.score !== a.score) return b.score - a.score;
+          if (a.you !== b.you) return a.you ? -1 : 1;
+          return ((b.foe && b.foe.at) || 0) - ((a.foe && a.foe.at) || 0);
+        });
+        let bh = "";
+        rows.forEach(function (row, index) {
+          const d = row.depth;
+          const scoreTxt = d
+            ? "Region " + (d.highestRegion + 1) + " · Village " + (d.villageIndex + 1) + " · Lv " + d.level + (row.live ? " · In progress" : "")
+            : "No run yet";
+          const beaten = !!(row.foe && you && State.challengeScoreOf(you) > row.score);
+          const rowKind = row.you ? "you" : (row.house ? "house" : "rival");
+          bh += '<div class="board-row' + (row.you ? " board-you" : "") + (row.house ? " board-house" : "") + (beaten ? " board-beaten" : "") + '" data-board-row="' + rowKind + '">' +
+            '<span class="board-rank">#' + (index + 1) + '</span>' +
+            '<div class="board-main">' +
+              '<div class="board-who"><b>' + esc(row.name) + '</b>' + (row.code ? '<small>' + (row.house ? 'House rival · ' : '') + esc(row.code) + '</small>' : '') + '</div>' +
+              '<span class="board-score">' + scoreTxt + (beaten ? ' <i aria-label="You passed this rival">✓</i>' : '') + '</span>' +
+            '</div>' +
+            (row.rival ? '<button class="board-remove" type="button" data-rival-remove="' + esc(row.rival.code) + '" aria-label="Remove ' + esc(row.name) + ' from the board">×</button>' : '<span class="board-remove-gap" aria-hidden="true"></span>') +
+            '</div>';
+        });
+        el.challengeBoard.innerHTML = bh;
+      }
+    }
+    if (el.challengeRecap) {
+      let rh = "";
+      if (recap) {
+        if (recap.best) {
+          rh = '<b>Last week (' + State.weekLabel(recap.week) + '):</b> Region ' + (recap.best.highestRegion + 1) +
+            ' · Village ' + (recap.best.villageIndex + 1) + ' · Lv ' + recap.best.level +
+            ' — rank #' + recap.rank + ' of ' + recap.total + '. You passed ' + recap.passed + ' rival' + (recap.passed === 1 ? "" : "s") + '.' +
+            (recap.ties ? ' Dead even with ' + recap.ties + ' rival' + (recap.ties === 1 ? "" : "s") + '.' : '');
+        } else {
+          rh = '<b>Last week (' + State.weekLabel(recap.week) + '):</b> no run. This week is a fresh start.';
+        }
+      }
+      el.challengeRecap.innerHTML = rh;
+      el.challengeRecap.style.display = rh ? "block" : "none";
+    }
+    const rival = boardRivals[0] || null;
     if (el.challengeRace) el.challengeRace.innerHTML = UI.raceTrackHtml(you, rival);
+    if (el.challengeHistory) {
+      let hh = "";
+      if (history.length) {
+        hh += '<h3 class="sub-head">Past weeks</h3><div class="challenge-history">';
+        history.forEach(function (e) {
+          hh += '<div class="history-row"><span>Week of ' + State.weekLabel(e.week) + '</span><b>Region ' + (e.highestRegion + 1) + ' · Village ' + (e.villageIndex + 1) + ' · Lv ' + e.level + '</b><small>' + esc(e.code) + '</small></div>';
+        });
+        hh += '</div>';
+      }
+      el.challengeHistory.innerHTML = hh;
+    }
     if (el.rivalNote) {
-      let note = "Paste a friend's score code to race their run. No server needed.";
+      const houseCount = boardRivals.filter(function (r) { return r.house; }).length;
+      const houseNote = houseCount + " house rival" + (houseCount === 1 ? "" : "s") + (houseCount === 1 ? " races" : " race") + " every week.";
+      let note = houseNote + " Paste a friend's VRWC score code to add them to your board (up to " + maxRivals + "). Add a name if you like. New codes join the board; the same code updates that rival. No server needed.";
       if (rival) {
         const mine = you ? State.challengeScoreOf(you) : null;
         const theirs = State.challengeScoreOf(rival);
         const status = mine == null ? "No score yet — pass their code to win."
           : (mine > theirs ? "🏆 You lead!" : (mine === theirs ? "🤝 Dead even." : "Rival leads by " + (theirs - mine) + " pts."));
-        note = "Racing " + rival.code + " — " + status + (rival.beatAt ? " (beaten)" : "");
+        note = "Top rival: " + (rival.label || "Friend") + " (" + rival.code + ") — " + status + " " + houseNote + " Your board holds " + rivals.length + " friend rival" + (rivals.length === 1 ? "" : "s") + ".";
       }
       el.rivalNote.textContent = note;
     }
-    if (el.rivalClear) el.rivalClear.style.display = rival ? "" : "none";
+    if (el.rivalClear) el.rivalClear.style.display = rivals.length ? "" : "none";
     if (best) {
+      const hasLink = !!UI.inviteLink(best.code);
       el.challengeCodeBox.style.display = "block";
-      el.challengeCodeBox.innerHTML = '<span>Best score code</span><b>' + best.code + '</b>';
+      el.challengeCodeBox.innerHTML = '<span>Best score code</span><b>' + best.code + '</b>' +
+        '<button id="challengeCopy" class="btn-ghost copy-code" type="button" aria-label="Copy your best score code">📋 Copy code</button>' +
+        '<button id="challengeCard" class="btn-ghost card-code" type="button" aria-label="Share your result as a picture">🖼 Share card</button>' +
+        '<button id="challengeInvite" class="btn-ghost card-code" type="button" aria-label="' + (hasLink ? "Copy an invite link with your score code" : "Copy an invite text with your score code") + '">' + (hasLink ? "🔗 Copy invite link" : "📨 Copy invite text") + '</button>' +
+        '<button id="challengeQr" class="btn-ghost card-code" type="button" aria-label="' + (hasLink ? "Show a QR code for your invite link" : "Show a QR code for your score code") + '">🔳 QR</button>';
       el.challengeShare.style.display = "block";
     } else {
       el.challengeCodeBox.style.display = "none";
       el.challengeShare.style.display = "none";
     }
+    if (el.challengeQrBox) { el.challengeQrBox.style.display = "none"; el.challengeQrBox.innerHTML = ""; }
     if (G.challengeActive) {
       el.challengeGo.style.display = "none";
     } else {
@@ -2297,22 +2775,39 @@
     if (window.Notify) Notify.sync(G.state);
     UI.toast(best ? "⚔ Challenge saved. Best: Region " + (best.highestRegion + 1) + " · " + best.code : "Challenge saved.", 3400);
   };
+  // Copy text and report the real result. A rejected clipboard write falls
+  // back to execCommand; only a completed copy resolves true.
   function copyText(text) {
-    try {
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(text).catch(function () {});
-        return true;
+    return new Promise(function (resolve) {
+      let settled = false;
+      function finish(ok) { if (settled) return; settled = true; resolve(!!ok); }
+      function fallback() {
+        let ta = null;
+        try {
+          ta = document.createElement("textarea");
+          ta.value = text;
+          ta.setAttribute("readonly", "");
+          ta.style.position = "fixed";
+          ta.style.opacity = "0";
+          document.body.appendChild(ta);
+          ta.select();
+          let ok = false;
+          try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
+          document.body.removeChild(ta);
+          finish(ok);
+        } catch (e) {
+          if (ta && ta.parentNode) ta.parentNode.removeChild(ta);
+          finish(false);
+        }
       }
-    } catch (e) {}
-    try {
-      const ta = document.createElement("textarea");
-      ta.value = text;
-      document.body.appendChild(ta);
-      ta.select();
-      document.execCommand("copy");
-      document.body.removeChild(ta);
-      return true;
-    } catch (e) { return false; }
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text).then(function () { finish(true); }, fallback);
+          return;
+        }
+      } catch (e) { /* fall through */ }
+      fallback();
+    });
   }
   UI.shareChallengeScore = function () {
     const week = State.weekKey();
@@ -2320,26 +2815,375 @@
     if (!best) { UI.toast("Finish a Weekly Challenge run to get a score code."); return; }
     const where = "Region " + (best.highestRegion + 1) + ", Village " + (best.villageIndex + 1) + ", Level " + best.level;
     const copyFallback = function () {
-      const copied = copyText(best.code);
-      UI.toast(copied ? "Score code copied: " + best.code : "Score code: " + best.code, 3600);
+      return copyText(best.code).then(function (copied) {
+        UI.toast(copied ? "Score code copied: " + best.code : "Score code: " + best.code, 3600);
+      });
     };
     SFX.upgrade();
     // native share sheet where the device has one; copy the code otherwise
     if (navigator.share) {
       try {
-        navigator.share({
+        return navigator.share({
           title: "Viking Raid - Weekly Saga",
           text: "I reached " + where + " in Viking Raid's Weekly Saga. Race me with code " + best.code,
         }).then(function () {
           UI.toast("Score shared!", 2200);
         }).catch(function (err) {
           if (err && err.name === "AbortError") return;
-          copyFallback();
+          return copyFallback();
         });
-        return;
       } catch (e) { /* fall through to copy */ }
     }
-    copyFallback();
+    return copyFallback();
+  };
+  UI.copyChallengeCode = function () {
+    const week = State.weekKey();
+    const best = State.challengeBest(week);
+    if (!best) { UI.toast("Finish a Weekly Challenge run to get a score code."); return Promise.resolve(false); }
+    return copyText(best.code).then(function (copied) {
+      UI.toast(copied ? "Score code copied: " + best.code : "Score code: " + best.code, 3000);
+      return copied;
+    });
+  };
+  // Invite links: ?rival=VRWC-... opens the leaderboard with the code filled in.
+  // On Android the app runs at a local https://vikingraid.app origin, so use
+  // CONFIG.INVITE_BASE_URL when set; with no public URL, return "" and let the
+  // caller fall back to the score code text and a score-code QR.
+  UI.inviteBase = function () {
+    let native = false;
+    try { native = !!(window.Capacitor && typeof Capacitor.isNativePlatform === "function" && Capacitor.isNativePlatform()); } catch (e) {}
+    if (native) {
+      try {
+        if (window.CONFIG && CONFIG.INVITE_BASE_URL) return String(CONFIG.INVITE_BASE_URL).replace(/\/+$/, "") + "/";
+      } catch (e) {}
+      return "";
+    }
+    // In a browser, invites always point at the page the player is on.
+    try {
+      const loc = window.location;
+      if (loc && /^https?:$/.test(loc.protocol) && loc.origin && loc.origin !== "null") return loc.origin + (loc.pathname || "/");
+    } catch (e) {}
+    return "";
+  };
+  UI.inviteLink = function (code) {
+    const base = UI.inviteBase();
+    return base ? base + "?rival=" + encodeURIComponent(code || "") : "";
+  };
+  UI.inviteText = function (code, week) {
+    return "Viking Raid Weekly Challenge - beat my run! Score code: " + code + " (Week of " + State.weekLabel(week || State.weekKey()) +
+      "). Paste it in Settings > Help > Weekly Leaderboard.";
+  };
+  UI.inviteFromSearch = function (search, week) {
+    const m = /[?&]rival=([^&#]+)/.exec(search || "");
+    if (!m || !State.parseChallengeCode) return "";
+    let raw = "";
+    try { raw = decodeURIComponent(m[1]); } catch (e) { return ""; }
+    const parsed = State.parseChallengeCode(raw);
+    if (!parsed) return "";
+    const wk = week || State.weekKey();
+    return parsed.week === wk ? parsed.code : "";
+  };
+  UI.prepareInvite = function () {
+    if (typeof window === "undefined" || !window.location || !State.parseChallengeCode) return "";
+    const code = UI.inviteFromSearch(location.search, State.weekKey());
+    if (!code) return "";
+    UI.pendingInvite = code;
+    try {
+      if (window.history && history.replaceState) history.replaceState(null, "", location.pathname + location.hash);
+    } catch (e) {}
+    return code;
+  };
+  UI.openPendingInvite = function () {
+    if (!UI.pendingInvite) return false;
+    const code = UI.pendingInvite;
+    UI.pendingInvite = null;
+    const input = $("rivalCode");
+    if (input) input.value = code;
+    const ob = $("onboarding");
+    if (ob && ob.classList.contains("show")) {
+      UI.toast("Invite link ready: your friend's code is filled in on the Weekly Leaderboard.", 3600);
+      return true;
+    }
+    setTimeout(function () {
+      UI.openChallenge();
+      const ri = $("rivalCode");
+      if (ri) {
+        ri.value = code;
+        if (typeof ri.focus === "function") { try { ri.focus({ preventScroll: true }); } catch (e) { ri.focus(); } }
+      }
+      UI.toast("Invite link: your friend's code is filled in. Tap Add to race them.", 3600);
+    }, 650);
+    return true;
+  };
+  UI.copyChallengeInvite = function () {
+    const week = State.weekKey();
+    const best = State.challengeBest(week);
+    if (!best) { UI.toast("Finish a Weekly Challenge run to get an invite link."); return Promise.resolve(false); }
+    const link = UI.inviteLink(best.code);
+    const payload = link || UI.inviteText(best.code, week);
+    return copyText(payload).then(function (copied) {
+      UI.toast(copied ? (link ? "Invite link copied. Send it to a friend!" : "Invite text copied with your score code. Send it to a friend!") : payload, copied ? 3000 : 4400);
+      return copied;
+    });
+  };
+  function qrPanelHtml(text, caption, extra) {
+    const svg = (window.QR && QR.toSvg) ? QR.toSvg(text, { dark: "#0b1030", light: "#ffffff" }) : "";
+    if (!svg) return "";
+    return '<div class="qr-frame">' + svg + '</div><div class="qr-caption">' + esc(caption) + '</div>' + (extra || "");
+  }
+  function closeQrBox(box) {
+    box.style.display = "none";
+    box.innerHTML = "";
+  }
+  function openQrBox(box, payload, caption, extra) {
+    if (box.style.display !== "none") { closeQrBox(box); return "closed"; }
+    const html = qrPanelHtml(payload, caption, extra);
+    if (!html) return "failed";
+    box.innerHTML = html;
+    box.style.display = "block";
+    if (box.scrollIntoView) { try { box.scrollIntoView({ block: "nearest" }); } catch (e) {} }
+    return "open";
+  }
+  UI.inviteQrPayload = function () {
+    const best = State.challengeBest(State.weekKey());
+    if (!best) return null;
+    const link = UI.inviteLink(best.code);
+    return {
+      code: best.code, link: link, payload: link || best.code,
+      caption: link
+        ? "Invite link QR. Scan to open Viking Raid with your rival code filled in."
+        : "Score code QR. Scan to copy your score code. Paste it in Settings > Help > Weekly Leaderboard.",
+    };
+  };
+  UI.toggleInviteQr = function () {
+    const box = el.challengeQrBox || $("challengeQrBox");
+    if (!box) return;
+    if (box.style.display !== "none") { closeQrBox(box); return; }
+    const info = UI.inviteQrPayload();
+    if (!info) { UI.toast("Finish a Weekly Challenge run to get an invite QR."); return; }
+    const extra = '<div class="qr-actions"><button id="challengeQrPng" class="btn-ghost" type="button" aria-label="Share the invite QR as a PNG picture">🖼 Share QR PNG</button></div>';
+    const res = openQrBox(box, info.payload, info.caption, extra);
+    if (res === "failed") UI.toast(info.link ? "Could not make a QR code for this link." : "Could not make a QR code for this code.");
+  };
+  // Save or share the invite QR as a PNG picture (web download / share sheet).
+  // Save or share a PNG canvas. Web downloads a file; phones use the share
+  // sheet when it takes files, then fall back to the caller's text action.
+  UI.saveOrSharePng = function (canvas, fileName, opts) {
+    const o = opts || {};
+    return new Promise(function (resolve) {
+      canvas.toBlob(function (blob) {
+        if (!blob) {
+          if (o.onMissing) { resolve(o.onMissing()); return; }
+          UI.toast(o.missingToast || "Could not save the picture.", 3000);
+          resolve(false);
+          return;
+        }
+        let file = null;
+        try { file = new File([blob], fileName, { type: "image/png" }); } catch (e) { file = null; }
+        let native = false;
+        try { native = !!(window.Capacitor && typeof Capacitor.isNativePlatform === "function" && Capacitor.isNativePlatform()); } catch (e) {}
+        const download = function () {
+          if (native) {
+            // The Android WebView cannot reliably save blob downloads. Use the text fallback.
+            if (o.nativeToast) UI.toast(o.nativeToast, 3200);
+            if (o.fallback) resolve(o.fallback()); else resolve(false);
+            return;
+          }
+          try {
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement("a");
+            a.href = url; a.download = fileName;
+            document.body.appendChild(a); a.click(); document.body.removeChild(a);
+            setTimeout(function () { try { URL.revokeObjectURL(url); } catch (e) {} }, 1000);
+            if (o.savedToast) UI.toast(o.savedToast, 2800);
+            resolve(true);
+          } catch (e) {
+            if (o.fallback) resolve(o.fallback()); else resolve(false);
+          }
+        };
+        if (file && navigator.share && navigator.canShare) {
+          let can = false;
+          try { can = navigator.canShare({ files: [file] }); } catch (e) { can = false; }
+          if (can) {
+            try {
+              navigator.share({ files: [file], title: o.title || "Viking Raid", text: o.text || "" }).then(function () {
+                if (o.sharedToast) UI.toast(o.sharedToast, 2200);
+                resolve(true);
+              }).catch(function (err) {
+                if (err && err.name === "AbortError") { resolve(false); return; }
+                download();
+              });
+              return;
+            } catch (e) { /* fall through */ }
+          }
+        }
+        download();
+      }, "image/png");
+    });
+  };
+  UI.shareInviteQrPng = function () {
+    const info = UI.inviteQrPayload();
+    if (!info) { UI.toast("Finish a Weekly Challenge run to get an invite QR."); return Promise.resolve(false); }
+    if (!window.QR || !QR.matrix) { UI.toast("QR generator is not ready."); return Promise.resolve(false); }
+    const mat = QR.matrix(info.payload);
+    if (!mat || !mat.length) { UI.toast("Could not make a QR code for this invite."); return Promise.resolve(false); }
+    let canvas = null, ctx = null;
+    try {
+      canvas = document.createElement("canvas");
+      ctx = canvas.getContext && canvas.getContext("2d");
+    } catch (e) { ctx = null; }
+    if (!ctx || typeof canvas.toBlob !== "function") { UI.toast("This browser cannot save the QR picture. Use a screenshot instead."); return Promise.resolve(false); }
+    const n = mat.length;
+    const cell = Math.max(4, Math.floor(300 / n));
+    const quiet = 4;
+    const qrSide = (n + quiet * 2) * cell;
+    const W = Math.max(380, qrSide + 64);
+    const qy = 56;
+    const footer = info.link ? ["Scan to open Viking Raid", "with my rival code filled in."] : ["Scan to copy my score code:", info.code];
+    const H = qy + qrSide + 26 + footer.length * 20;
+    canvas.width = W; canvas.height = H;
+    ctx.fillStyle = "#0b1030"; ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = "#d9b649";
+    ctx.fillRect(8, 8, W - 16, 4); ctx.fillRect(8, H - 12, W - 16, 4);
+    const qx = Math.round((W - qrSide) / 2);
+    ctx.fillStyle = "#ffffff"; ctx.fillRect(qx, qy, qrSide, qrSide);
+    ctx.fillStyle = "#0b1030";
+    for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) {
+      if (mat[r][c]) ctx.fillRect(qx + (c + quiet) * cell, qy + (r + quiet) * cell, cell, cell);
+    }
+    ctx.textAlign = "center";
+    ctx.fillStyle = "#f3c84b"; ctx.font = "bold 20px Silkscreen, monospace"; ctx.fillText("VIKING RAID", W / 2, 36);
+    ctx.fillStyle = "#e8e8f0"; ctx.font = "13px Silkscreen, monospace";
+    const ty = qy + qrSide + 26;
+    footer.forEach(function (line, i) { ctx.fillText(line, W / 2, ty + i * 20); });
+    return UI.saveOrSharePng(canvas, "viking-raid-invite-qr.png", {
+      title: "Viking Raid - invite QR",
+      text: "Race me in Viking Raid's Weekly Saga. My code: " + info.code,
+      savedToast: "Invite QR saved as a PNG.",
+      sharedToast: "Invite QR shared!",
+      missingToast: "Could not save the QR picture.",
+      nativeToast: "QR picture needs a share sheet on this phone. Sharing your invite text instead.",
+      fallback: function () { return UI.copyChallengeInvite ? UI.copyChallengeInvite() : false; },
+    });
+  };
+  UI.toggleCloudQr = function () {
+    const box = $("cloudQrBox");
+    if (!box) return;
+    if (box.style.display !== "none") { closeQrBox(box); return; }
+    const ci = $("cloudCode");
+    let code = ((ci && ci.value) || "").trim().toUpperCase();
+    if (!code && window.Cloud && Cloud.getCode) code = String(Cloud.getCode() || "").toUpperCase();
+    if (!code) { UI.toast("Create or enter a cloud sync code first.", 2800); return; }
+    const res = openQrBox(box, code, "Scan to copy your cloud save code: " + code);
+    if (res === "failed") UI.toast("Could not make a QR code for this code.");
+  };
+  // Share the weekly result as a picture. Uses the share sheet when it can
+  // take files, and saves a PNG otherwise.
+  UI.resultCardLines = function (week, best) {
+    if (!best) return null;
+    return {
+      title: "VIKING RAID", subtitle: "WEEKLY SAGA", week: "Week of " + State.weekLabel(week),
+      score: "Region " + (best.highestRegion + 1) + " · Village " + (best.villageIndex + 1) + " · Lv " + best.level,
+      code: best.code, footer: "Can you raid deeper? Race me in Viking Raid.",
+    };
+  };
+  UI.shareChallengeCard = function () {
+    const week = State.weekKey();
+    const best = State.challengeBest(week);
+    if (!best) { UI.toast("Finish a Weekly Challenge run to get a result card."); return Promise.resolve(false); }
+    let canvas = null, ctx = null;
+    try {
+      canvas = document.createElement("canvas");
+      canvas.width = 640; canvas.height = 360;
+      ctx = canvas.getContext && canvas.getContext("2d");
+    } catch (e) { ctx = null; }
+    if (!ctx || typeof canvas.toBlob !== "function") return UI.shareChallengeScore();
+    const card = UI.resultCardLines(week, best);
+    ctx.fillStyle = "#0b1030"; ctx.fillRect(0, 0, 640, 360);
+    ctx.fillStyle = "#d9b649";
+    ctx.fillRect(12, 12, 616, 6); ctx.fillRect(12, 342, 616, 6);
+    ctx.fillRect(12, 12, 6, 336); ctx.fillRect(622, 12, 6, 336);
+    ctx.textAlign = "center";
+    ctx.fillStyle = "#f3c84b"; ctx.font = "bold 40px Silkscreen, monospace"; ctx.fillText(card.title, 320, 82);
+    ctx.fillStyle = "#e8e8f0"; ctx.font = "bold 20px Silkscreen, monospace"; ctx.fillText(card.subtitle, 320, 122);
+    ctx.fillStyle = "#b9c4e8"; ctx.font = "16px Silkscreen, monospace"; ctx.fillText(card.week, 320, 155);
+    ctx.fillStyle = "#ffffff"; ctx.font = "bold 26px Silkscreen, monospace"; ctx.fillText(card.score, 320, 210);
+    ctx.fillStyle = "rgba(217,182,73,0.16)"; ctx.fillRect(70, 235, 500, 50);
+    ctx.strokeStyle = "#d9b649"; ctx.lineWidth = 2; ctx.strokeRect(70, 235, 500, 50);
+    ctx.fillStyle = "#f3c84b"; ctx.font = "bold 20px Silkscreen, monospace"; ctx.fillText(card.code, 320, 268);
+    ctx.fillStyle = "#b9c4e8"; ctx.font = "14px Silkscreen, monospace"; ctx.fillText(card.footer, 320, 320);
+    return UI.saveOrSharePng(canvas, "viking-raid-weekly.png", {
+      title: "Viking Raid - Weekly Saga",
+      text: "I reached " + card.score + " in Viking Raid's Weekly Saga. Code: " + card.code,
+      savedToast: "Result card saved as a PNG.",
+      sharedToast: "Result card shared!",
+      nativeToast: "Card image needs a share sheet on this phone. Sharing your score code instead.",
+      onMissing: function () { return UI.shareChallengeScore(); },
+      fallback: function () { return UI.shareChallengeScore(); },
+    });
+  };
+  // Report a problem: copy device, build and play details to paste into a bug report.
+  UI.reportText = function () {
+    const s = (global.G && G.state) || {};
+    const bi = window.VIKING_BUILD || {};
+    const ver = (window.CONFIG && CONFIG.VERSION) || "?";
+    let platform = "Web";
+    try {
+      if (window.Capacitor && typeof Capacitor.isNativePlatform === "function" && Capacitor.isNativePlatform()) platform = "Android app";
+    } catch (e) {}
+    let screenTxt = "unknown";
+    try { if (window.screen) screenTxt = screen.width + "x" + screen.height; } catch (e) {}
+    const where = (global.G && G.challengeActive) ? "Weekly Challenge run" : "Main saga";
+    const lines = [
+      "Viking Raid problem report",
+      "Version: v" + ver + " · build " + (bi.versionCode || "?"),
+      "Platform: " + platform + " · screen " + screenTxt,
+      "Device: " + String((navigator && navigator.userAgent) || "unknown").slice(0, 160),
+      "Play state: " + where + " · Region " + ((s.region || 0) + 1) + " · Village " + ((s.villageIndex || 0) + 1) + " · Level " + (s.level || 1),
+      "What happened: (describe the bug here)",
+      "Steps to repeat: 1. ... 2. ...",
+    ];
+    const errs = (UI.errorLog || []).slice(-5);
+    if (errs.length) {
+      lines.push("Recent errors:");
+      errs.forEach(function (err) { lines.push(" - " + err); });
+    }
+    return lines.join("\n");
+  };
+  UI.reportProblem = function () {
+    const text = UI.reportText();
+    return copyText(text).then(function (copied) {
+      if (copied) {
+        UI.toast("Problem report copied. Paste it where you report the bug.", 3200);
+        return true;
+      }
+      // Clipboard and execCommand both failed: show the text so it is not lost.
+      UI.toast("Could not copy the problem report. Copy it from the box.", 3200);
+      try { if (typeof window.prompt === "function") window.prompt("Copy this problem report:", text); } catch (e) {}
+      return false;
+    });
+  };
+  UI.pasteRivalCode = function () {
+    const input = $("rivalCode");
+    if (!input) return Promise.resolve(false);
+    const apply = function (txt) {
+      const t = String(txt == null ? "" : txt).trim().slice(0, 40);
+      if (!t) { SFX.error(); UI.toast("Clipboard is empty. Copy a friend code first.", 2400); return false; }
+      input.value = t;
+      if (input.focus) input.focus();
+      UI.toast("Friend code pasted. Tap Add to race them.", 2200);
+      return true;
+    };
+    if (navigator.clipboard && typeof navigator.clipboard.readText === "function") {
+      return navigator.clipboard.readText().then(apply).catch(function () {
+        SFX.error();
+        UI.toast("Could not read the clipboard. Long-press the box and paste there.", 2800);
+        return false;
+      });
+    }
+    SFX.error();
+    UI.toast("This browser cannot paste for you. Long-press the box and paste there.", 2800);
+    return Promise.resolve(false);
   };
   UI.setRivalFromInput = function () {
     const input = $("rivalCode");
@@ -2350,18 +3194,36 @@
     if (!parsed) { SFX.error(); UI.toast("That is not a valid VRWC score code.", 2600); return; }
     const week = State.weekKey();
     if (parsed.week !== week) { SFX.error(); UI.toast("That code is from the week of " + State.weekLabel(parsed.week) + ", not this week.", 3200); return; }
-    const saved = State.setChallengeRival(week, parsed);
+    const list = State.challengeRivalsFor ? State.challengeRivalsFor(week) : [];
+    const exists = list.some(function (r) { return r.code === parsed.code; });
+    const maxRivals = State.MAX_CHALLENGE_RIVALS || 10;
+    if (!exists && list.length >= maxRivals) {
+      SFX.error();
+      UI.toast("Your board is full (" + maxRivals + " rivals). Remove one first.", 3200);
+      return;
+    }
+    const nameInput = $("rivalName");
+    const saved = State.setChallengeRival(week, parsed, nameInput ? nameInput.value : "");
     if (!saved) { SFX.error(); return; }
     input.value = "";
+    if (nameInput) nameInput.value = "";
     SFX.upgrade();
-    UI.toast("🏁 Racing a rival at Region " + (saved.highestRegion + 1) + " · Village " + (saved.villageIndex + 1) + " · Lv " + saved.level + ".", 3000);
+    UI.toast((exists ? "Updated " : "Added ") + (saved.label || "rival") + ": Region " + (saved.highestRegion + 1) + " · Village " + (saved.villageIndex + 1) + " · Lv " + saved.level + ".", 3000);
+    UI.refreshChallenge();
+  };
+  UI.removeRival = function (code) {
+    if (!code) return;
+    const week = State.weekKey();
+    if (State.removeChallengeRival) State.removeChallengeRival(week, code);
+    SFX.upgrade();
+    UI.toast("Rival removed.");
     UI.refreshChallenge();
   };
   UI.clearRival = function () {
     const week = State.weekKey();
     if (State.clearChallengeRival) State.clearChallengeRival(week);
     SFX.upgrade();
-    UI.toast("Rival cleared.");
+    UI.toast("Friend board cleared.");
     UI.refreshChallenge();
   };
 
@@ -2518,14 +3380,19 @@
   };
   UI.confirmWipe = function () {
     if (confirm("Erase ALL progress? This cannot be undone. This device will also be disconnected from its cloud sync code.")) {
-      // Paid time on Odin's Favor is not progress: keep the remaining hours.
-      const keepUntil = (G.state && G.state.purchases && Number(G.state.purchases.yieldsX3Until)) || 0;
+      // Paid time on Odin's Favor is not progress: keep the remaining hours
+      // and the already-granted purchase IDs.
+      const keepPurchases = (G.state && G.state.purchases) || {};
+      const keepUntil = Number(keepPurchases.yieldsX3Until) || 0;
+      const keepRedeemed = Array.isArray(keepPurchases.yieldsX3Redeemed)
+        ? keepPurchases.yieldsX3Redeemed.slice() : [];
       State.wipe();
       if (window.Cloud) Cloud.clearCode();
       UI.cloudNewer = false;
-      if (keepUntil > Date.now()) {
+      if (keepUntil > Date.now() || keepRedeemed.length) {
         const fresh = State.defaults();
-        fresh.purchases.yieldsX3Until = keepUntil;
+        fresh.purchases.yieldsX3Until = keepUntil > Date.now() ? keepUntil : 0;
+        fresh.purchases.yieldsX3Redeemed = keepRedeemed;
         State.save(fresh);
       }
       UI.reload();

@@ -92,11 +92,26 @@ public class PlayBillingPlugin extends Plugin implements PurchasesUpdatedListene
     }
 
     private void emitResult(String status, String productId, String message) {
+        emitResult(status, productId, message, null);
+    }
+
+    private void emitResult(String status, String productId, String message, String purchaseId) {
         JSObject o = new JSObject();
         o.put("status", status);
         if (productId != null) o.put("productId", productId);
         if (message != null) o.put("message", message);
+        if (purchaseId != null && !purchaseId.isEmpty()) o.put("purchaseId", purchaseId);
         notifyListeners("purchaseUpdate", o);
+    }
+
+    static String purchaseIdOf(String orderId, String purchaseToken) {
+        if (orderId != null && !orderId.isEmpty()) return orderId;
+        if (purchaseToken != null && !purchaseToken.isEmpty()) return purchaseToken;
+        return "";
+    }
+
+    private static String purchaseIdOf(Purchase p) {
+        return purchaseIdOf(p.getOrderId(), p.getPurchaseToken());
     }
 
     private void buildClient() {
@@ -177,6 +192,7 @@ public class PlayBillingPlugin extends Plugin implements PurchasesUpdatedListene
     private void consumeAndEmit(final Purchase p) {
         List<String> products = p.getProducts();
         final String pid = (products != null && !products.isEmpty()) ? products.get(0) : null;
+        final String purchaseId = purchaseIdOf(p);
         try {
             ConsumeParams params = ConsumeParams.newBuilder()
                     .setPurchaseToken(p.getPurchaseToken())
@@ -185,7 +201,7 @@ public class PlayBillingPlugin extends Plugin implements PurchasesUpdatedListene
                 @Override
                 public void onConsumeResponse(BillingResult result, String purchaseToken) {
                     if (result.getResponseCode() == BillingClient.BillingResponseCode.OK) {
-                        emitResult("purchased", pid, null);
+                        emitResult("purchased", pid, null, purchaseId);
                     } else {
                         emitResult("error", pid, "Google Play could not finish the purchase. Tap Restore Purchase.");
                     }

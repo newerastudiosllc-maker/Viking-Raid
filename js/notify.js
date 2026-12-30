@@ -18,6 +18,9 @@
   const STORM_BASE = 1200;
   const STORM_COUNT = 8; // native scheduling only (web timers cap at ~24 days)
   const WEB_STORM_COUNT = 3;
+  const WEEKLY_BASE = 1300;
+  const WEEKLY_COUNT = 8;
+  const WEB_WEEKLY_COUNT = 3;
   let webTimers = {};
 
   function plugin() {
@@ -46,7 +49,12 @@
     for (let i = 0; i < STORM_COUNT; i++) ids.push(STORM_BASE + i);
     return ids;
   }
-  function reminderIds() { return dailyIds().concat(stormIds()); }
+  function weeklyIds() {
+    const ids = [];
+    for (let i = 0; i < WEEKLY_COUNT; i++) ids.push(WEEKLY_BASE + i);
+    return ids;
+  }
+  function reminderIds() { return dailyIds().concat(stormIds(), weeklyIds()); }
   function allIds() { return [ID_OFFLINE].concat(reminderIds()); }
 
   Notify.supported = function () { return isNative() || webNotifications(); };
@@ -117,8 +125,18 @@
     if (target <= t) target += 7 * 86400000;
     return new Date(target);
   }
+  // Next Sunday 00:05 UTC: about 24 hours before the Weekly Challenge ends on Monday 00:00 UTC.
+  function nextWeeklyReminder(now) {
+    const t = now != null ? now : Date.now();
+    const d = new Date(t);
+    const addDays = (7 - d.getUTCDay()) % 7;
+    let target = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + addDays, 0, 5, 0, 0);
+    if (target <= t) target += 7 * 86400000;
+    return new Date(target);
+  }
   Notify._nextUtcDaily = nextUtcDaily;
   Notify._nextStormStart = nextStormStart;
+  Notify._nextWeeklyReminder = nextWeeklyReminder;
 
   // Pure schedule plan, exported for tests and diagnostics.
   Notify._plan = function (now) {
@@ -142,6 +160,16 @@
         title: "Viking Raid — Rune Storm",
         body: "A Rune Storm is rolling in. Raid this weekend for bonus plunder!",
         at: new Date(firstStorm.getTime() + i * 7 * 86400000),
+      });
+    }
+    const firstWeekly = nextWeeklyReminder(t);
+    for (let i = 0; i < WEEKLY_COUNT; i++) {
+      items.push({
+        id: WEEKLY_BASE + i,
+        kind: "weekly",
+        title: "Viking Raid — Weekly Saga",
+        body: "24 hours left in this week's Saga Challenge. Make your run count!",
+        at: new Date(firstWeekly.getTime() + i * 7 * 86400000),
       });
     }
     return items;
@@ -212,7 +240,10 @@
     const plan = Notify._plan(Date.now());
     // On web, only keep the next few storms that fit in browser timer limits.
     const items = isNative() ? plan : plan.filter(function (it) {
-      return it.kind === "daily" || (it.id - STORM_BASE) < WEB_STORM_COUNT;
+      if (it.kind === "daily") return true;
+      if (it.kind === "storm") return (it.id - STORM_BASE) < WEB_STORM_COUNT;
+      if (it.kind === "weekly") return (it.id - WEEKLY_BASE) < WEB_WEEKLY_COUNT;
+      return false;
     });
     await scheduleItems(items);
     // The offline reminder is scheduled only when the app goes to background.

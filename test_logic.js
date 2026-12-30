@@ -11,7 +11,7 @@ global.localStorage = {
 const fs = require("fs");
 const vm = require("vm");
 function load(f) { vm.runInThisContext(fs.readFileSync(f, "utf8"), { filename: f }); }
-["js/config.js", "js/roster.js", "js/data.js", "js/state.js", "js/systems.js", "js/build-info.js", "js/app-update.js", "js/cloud.js", "js/shop.js"].forEach(load);
+["js/config.js", "js/roster.js", "js/data.js", "js/state.js", "js/systems.js", "js/build-info.js", "js/app-update.js", "js/cloud.js", "js/qr.js", "js/shop.js"].forEach(load);
 
 let pass = 0, fail = 0;
 function ok(name, cond) { if (cond) { pass++; console.log("  ✓ " + name); } else { fail++; console.log("  ✗ FAIL: " + name); } }
@@ -1059,7 +1059,14 @@ console.log("\n== Weekly Saga Challenge ==");
   const shardsBeforeWeekly = s.saga.shards;
   s.totals.challenges = 1;
   nw = Sys.checkSagaPath();
-  ok("weekly chapter finishes the path with shards", nw.length === 1 && nw[0].id === "weekly" && s.saga.shards === shardsBeforeWeekly + 2);
+  ok("weekly chapter claims with shards", nw.length === 1 && nw[0].id === "weekly" && s.saga.shards === shardsBeforeWeekly + 2);
+  ok("duel chapter comes after weekly", Sys.pathStatus().filter(function (x) { return x.state === "current"; })[0].id === "duel");
+  s.rival = Object.assign({}, s.rival || {}, { duelWins: 1 });
+  nw = Sys.checkSagaPath();
+  ok("duel chapter claims with runes", nw.length === 1 && nw[0].id === "duel" && s.loot.runes >= 8);
+  s.totals.eventBosses = 1;
+  nw = Sys.checkSagaPath();
+  ok("weekboss chapter finishes the path", nw.length === 1 && nw[0].id === "weekboss");
   ok("finished path has no current chapter", Sys.pathStatus().every(function (x) { return x.state === "done"; }));
   ok("re-checking a finished path is a no-op", Sys.checkSagaPath().length === 0);
 
@@ -1113,6 +1120,59 @@ console.log("\n== Weekly Saga Challenge ==");
   ok("clearing a rival works", State.clearChallengeRival("2026-12-21") === true && State.challengeRival("2026-12-21") === null);
   State.wipe();
   ok("wipe clears stored rival codes", State.challengeRival("2026-12-21") === null);
+
+  // Board of several rivals, names, cap, remove, legacy and history
+  State.wipe();
+  const bw = "2026-12-21";
+  const b1 = "VRWC-261221-R3-V5-L12";
+  const b2 = "VRWC-261221-R5-V2-L4";
+  const b3 = "VRWC-261221-R1-V1-L1";
+  ok("adds named rivals to the same week", !!State.setChallengeRival(bw, b1, "Astrid") && !!State.setChallengeRival(bw, b2) && !!State.setChallengeRival(bw, b3, "Bjorn") && State.challengeRivalsFor(bw).length === 3);
+  ok("board is sorted by depth", State.challengeRivalsFor(bw)[0].code === b2 && State.challengeRivalsFor(bw)[1].label === "Astrid" && State.challengeRivalsFor(bw)[2].label === "Bjorn");
+  ok("same code updates the name without a new row", State.setChallengeRival(bw, b1, "Astrid the Bold").label === "Astrid the Bold" && State.challengeRivalsFor(bw).length === 3);
+  ok("rival names stop at 16 characters", State.setChallengeRival(bw, b3, "12345678901234567890").label === "1234567890123456");
+  ok("top rival is the deepest code", State.challengeRival(bw).code === b2);
+  for (let i = 1; i <= 10; i++) State.setChallengeRival(bw, State.parseChallengeCode("VRWC-261221-R" + i + "-V1-L1"), "F" + i);
+  ok("board holds at most 10 rivals", State.challengeRivalsFor(bw).length === 10 && State.setChallengeRival(bw, "VRWC-261221-R9-V9-L9", "Overflow") === null);
+  const firstCode = State.challengeRivalsFor(bw)[0].code;
+  ok("removing one rival keeps the rest", State.removeChallengeRival(bw, firstCode) === true && State.challengeRivalsFor(bw).length === 9 && !State.challengeRivalsFor(bw).some((x) => x.code === firstCode));
+  ok("removing a missing code returns false", State.removeChallengeRival(bw, "VRWC-261221-R9-V9-L9") === false);
+  localStorage.setItem(State.KEYS.CHALLENGE_RIVAL_KEY, JSON.stringify({ [bw]: State.parseChallengeCode(b1) }));
+  ok("an old single-rival save loads as a one-row board", State.challengeRivalsFor(bw).length === 1 && State.challengeRival(bw).code === b1);
+  ok("clear without a code removes the whole week", State.clearChallengeRival(bw) === true && State.challengeRivalsFor(bw).length === 0);
+  State.wipe();
+  State.recordChallengeBest("2026-12-14", { highestRegion: 1, villageIndex: 0, level: 5 });
+  State.recordChallengeBest("2026-12-21", { highestRegion: 4, villageIndex: 2, level: 9 });
+  State.recordChallengeBest("2026-12-28", { highestRegion: 2, villageIndex: 0, level: 3 });
+  ok("past weeks list is newest first without the current week", State.challengeHistory("2026-12-28").map((x) => x.week).join(",") === "2026-12-21,2026-12-14");
+  ok("all-time best is the deepest stored week", State.challengeAllTime().highestRegion === 4 && State.challengeAllTime().week === "2026-12-21");
+  ok("history is empty for a fresh save", (State.wipe(), State.challengeHistory("2026-12-28").length === 0 && State.challengeAllTime() === null));
+  State.wipe();
+
+  // House rivals and the Monday recap
+  const hrA = State.houseRivals("2026-12-28");
+  const hrB = State.houseRivals("2026-12-28");
+  const hrC = State.houseRivals("2027-01-04");
+  ok("three named house rivals race every week", hrA.length === 3 && hrA.every((r) => r.house && /^House /.test(r.label)));
+  ok("house rivals stay the same all week and change next week", hrA.map((r) => r.code).join() === hrB.map((r) => r.code).join() && hrA.map((r) => r.code).join() !== hrC.map((r) => r.code).join());
+  ok("house rival codes parse for that week", hrA.every((r) => { const p = State.parseChallengeCode(r.code); return p && p.week === "2026-12-28" && p.highestRegion === r.highestRegion && p.villageIndex === r.villageIndex && p.level === r.level; }));
+  ok("house targets start in region 1 and reach region 3 or 4", hrA[0].highestRegion === 0 && hrA[2].highestRegion >= 2);
+  ok("house rivals never fill saved friend slots", State.challengeRivalsFor("2026-12-28").length === 0 && State.allRivalsFor("2026-12-28").length === 3);
+  State.setChallengeRival("2026-12-28", "VRWC-261228-R6-V3-L5", "Friend");
+  ok("friend rivals join house rivals on the combined board", State.allRivalsFor("2026-12-28").length === 4 && State.allRivalsFor("2026-12-28")[0].label === "Friend");
+  State.clearChallengeRival("2026-12-28");
+  State.wipe();
+  ok("previous week steps back 7 days across a month", State.prevWeek("2027-01-04") === "2026-12-28" && State.prevWeek("2026-03-02") === "2026-02-23");
+  ok("no recap on a fresh save", State.challengeRecap("2027-01-04") === null);
+  State.recordChallengeBest("2026-12-28", { highestRegion: 3, villageIndex: 2, level: 9 });
+  const recap = State.challengeRecap("2027-01-04");
+  ok("recap ranks last week against the house rivals", !!recap && recap.week === "2026-12-28" && recap.best.highestRegion === 3 && recap.total === 4 && recap.rank >= 1 && recap.rank <= 4);
+  ok("recap counts every rival ahead or passed", !!recap && recap.passed + (recap.rank - 1) === 3);
+  ok("recap starts with no ties", recap.ties === 0);
+  State.setChallengeRival("2026-12-28", State.challengeCode({ highestRegion: 3, villageIndex: 2, level: 9 }, "2026-12-28"), "Tie");
+  const tied = State.challengeRecap("2027-01-04");
+  ok("recap notes a tie with a rival", !!tied && tied.ties === 1 && tied.total === 5 && tied.passed + (tied.rank - 1) === 3);
+  State.wipe();
 
   console.log("\n== Unique relics & gear sets ==");
   State.wipe();
@@ -1447,10 +1507,12 @@ console.log("\n== Weekly Saga Challenge ==");
   ok("duel starts with the rival name and duel flag", Sys.startRivalDuel() === true && G.village.isDuel === true && G.village.isBoss === false && G.village.name === "Jarl Bjarke Ironhand");
   ok("Iron Wall gives the rival 50% more health over the 5x base", Math.abs(G.village.maxHp - Math.round(baseV.maxHp * CONFIG.RIVAL_DUEL_HP_MULT * 1.5)) <= 1 && G.village.mod.name === "Iron Wall");
   ok("rival duel cannot start twice at once", Sys.rivalDuelReady() === false && Sys.startRivalDuel() === false);
+  Sys.dailyRollover();
   const runesBefore = ds.loot.runes, winsBefore = ds.rival.duelWins, stageBefore = ds.villageIndex;
   G.village.hp = 0;
   Sys.tick(0.1);
   ok("duel win pays runes and records the win", ds.rival.duelWins === winsBefore + 1 && ds.loot.runes >= runesBefore + CONFIG.RIVAL_DUEL_RUNES_BASE);
+  ok("duel win counts toward the daily duel counter", ds.dailies && ds.dailies.counters.duels === 1);
   ok("duel win writes a Saga Chronicle line", ds.chronicle.some(function (e) { return e.text.indexOf("Bestowed a duel on Jarl Bjarke Ironhand") >= 0; }));
   ok("duel win returns to the same village without advancing", ds.villageIndex === stageBefore && ds.region === 1 && G.village.isDuel !== true && G.village.index === stageBefore);
   ok("duel is spent for the region after a win", Sys.rivalDuelReady() === false && Sys.startRivalDuel() === false);
@@ -1476,6 +1538,205 @@ console.log("\n== Weekly Saga Challenge ==");
   Sys.doPrestige();
   ok("prestige clears the rival duel record for the new saga", ds.rival.duelRegion === -1);
   State.wipe();
+})();
+
+console.log("\n== Weekly event boss ==");
+(function () {
+  State.wipe();
+  const s = State.defaults();
+  s.level = 40; s.stats.vit = 80; s.stats.str = 40;
+  Sys.init(s);
+  ok("no event boss is offered in region 1", s.region === 0 && Sys.eventBossReady() === false && Sys.startEventBoss() === false);
+  s.region = 1; s.villageIndex = 2;
+  Sys.init(s);
+  Sys.recompute();
+  const week = State.weekKey();
+  const def = Sys.eventBossDef();
+  ok("event boss exists for the current week", !!def && DATA.EVENT_BOSS_BY_ID[def.id] === def);
+  ok("event boss is stable within the same week", Sys.eventBossDef(week).id === def.id && Sys.eventBossDef(week).id === Sys.eventBossDef(week).id);
+  const seq = [];
+  for (let i = 0; i < 5; i++) {
+    const w = new Date(Date.UTC(2099, 0, 5 + i * 7)).toISOString().slice(0, 10);
+    seq.push(Sys.eventBossDef(w).id);
+  }
+  ok("event boss changes every week and cycles after four weeks", seq[0] !== seq[1] && seq[1] !== seq[2] && seq[2] !== seq[3] && seq[3] !== seq[4] && seq[4] === seq[0]);
+  ok("event boss is offered in region 2", Sys.eventBossReady() === true);
+  ok("event boss starts with the boss mechanics and weekly rule", Sys.startEventBoss() === true && G.village.isEvent === true &&
+    G.village.isBoss === true && G.village.name === def.name && G.village.mod.name === def.ruleName && G.village.mod.id === "event");
+  ok("event boss scales from clean region-boss stats with weekly multipliers",
+    Math.abs(G.village.maxHp - Math.round(F.villageHp(1, CONFIG.BOSS_INDEX) * CONFIG.EVENT_BOSS_HP_MULT * def.hpMult)) <= 1 &&
+    Math.abs(G.village.dps - F.villageDps(1, CONFIG.BOSS_INDEX) * CONFIG.EVENT_BOSS_DPS_MULT * def.dpsMult) < 1e-6);
+  ok("event boss cannot start twice and blocks the rival duel", Sys.eventBossReady() === false && Sys.startEventBoss() === false && Sys.rivalDuelReady() === false);
+  const idx0 = s.villageIndex, reg0 = s.region;
+  s.shipHp = -1e6;
+  Sys.tick(0.1);
+  ok("a retreat keeps the event boss open for a retry", Sys.eventBossActive() === false && Sys.eventBossDefeated(s) === false &&
+    Sys.eventBossReady() === true && G.village.isEvent !== true && G.village.index === idx0 && s.region === reg0);
+  const goldB = s.gold, runesB = s.loot.runes, ebB = s.totals.eventBosses || 0, uidB = s.loot.uid;
+  ok("event boss restarts after a retreat", Sys.startEventBoss() === true);
+  G.village.hp = 0;
+  Sys.tick(0.01);
+  const wonItems = s.loot.inventory.filter(function (it) { return it.uid >= uidB; });
+  ok("event boss win marks this week defeated", Sys.eventBossDefeated(s) === true && s.eventBoss.week === week && s.totals.eventBosses === ebB + 1);
+  ok("event boss win pays gold, runes and a guaranteed item", s.gold > goldB && s.loot.runes > runesB && wonItems.length >= 1);
+  ok("event boss item is always Rare or better", wonItems.length >= 1 && wonItems.every(function (it) { return it.rarity >= 2; }));
+  ok("event boss win writes a Saga Chronicle line", s.chronicle.some(function (e) { return e.text.indexOf("weekly event boss " + def.name) >= 0; }));
+  ok("event boss win returns to the same village without advancing progress", s.region === reg0 && s.villageIndex === idx0 &&
+    G.village.isEvent !== true && G.village.isBoss !== true && G.village.index === idx0);
+  ok("event boss reward is once per week", Sys.eventBossReady() === false && Sys.startEventBoss() === false);
+  s.eventBoss.week = "2000-01-03";
+  Sys.init(s);
+  Sys.recompute();
+  ok("a new week offers the event boss again", Sys.eventBossReady() === true && s.totals.eventBosses === ebB + 1);
+  G.challengeActive = true;
+  ok("Weekly Challenge runs never offer the event boss", Sys.eventBossReady() === false && Sys.startEventBoss() === false);
+  G.challengeActive = false;
+  // A region with a hidden modifier must not change the event boss stats, and
+  // a UTC rollover during the fight must credit the boss that was started.
+  const origWeekKey = State.weekKey;
+  try {
+    const hidden = State.defaults();
+    hidden.level = 40; hidden.stats.vit = 80; hidden.stats.str = 40;
+    hidden.region = 5; hidden.villageIndex = 0;
+    Sys.init(hidden); Sys.recompute();
+    const d5 = Sys.eventBossDef("2027-01-04");
+    let fakeWeek = "2027-01-04";
+    State.weekKey = function () { return fakeWeek; };
+    Sys.init(hidden); Sys.recompute();
+    ok("event boss starts in a region with a hidden modifier", Sys.startEventBoss() === true && G.village.eventDef.id === d5.id);
+    ok("event boss ignores hidden village modifiers",
+      Math.abs(G.village.maxHp - Math.round(F.villageHp(5, CONFIG.BOSS_INDEX) * CONFIG.EVENT_BOSS_HP_MULT * d5.hpMult)) <= 1 &&
+      Math.abs(G.village.dps - F.villageDps(5, CONFIG.BOSS_INDEX) * CONFIG.EVENT_BOSS_DPS_MULT * d5.dpsMult) < 1e-6 &&
+      G.village.mod.id === "event");
+    fakeWeek = "2027-01-11";
+    const nextDef = Sys.eventBossDef();
+    G.village.hp = 0;
+    Sys.tick(0.01);
+    ok("win after UTC rollover credits the boss that was started", nextDef.id !== d5.id && hidden.eventBoss.week === "2027-01-04" &&
+      hidden.eventBoss.defeated === true && hidden.chronicle.some(function (e) { return e.text.indexOf("weekly event boss " + d5.name) >= 0; }) &&
+      Sys.eventBossDefeated(hidden, "2027-01-11") === false && Sys.eventBossReady() === true);
+  } finally {
+    State.weekKey = origWeekKey;
+  }
+  const healed = State.heal({ meta: { saveVersion: 4 }, gold: 10 });
+  ok("old saves get a clean event boss record", !!healed.eventBoss && healed.eventBoss.week === "" && healed.eventBoss.defeated === false);
+  const healedBad = State.heal({ eventBoss: { week: 5, defeated: "yes" } });
+  ok("broken event boss records are repaired", healedBad.eventBoss.week === "" && healedBad.eventBoss.defeated === true);
+  State.wipe();
+})();
+
+console.log("\n== Valhalla status, event preview, milestones and new goals ==");
+(function () {
+  // Valhalla progress is readable before and after it unlocks.
+  State.wipe();
+  const s = State.defaults();
+  Sys.init(s);
+  let vs = Sys.valhallaStatus();
+  ok("valhalla starts locked with a 25-shard Mark target", vs.revealed === false && vs.marksAvailable === 0 && vs.canAscend === false && vs.perMark === CONFIG.ASCEND_SHARDS_PER_MARK && vs.needForNext === CONFIG.ASCEND_SHARDS_PER_MARK);
+  s.saga.totalEarned = 10;
+  vs = Sys.valhallaStatus();
+  ok("valhalla opens as soon as lifetime shards exist", vs.revealed === true && vs.intoMark === 10 && vs.needForNext === 15 && vs.marksAvailable === 0 && vs.canAscend === false);
+  s.saga.totalEarned = 30;
+  vs = Sys.valhallaStatus();
+  ok("valhalla is ready at 25 lifetime shards", vs.marksAvailable === 1 && vs.canAscend === true && Sys.canAscend() === true);
+  G.challengeActive = true;
+  ok("valhalla cannot be used in the Weekly Challenge", Sys.valhallaStatus().canAscend === false && Sys.canAscend() === false);
+  G.challengeActive = false;
+  s.valhalla.shardsAtAscend = 25; s.saga.totalEarned = 60;
+  vs = Sys.valhallaStatus();
+  ok("valhalla counts shards since the last ascension", vs.earnedSince === 35 && vs.marksAvailable === 1 && vs.intoMark === 10 && vs.needForNext === 15);
+
+  // Event boss preview matches the real first-win payout and fills the Hall + daily.
+  State.wipe();
+  const e = State.defaults();
+  e.region = 1; e.villageIndex = 2; e.level = 40; e.stats.vit = 80; e.stats.str = 40;
+  Sys.init(e); Sys.recompute(); Sys.dailyRollover();
+  const def = Sys.eventBossDef();
+  const pv = Sys.eventBossRewardPreview(1, def);
+  ok("event preview lists gold, runes, rarity and time left", !!pv && pv.gold > 0 && pv.runes > 0 && pv.rarityName === DATA.RARITY[CONFIG.EVENT_BOSS_MIN_RARITY].name && pv.msLeft > 0 && pv.msLeft <= 7 * 86400000);
+  let won = null;
+  G.on("eventBossWon", function (d) { won = d; });
+  ok("event boss starts for the preview test", Sys.startEventBoss() === true);
+  G.village.hp = 0;
+  Sys.tick(0.01);
+  ok("event preview matches the first-win payout", !!won && won.first === true && won.gold === pv.gold && won.runes === pv.runes && !!won.item && won.item.rarity >= pv.minRarity);
+  ok("event boss win adds a Hall trophy and daily counter", e.collection.eventBosses[def.id] === 1 && e.dailies.counters.eventBosses === 1 && e.totals.eventBosses === 1);
+  ok("event week countdown ends on Monday 00:00 UTC", Sys.msUntilWeekEnd(Date.UTC(2026, 11, 27, 23, 0)) === 3600000 && Sys.msUntilWeekEnd(Date.UTC(2026, 11, 21, 0, 0)) === 7 * 86400000 && Sys.msUntilWeekEnd(Date.UTC(2026, 11, 30, 12, 0)) > 0 && Sys.msUntilWeekEnd(Date.UTC(2026, 11, 30, 12, 0)) <= 5 * 86400000);
+
+  // Region milestones pay on Regions 5, 10, 15, never twice, never in the challenge.
+  State.wipe();
+  const m = State.defaults();
+  m.level = 60; m.stats.vit = 80; m.stats.str = 40;
+  Sys.init(m); Sys.recompute();
+  const g0 = m.gold, r0 = m.loot.runes, item0 = m.loot.inventory.length, c0 = m.chronicle.length;
+  let miles = [];
+  G.on("milestone", function (d) { miles.push(d); });
+  ok("region 4 is not a milestone", Sys.claimRegionMilestone(3) === null);
+  m.highestRegion = 10;
+  const got = Sys.claimRegionMilestonesUpTo(10);
+  ok("milestones pay at Region 5 and Region 10 only", got.length === 2 && got[0].displayRegion === 5 && got[1].displayRegion === 10 && miles.length === 2);
+  ok("milestone rewards add gold, runes and a Rare+ item", m.gold > g0 && m.loot.runes > r0 && m.loot.inventory.length === item0 + 2 && got.every(function (x) { return x.item && x.item.rarity >= CONFIG.REGION_MILESTONE_MIN_RARITY && x.runes > 0; }) && m.chronicle.length === c0 + 2);
+  ok("milestones record their regions and never pay twice", m.milestones.join(",") === "4,9" && m.totals.regionMilestones === 2 && Sys.claimRegionMilestonesUpTo(10).length === 0 && Sys.claimRegionMilestone(4) === null);
+  G.challengeActive = true;
+  ok("Weekly Challenge runs never pay milestone rewards", Sys.claimRegionMilestone(14) === null && Sys.claimRegionMilestonesUpTo(14).length === 0);
+  G.challengeActive = false;
+  m.milestones = []; m.totals.regionMilestones = 0;
+  m.region = 3; m.highestRegion = 3; m.villageIndex = CONFIG.BOSS_INDEX;
+  Sys.setVillage(3, CONFIG.BOSS_INDEX);
+  G.village.hp = 0;
+  Sys.clearVillage();
+  ok("clearing Region 4's boss pays the Region 5 milestone", m.region === 4 && m.highestRegion === 4 && m.milestones.join(",") === "4" && m.totals.regionMilestones === 1);
+
+  // Daily pool hides the new quest tracks in Region 1.
+  State.wipe();
+  const d = State.defaults();
+  Sys.init(d);
+  let earlyForbidden = false, seenTracks = {};
+  for (let i = 0; i < 60; i++) {
+    const day = Sys.genDailies(Date.UTC(2027, 0, 1 + i));
+    day.quests.forEach(function (q) { seenTracks[q.track] = true; if (q.track === "duels" || q.track === "eventBosses") earlyForbidden = true; });
+  }
+  ok("region 1 dailies never ask for duels or event bosses", earlyForbidden === false && !!seenTracks.raids);
+  d.region = 1;
+  const latePool = DATA.DAILY_POOL.filter(function (t) { return !t.minRegion || d.region >= t.minRegion; }).map(function (t) { return t.track; });
+  ok("region 2 daily pool adds duels and event bosses", latePool.indexOf("duels") >= 0 && latePool.indexOf("eventBosses") >= 0);
+  ok("new achievements exist for duels and event bosses", DATA.ACHIEVEMENTS.some(function (a) { return a.id === "duel_1" && a.check({ rival: { duelWins: 1 } }); }) && DATA.ACHIEVEMENTS.some(function (a) { return a.id === "week_1" && a.check({ totals: { eventBosses: 1 } }) && a.check({ totals: { eventBosses: 5 } }) === true; }));
+
+  // Offline region crossings report any milestone rewards they paid.
+  State.wipe();
+  const off = State.defaults();
+  off.level = 60; off.stats.vit = 80; off.stats.str = 40;
+  off.region = 4; off.villageIndex = 0; off.highestRegion = 4;
+  off.units = { berserker: 50000, archer: 50000, shieldmaiden: 50000 };
+  Sys.init(off); Sys.recompute();
+  const offItems0 = off.loot.inventory.length;
+  const offRep = Sys.applyOffline(8 * 3600 * 1000, null, { deferBoost: true });
+  ok("offline march across Region 5 reports its milestone reward", !!offRep && Array.isArray(offRep.milestones) && offRep.milestones.length === 1 && offRep.milestones[0].displayRegion === 5 && offRep.milestones[0].runes > 0 && offRep.milestones[0].gold > 0 && typeof offRep.milestones[0].item === "string" && off.milestones.indexOf(4) >= 0 && off.loot.inventory.length > offItems0);
+  ok("offline milestone is paid only once", Sys.claimRegionMilestonesUpTo(off.highestRegion).length === 0);
+
+  // Old saves heal the new fields.
+  const healed = State.heal({ meta: { saveVersion: 4 }, collection: { jarls: {} }, gold: 10 });
+  ok("old saves heal event boss trophies, milestones and tips", !!healed.collection.eventBosses && Array.isArray(healed.milestones) && !!healed.tipsSeen && typeof healed.tipsSeen === "object" && healed.totals.regionMilestones === 0);
+  State.wipe();
+})();
+
+console.log("\n== QR codes ==");
+(function () {
+  ok("short invite links fit a small QR version", QR.versionFor("VRWC-261228-R3-V5-L12") === 2);
+  ok("byte mode caps version 1 at 17 bytes", QR.versionFor("A".repeat(17)) === 1 && QR.versionFor("A".repeat(18)) === 2);
+  ok("a typical invite URL fits under version 9", QR.versionFor("https://example.com/?rival=VRWC-261228-R3-V5-L12") >= 3);
+  ok("too much text is refused instead of cut", QR.versionFor("x".repeat(250)) === 0 && QR.toSvg("x".repeat(250)) === "" && QR.matrix("x".repeat(250)) === null);
+  const text = "VRWC-261228-R3-V5-L12";
+  const m = QR.matrix(text);
+  const n = m.length;
+  ok("QR matrix is square with finder corners and separators", n >= 25 && n % 4 === 1 && m.every(function (row) { return row.length === n; }) &&
+    m[0][0] && m[0][n - 1] && m[n - 1][0] && m[0][n - 8] === false && m[n - 8][0] === false && m[8][n - 8] === true);
+  const darkShare = m.reduce(function (sum, row) { return sum + row.filter(Boolean).length; }, 0) / (n * n);
+  ok("QR matrix has a balanced mix of dark and light modules", darkShare > 0.35 && darkShare < 0.65);
+  const svg = QR.toSvg(text);
+  ok("QR SVG has the quiet-zone viewBox and dark path", svg.indexOf("<svg") === 0 && svg.indexOf('viewBox="0 0 ' + (n + 8) + " " + (n + 8) + '"') >= 0 &&
+    svg.indexOf("<rect") > 0 && svg.indexOf('<path d="M') > 0);
+  ok("QR SVG is deterministic", QR.toSvg(text) === svg);
 })();
 
 
@@ -1649,6 +1910,21 @@ console.log("\n== Paid boost time safety across merges ==");
   const mergedOld = State.mergePurchases(later, oldV3);
   ok("save merge keeps paid time over an old v3 boolean save", mergedOld.purchases.yieldsX3Until === T2 && mergedOld.meta.saveVersion === 4 && mergedOld.level === 5);
 
+  const healedIds = State.heal({ meta: { saveVersion: 4 }, purchases: { yieldsX3Until: T1, yieldsX3Redeemed: ["p-1", "p-2", "p-1", 42, "", null, {}] } });
+  ok("redeemed purchase IDs survive heal, drop duplicates and junk", JSON.stringify(healedIds.purchases.yieldsX3Redeemed) === JSON.stringify(["p-1", "p-2", "42"]));
+  const mergedIds = State.mergePurchases(
+    { meta: { saveVersion: 4 }, purchases: { yieldsX3Until: T1, yieldsX3Redeemed: ["a", "b"] } },
+    { meta: { saveVersion: 4 }, purchases: { yieldsX3Until: T2, yieldsX3Redeemed: ["b", "c"] } }
+  );
+  ok("save merge keeps redeemed purchase IDs from both saves", mergedIds.purchases.yieldsX3Until === T2 && JSON.stringify(mergedIds.purchases.yieldsX3Redeemed) === JSON.stringify(["a", "b", "c"]));
+  const manyA = [], manyB = [];
+  for (let i = 0; i < 60; i++) { manyA.push("a" + i); manyB.push("b" + i); }
+  const cappedIds = State.mergePurchases(
+    { meta: { saveVersion: 4 }, purchases: { yieldsX3Redeemed: manyA } },
+    { meta: { saveVersion: 4 }, purchases: { yieldsX3Redeemed: manyB } }
+  ).purchases.yieldsX3Redeemed;
+  ok("save merge caps redeemed purchase IDs and keeps the newest", cappedIds.length === 100 && cappedIds[0] === "a20" && cappedIds[99] === "b59");
+
   const up = State.heal({ meta: { saveVersion: 4 }, purchases: { yieldsX3Until: T1 } });
   ok("keepBoost raises a lower end time", State.keepBoost(up, T2) === T2 && up.purchases.yieldsX3Until === T2);
   ok("keepBoost never lowers a later end time", State.keepBoost(up, T1) === T2 && State.keepBoost(up, "junk") === T2 && up.purchases.yieldsX3Until === T2);
@@ -1694,15 +1970,34 @@ async function runShopFlowChecks() {
   let credits = [];
   let pending = [];
   let failRestore = false;
+  let productMode = "ok";
+  let buyMode = "ok";
+  let restoreCalls = 0;
+  let holdNextRestore = false;
+  let heldRestore = null;
   const mock = {
     addListener: function (ev, cb) { listeners[ev] = cb; return { remove: function () {} }; },
-    getProduct: function () { return Promise.resolve({ ok: true, productId: CONFIG.SHOP_YIELDS_X3_ID, title: "Odin's Favor", price: "$1.19" }); },
-    buy: function () { return Promise.resolve({ ok: true, started: true }); },
+    getProduct: function () {
+      if (productMode === "throw") throw new Error("bridge crashed");
+      if (productMode === "hang") return new Promise(function () {});
+      if (productMode === "fail") return Promise.resolve({ ok: false, message: "Google Play is offline." });
+      return Promise.resolve({ ok: true, productId: CONFIG.SHOP_YIELDS_X3_ID, title: "Odin's Favor", price: "$1.19" });
+    },
+    buy: function () {
+      if (buyMode === "fail") return Promise.resolve({ ok: false, message: "Store setup error." });
+      if (buyMode === "throw") throw new Error("bridge crashed");
+      return Promise.resolve({ ok: true, started: true });
+    },
     restore: function () {
+      restoreCalls++;
       if (failRestore) return Promise.resolve({ ok: false, message: "offline" });
       // A real restore consumes unclaimed purchases: hand each credit out once.
       const out = { ok: true, credits: credits.slice(), pending: pending.slice() };
       credits = [];
+      if (holdNextRestore) {
+        holdNextRestore = false;
+        return new Promise(function (resolve) { heldRestore = { resolve: function () { resolve(out); } }; });
+      }
       return Promise.resolve(out);
     },
   };
@@ -1711,8 +2006,33 @@ async function runShopFlowChecks() {
   ok("Shop: native Play billing is detected", Shop.nativeReady() === true && typeof listeners.purchaseUpdate === "function");
   ok("Shop: starts with no boost", Shop.active() === false && Sys.yieldMult() === 1 && Shop.left() === 0);
 
-  const prod = await Shop.refreshProduct();
-  ok("Shop: price comes from Google Play when available", prod && prod.ok === true && Shop.priceLabel() === "$1.19");
+  ok("Shop: price stays empty before Google Play returns it", Shop.priceLabel() === "" && Shop.priceError() === "");
+  productMode = "throw";
+  const thrown = await Shop.refreshProduct();
+  ok("Shop: a thrown price load is caught and shows the error state", thrown && thrown.ok === false && Shop.priceLabel() === "" && Shop.status() === "price-error" && Shop.priceError() === "bridge crashed");
+  productMode = "hang";
+  const priceTimeout = CONFIG.SHOP_YIELDS_X3_PRICE_TIMEOUT_MS;
+  CONFIG.SHOP_YIELDS_X3_PRICE_TIMEOUT_MS = 20;
+  const hung = await Shop.refreshProduct();
+  CONFIG.SHOP_YIELDS_X3_PRICE_TIMEOUT_MS = priceTimeout;
+  ok("Shop: a hanging price load times out and shows Retry", hung && hung.ok === false && Shop.priceLabel() === "" && Shop.status() === "price-error" && Shop.priceError() === "Google Play did not answer in time");
+  productMode = "fail";
+  const noPrice = await Shop.refreshProduct();
+  ok("Shop: a failed price load hides the price and shows the error state", noPrice && noPrice.ok === false && Shop.priceLabel() === "" && Shop.status() === "price-error" && Shop.priceError() === "Google Play is offline.");
+  const blockedBuy = await Shop.buy();
+  ok("Shop: buying is blocked until the Play price loads", blockedBuy && blockedBuy.ok === false && blockedBuy.reason === "no-price" && Shop.active() === false);
+  const noPriceAgain = await Shop.refreshProduct();
+  ok("Shop: a second failed price load keeps Retry state with no fallback", noPriceAgain && noPriceAgain.ok === false && Shop.priceLabel() === "" && Shop.status() === "price-error");
+  productMode = "ok";
+  const prod = await Shop.open();
+  ok("Shop: opening the shrine fetches the Play price again after a failure", prod && prod.ok === true && Shop.priceLabel() === "$1.19" && Shop.priceError() === "" && Shop.status() === "available");
+  pending = [CONFIG.SHOP_YIELDS_X3_ID];
+  const syncPPre = await Shop.sync({ loud: false });
+  const refreshedPending = await Shop.refreshProduct();
+  ok("Shop: a price refresh keeps a pending payment status", syncPPre.pending === true && refreshedPending && refreshedPending.ok === true && Shop.priceLabel() === "$1.19" && Shop.status() === "pending");
+  pending = [];
+  await Shop.sync({ loud: false });
+  ok("Shop: clearing a pending payment returns to the ready state", Shop.status() === "available" && Shop.priceLabel() === "$1.19");
 
   const t0 = Date.now();
   const buy1 = await Shop.buy();
@@ -1727,7 +2047,7 @@ async function runShopFlowChecks() {
   listeners.purchaseUpdate({ status: "pending", productId: CONFIG.SHOP_YIELDS_X3_ID });
   ok("Shop: a pending payment gives no boost yet", Shop.active() === false && Shop.status() === "pending" && Sys.yieldMult() === 1);
 
-  listeners.purchaseUpdate({ status: "purchased", productId: CONFIG.SHOP_YIELDS_X3_ID });
+  listeners.purchaseUpdate({ status: "purchased", productId: CONFIG.SHOP_YIELDS_X3_ID, purchaseId: "purchase-1" });
   const until1 = Shop.until();
   ok("Shop: a confirmed purchase gives 24 hours of x3", Shop.active() === true && Sys.yieldMult() === 3 && until1 >= t0 + DAY - 5000 && until1 <= Date.now() + DAY + 5000);
   ok("Shop: the time left reads about 24 hours", Shop.left() > 23.9 * HOUR && Shop.fmtLeft(Shop.left()).indexOf("24h") === 0);
@@ -1735,12 +2055,42 @@ async function runShopFlowChecks() {
   try { savedRaw = JSON.parse(localStorage.getItem(CONFIG.SAVE_KEY)); } catch (e) {}
   ok("Shop: the boost end time is saved for offline play", !!savedRaw && savedRaw.purchases && Math.abs(savedRaw.purchases.yieldsX3Until - until1) < 1);
 
-  listeners.purchaseUpdate({ status: "purchased", productId: CONFIG.SHOP_YIELDS_X3_ID });
-  const until2 = Shop.until();
-  ok("Shop: buying again adds another 24 hours", Math.abs((until2 - until1) - DAY) < 5000 && Shop.active() === true);
+  listeners.purchaseUpdate({ status: "purchased", productId: CONFIG.SHOP_YIELDS_X3_ID, purchaseId: "purchase-1" });
+  ok("Shop: a duplicate purchased update with the same purchase ID is ignored", Math.abs(Shop.until() - until1) < 1 && Shop.active() === true && Sys.yieldMult() === 3);
 
-  listeners.purchaseUpdate({ status: "purchased", productId: "some_other_product" });
-  ok("Shop: updates for other products are ignored", Math.abs(Shop.until() - until2) < 1);
+  listeners.purchaseUpdate({ status: "purchased", productId: CONFIG.SHOP_YIELDS_X3_ID, purchaseId: "purchase-2" });
+  const until2 = Shop.until();
+  ok("Shop: a purchase with a new purchase ID adds another 24 hours", Math.abs((until2 - until1) - DAY) < 5000 && Shop.active() === true);
+
+  let savedWithIds = null;
+  try { savedWithIds = JSON.parse(localStorage.getItem(CONFIG.SAVE_KEY)); } catch (e) {}
+  const savedIds = (savedWithIds && savedWithIds.purchases && savedWithIds.purchases.yieldsX3Redeemed) || [];
+  ok("Shop: granted purchase IDs are saved with the boost", savedIds.length === 2 && savedIds[0] === "purchase-1" && savedIds[1] === "purchase-2");
+
+  const tokenBase = Shop.until();
+  listeners.purchaseUpdate({ status: "purchased", productId: CONFIG.SHOP_YIELDS_X3_ID, purchaseToken: "token-1" });
+  const tokenUntil = Shop.until();
+  let savedTokenIds = [];
+  try { savedTokenIds = JSON.parse(localStorage.getItem(CONFIG.SAVE_KEY)).purchases.yieldsX3Redeemed || []; } catch (e) {}
+  ok("Shop: a purchaseToken works as the purchase ID and grants 24h", Math.abs((tokenUntil - tokenBase) - DAY) < 5000 && Sys.yieldMult() === 3 && savedTokenIds.indexOf("token-1") >= 0);
+  listeners.purchaseUpdate({ status: "purchased", productId: CONFIG.SHOP_YIELDS_X3_ID, purchaseToken: "token-1" });
+  ok("Shop: a duplicate purchaseToken is ignored", Math.abs(Shop.until() - tokenUntil) < 1);
+  listeners.purchaseUpdate({ status: "purchased", productId: CONFIG.SHOP_YIELDS_X3_ID, orderId: "GPA.ORDER-42" });
+  const orderUntil = Shop.until();
+  let savedOrderIds = [];
+  try { savedOrderIds = JSON.parse(localStorage.getItem(CONFIG.SAVE_KEY)).purchases.yieldsX3Redeemed || []; } catch (e) {}
+  ok("Shop: an orderId works as the purchase ID and grants 24h", Math.abs((orderUntil - tokenUntil) - DAY) < 5000 && savedOrderIds.indexOf("GPA.ORDER-42") >= 0 && savedOrderIds.indexOf("token-1") >= 0);
+  listeners.purchaseUpdate({ status: "purchased", productId: CONFIG.SHOP_YIELDS_X3_ID, orderId: "GPA.ORDER-42" });
+  ok("Shop: a duplicate orderId is ignored", Math.abs(Shop.until() - orderUntil) < 1);
+
+  listeners.purchaseUpdate({ status: "purchased", productId: "some_other_product", purchaseId: "purchase-other" });
+  ok("Shop: updates for other products are ignored", Math.abs(Shop.until() - orderUntil) < 1);
+
+  State.wipe();
+  Sys.init(State.defaults());
+  const untilBeforeNoId = Shop.until();
+  listeners.purchaseUpdate({ status: "purchased", productId: CONFIG.SHOP_YIELDS_X3_ID });
+  ok("Shop: a purchased update without a purchase ID is refused", Shop.active() === false && Sys.yieldMult() === 1 && Shop.until() === untilBeforeNoId && Shop.status() === "error" && Shop.message() === "Google Play did not return a purchase ID.");
 
   // New device: fresh save; Google Play returns an unconsumed credit
   State.wipe();
@@ -1752,6 +2102,48 @@ async function runShopFlowChecks() {
   const until3 = Shop.until();
   const sync1b = await Shop.sync({ loud: false });
   ok("Shop: a second restore grants nothing extra (credits are consumed once)", sync1b.ok === true && sync1b.credits === 0 && Math.abs(Shop.until() - until3) < 1 && Shop.active() === true);
+
+  // Overlapping Restore taps call Google Play once and grant 24h once
+  State.wipe();
+  Sys.init(State.defaults());
+  credits = [CONFIG.SHOP_YIELDS_X3_ID];
+  const restoresBeforeOverlap = restoreCalls;
+  holdNextRestore = true;
+  const restoreFirst = Shop.restore();
+  const restoreSecond = Shop.restore();
+  await Promise.resolve();
+  ok("Shop: overlapping Restore taps call Google Play once", restoreCalls === restoresBeforeOverlap + 1 && !!heldRestore);
+  const busyRestore = await restoreSecond;
+  ok("Shop: an overlapping Restore tap is blocked as busy", busyRestore && busyRestore.ok === false && busyRestore.reason === "busy" && Shop.active() === false && Sys.yieldMult() === 1);
+  if (heldRestore) heldRestore.resolve();
+  const restoreResult = await restoreFirst;
+  const untilOverlap = Shop.until();
+  ok("Shop: the first Restore completes once and grants 24 hours", restoreResult && restoreResult.ok === true && restoreResult.credits === 1 && Shop.active() === true && Sys.yieldMult() === 3 && untilOverlap > Date.now() + 23.9 * HOUR);
+  heldRestore = null;
+  const restoreAfter = await Shop.restore();
+  ok("Shop: Restore works again after the first one finishes", restoreAfter && restoreAfter.ok === true && restoreAfter.credits === 0 && Math.abs(Shop.until() - untilOverlap) < 1 && restoreCalls === restoresBeforeOverlap + 2);
+
+  // Buy and Restore cannot overlap in either direction
+  State.wipe();
+  Sys.init(State.defaults());
+  credits = [];
+  const restoresBeforeBuyBlock = restoreCalls;
+  const heldBuyResult = await Shop.buy();
+  ok("Shop: buy opens when no Restore runs", heldBuyResult && heldBuyResult.ok === true && Shop.status() === "buying");
+  const restoreDuringBuy = await Shop.restore();
+  const syncDuringBuy = await Shop.sync({ loud: false });
+  ok("Shop: Restore and sync are blocked while a purchase is in progress", restoreDuringBuy && restoreDuringBuy.ok === false && restoreDuringBuy.reason === "busy" && syncDuringBuy && syncDuringBuy.ok === false && syncDuringBuy.reason === "busy" && restoreCalls === restoresBeforeBuyBlock && Shop.active() === false);
+  listeners.purchaseUpdate({ status: "cancelled", productId: CONFIG.SHOP_YIELDS_X3_ID });
+  const restoresBeforeHoldBuy = restoreCalls;
+  credits = [CONFIG.SHOP_YIELDS_X3_ID];
+  holdNextRestore = true;
+  const restoreHolding = Shop.restore();
+  const buyDuringRestore = await Shop.buy();
+  ok("Shop: buy is blocked while Restore runs", buyDuringRestore && buyDuringRestore.ok === false && buyDuringRestore.reason === "busy" && Shop.active() === false && restoreCalls === restoresBeforeHoldBuy + 1 && !!heldRestore);
+  if (heldRestore) heldRestore.resolve();
+  const restoreHoldingResult = await restoreHolding;
+  heldRestore = null;
+  ok("Shop: a held Restore still grants 24h after a blocked buy", restoreHoldingResult && restoreHoldingResult.ok === true && restoreHoldingResult.credits === 1 && Shop.active() === true && Sys.yieldMult() === 3);
 
   // Pending payment reported by Google Play
   State.wipe();
@@ -1770,12 +2162,39 @@ async function runShopFlowChecks() {
   ok("Shop: a failed check keeps the running boost for offline play", sync3.ok === false && Shop.active() === true && Math.abs(Shop.until() - beforeFail) < 1 && Sys.yieldMult() === 3);
   failRestore = false;
 
+  // A failed launch Restore keeps Retry visible after the price loads
+  State.wipe();
+  Sys.init(State.defaults());
+  credits = [];
+  const restoresBeforeRetry = restoreCalls;
+  failRestore = true;
+  const syncFailed = await Shop.sync({ loud: false });
+  ok("Shop: a failed Restore while inactive records a retry error", syncFailed.ok === false && Shop.active() === false && Shop.restoreError() === "offline" && Shop.status() === "error");
+  const priceAfterRestoreFail = await Shop.refreshProduct();
+  ok("Shop: a price refresh keeps the Restore retry error", priceAfterRestoreFail && priceAfterRestoreFail.ok === true && Shop.priceLabel() === "$1.19" && Shop.restoreError() === "offline" && Shop.status() === "error");
+  failRestore = false;
+  credits = [CONFIG.SHOP_YIELDS_X3_ID];
+  const retried = await Shop.retry();
+  ok("Shop: Retry checks Play again and restores the waiting purchase", retried && retried.ok === true && retried.credits === 1 && Shop.active() === true && Shop.restoreError() === "" && Shop.status() === "active" && Sys.yieldMult() === 3 && restoreCalls === restoresBeforeRetry + 2);
+
   // Cancelled purchase gives no boost
   State.wipe();
   Sys.init(State.defaults());
   const buy3 = await Shop.buy();
   listeners.purchaseUpdate({ status: "cancelled", productId: CONFIG.SHOP_YIELDS_X3_ID });
   ok("Shop: cancelling the sheet leaves the game unboosted", buy3.ok === true && Shop.active() === false && Shop.status() === "available" && Sys.yieldMult() === 1);
+
+  // A checkout that fails to start clears busy and allows another try
+  buyMode = "fail";
+  const buyFail = await Shop.buy();
+  ok("Shop: a rejected checkout start clears busy and shows an error", buyFail && buyFail.ok === false && buyFail.message === "Store setup error." && Shop.status() === "error" && Shop.message() === "Store setup error." && Shop.active() === false);
+  buyMode = "throw";
+  const buyThrow = await Shop.buy();
+  ok("Shop: a thrown checkout start is caught and clears busy", buyThrow && buyThrow.ok === false && buyThrow.message === "bridge crashed" && Shop.status() === "error" && Shop.message() === "bridge crashed" && Shop.active() === false);
+  buyMode = "ok";
+  const buyAgain = await Shop.buy();
+  ok("Shop: buying works again after a failed checkout start", buyAgain && buyAgain.ok === true && Shop.status() === "buying");
+  listeners.purchaseUpdate({ status: "cancelled", productId: CONFIG.SHOP_YIELDS_X3_ID });
 
   // Expiry: 24h boost ends and yields return to x1
   G.state.purchases.yieldsX3Until = Date.now() - 1;

@@ -55,9 +55,24 @@
   };
 
   // Paid boost helpers (Odin's Favor): purchases.yieldsX3Until is a ms end time.
+  // purchases.yieldsX3Redeemed holds purchase IDs already granted (newest last),
+  // so a repeated purchased update cannot grant again after a reload.
+  const REDEEMED_ID_LIMIT = 100;
   function parseUntil(v) {
     const n = Number(v);
     return isFinite(n) && n > 0 ? n : 0;
+  }
+  function parseRedeemedIds(v) {
+    const out = [];
+    if (!Array.isArray(v)) return out;
+    v.forEach(function (id) {
+      if (typeof id !== "string" && typeof id !== "number") return;
+      const key = String(id).trim();
+      if (!key || out.indexOf(key) >= 0) return;
+      out.push(key);
+    });
+    while (out.length > REDEEMED_ID_LIMIT) out.shift();
+    return out;
   }
   function boostUntil(s) {
     return (s && s.purchases && typeof s.purchases === "object") ? parseUntil(s.purchases.yieldsX3Until) : 0;
@@ -67,11 +82,14 @@
   function mergePurchases(current, incoming) {
     const out = heal(incoming);
     out.purchases.yieldsX3Until = Math.max(boostUntil(current), boostUntil(out));
+    const curIds = (current && current.purchases && Array.isArray(current.purchases.yieldsX3Redeemed))
+      ? current.purchases.yieldsX3Redeemed : [];
+    out.purchases.yieldsX3Redeemed = parseRedeemedIds(curIds.concat(out.purchases.yieldsX3Redeemed || []));
     return out;
   }
   // Raise a save's boost end time to at least `until`; never lowers it.
   function keepBoost(state, until) {
-    if (!state.purchases || typeof state.purchases !== "object") state.purchases = { yieldsX3Until: 0 };
+    if (!state.purchases || typeof state.purchases !== "object") state.purchases = { yieldsX3Until: 0, yieldsX3Redeemed: [] };
     state.purchases.yieldsX3Until = Math.max(boostUntil(state), parseUntil(until));
     return state.purchases.yieldsX3Until;
   }
@@ -166,6 +184,8 @@
         caches: 0,
         maxFrenzy: 0,
         challenges: 0,
+        eventBosses: 0,
+        regionMilestones: 0,
       },
       loot: {
         inventory: [],
@@ -178,12 +198,15 @@
         uid: 1,
       },
       achievements: [], // unlocked achievement ids
-      collection: { jarls: {}, rarity: [0, 0, 0, 0, 0, 0], mods: {}, uniques: {} }, // Hall of Legends
+      collection: { jarls: {}, rarity: [0, 0, 0, 0, 0, 0], mods: {}, uniques: {}, eventBosses: {} }, // Hall of Legends
+      milestones: [], // region indexes that paid a milestone reward
+      tipsSeen: {}, // one-time guide tip keys already shown
       sagaPath: { claimed: [] }, // Saga Path chapters, in order
       rival: { id: defaultRivalId(Date.now()), defeats: 0, duelWins: 0, duelRegion: -1 }, // recurring rival Jarl
+      eventBoss: { week: "", defeated: false }, // weekly event boss (one reward per UTC week)
       chronicle: [], // Saga Chronicle lines { t, text }
       cosmetics: { skin: "default", title: "none", palette: "gold" },
-      purchases: { yieldsX3Until: 0 }, // paid boost: Odin's Favor (x3 yields until this time)
+      purchases: { yieldsX3Until: 0, yieldsX3Redeemed: [] }, // paid boost: Odin's Favor (x3 yields until this time)
       onboarding: { step: 0, dismissed: false },
       welcomeBack: { until: 0, pending: 0 }, // boost end time + deferred boost time (ms)
       streakRepair: { week: "", used: 0 }, // daily streak repairs used this UTC week
@@ -232,6 +255,9 @@
     if (typeof out.rival.defeats !== "number" || out.rival.defeats < 0) out.rival.defeats = 0;
     if (typeof out.rival.duelWins !== "number" || out.rival.duelWins < 0) out.rival.duelWins = 0;
     if (typeof out.rival.duelRegion !== "number") out.rival.duelRegion = -1;
+    out.eventBoss = Object.assign({ week: "", defeated: false }, s.eventBoss || {});
+    if (typeof out.eventBoss.week !== "string") out.eventBoss.week = "";
+    out.eventBoss.defeated = !!out.eventBoss.defeated;
     out.chronicle = Array.isArray(s.chronicle)
       ? s.chronicle.filter(function (e) { return e && typeof e.text === "string"; }).slice(-80)
       : [];
@@ -245,7 +271,7 @@
     if (!DATA.PALETTE_BY_ID || !DATA.PALETTE_BY_ID[cos.palette]) cos.palette = "gold";
     out.cosmetics = { skin: cos.skin, title: cos.title, palette: cos.palette };
     const pur = (s.purchases && typeof s.purchases === "object") ? s.purchases : {};
-    out.purchases = { yieldsX3Until: parseUntil(pur.yieldsX3Until) };
+    out.purchases = { yieldsX3Until: parseUntil(pur.yieldsX3Until), yieldsX3Redeemed: parseRedeemedIds(pur.yieldsX3Redeemed) };
     out.saga = Object.assign({}, d.saga, s.saga || {});
     out.saga.upgrades = Object.assign(freshSagaUpgrades(), (s.saga && s.saga.upgrades) || {});
     out.valhalla = Object.assign({ marks: 0, totalMarks: 0, ascensions: 0, shardsAtAscend: 0, boons: {} }, s.valhalla || {});
@@ -267,6 +293,9 @@
     if (!Array.isArray(out.collection.rarity) || out.collection.rarity.length !== 6) out.collection.rarity = [0, 0, 0, 0, 0, 0];
     if (!out.collection.mods || typeof out.collection.mods !== "object") out.collection.mods = {};
     if (!out.collection.uniques || typeof out.collection.uniques !== "object") out.collection.uniques = {};
+    if (!out.collection.eventBosses || typeof out.collection.eventBosses !== "object") out.collection.eventBosses = {};
+    out.milestones = Array.isArray(s.milestones) ? s.milestones.filter(function (n) { return typeof n === "number" && n >= 0; }) : [];
+    out.tipsSeen = (s.tipsSeen && typeof s.tipsSeen === "object") ? s.tipsSeen : {};
     out.onboarding = Object.assign({}, d.onboarding, s.onboarding || {});
     // loot
     out.loot = Object.assign({}, d.loot, s.loot || {});
@@ -492,7 +521,10 @@
     return ((x && x.highestRegion) || 0) * 1e6 + ((x && x.villageIndex) || 0) * 1e3 + ((x && x.level) || 1);
   }
 
-  // --- Rivals (a friend's score code to race, stored per week) -------
+  // --- Rivals (friend score codes to race, stored per week) ----------
+  // Each week holds a list of rivals, up to MAX_CHALLENGE_RIVALS. Older
+  // saves hold one rival object; they load as a one-row board.
+  const MAX_CHALLENGE_RIVALS = 10;
   function challengeRivals() {
     try {
       const raw = localStorage.getItem(CHALLENGE_RIVAL_KEY);
@@ -500,42 +532,173 @@
       return o && typeof o === "object" ? o : {};
     } catch (e) { return {}; }
   }
+  function rivalEntry(value) {
+    return value && typeof value === "object" && value.code ? value : null;
+  }
+  function rivalsForWeek(all, week) {
+    const value = all[week];
+    if (Array.isArray(value)) return value.map(rivalEntry).filter(Boolean);
+    const one = rivalEntry(value);
+    return one ? [one] : [];
+  }
+  function saveRivals(all) {
+    const keys = Object.keys(all).sort();
+    while (keys.length > 8) delete all[keys.shift()];
+    try { localStorage.setItem(CHALLENGE_RIVAL_KEY, JSON.stringify(all)); } catch (e) {}
+  }
+  function sortRivals(list) {
+    return list.slice().sort(function (a, b) {
+      const diff = challengeScoreOf(b) - challengeScoreOf(a);
+      return diff !== 0 ? diff : ((b.at || 0) - (a.at || 0));
+    });
+  }
+  function challengeRivalsFor(week) {
+    return sortRivals(rivalsForWeek(challengeRivals(), week));
+  }
   function challengeRival(week) {
-    const r = challengeRivals()[week];
-    return r && typeof r === "object" ? r : null;
+    return challengeRivalsFor(week)[0] || null;
+  }
+  // Weekly house rivals give every player a target, even with no friends added.
+  // They are derived from the week seed (same for all players) and never saved.
+  function houseRivals(week) {
+    if (!week) return [];
+    const seed = weekSeed(week);
+    const names = ["Ivar", "Astrid", "Bjorn"];
+    const start = seed % names.length;
+    const targets = [
+      { highestRegion: 0, villageIndex: 3 + (seed % 3), level: 4 + ((seed >>> 3) % 4) },
+      { highestRegion: 1 + ((seed >>> 5) % 2), villageIndex: (seed >>> 7) % 6, level: 8 + ((seed >>> 10) % 5) },
+      { highestRegion: 2 + ((seed >>> 12) % 2), villageIndex: (seed >>> 14) % 5, level: 12 + ((seed >>> 17) % 6) },
+    ];
+    return targets.map(function (t, i) {
+      const r = {
+        week: week, highestRegion: t.highestRegion, villageIndex: t.villageIndex,
+        level: t.level, label: "House " + names[(start + i) % names.length], house: true,
+      };
+      r.code = challengeCode(r, week);
+      return r;
+    });
+  }
+  // Saved friend rivals plus weekly house rivals, sorted best first, no code repeats.
+  function allRivalsFor(week) {
+    const saved = challengeRivalsFor(week);
+    const seen = {};
+    saved.forEach(function (r) { seen[r.code] = true; });
+    const extra = houseRivals(week).filter(function (r) { return !seen[r.code]; });
+    return sortRivals(saved.concat(extra));
+  }
+  function prevWeek(week) {
+    const parts = String(week || "").split("-").map(Number);
+    if (parts.length !== 3) return "";
+    const d = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2] - 7));
+    const m = String(d.getUTCMonth() + 1).padStart(2, "0");
+    const dd = String(d.getUTCDate()).padStart(2, "0");
+    return d.getUTCFullYear() + "-" + m + "-" + dd;
+  }
+  // Last week's result against last week's rivals, for the Monday recap card.
+  function challengeRecap(week) {
+    const prev = prevWeek(week);
+    if (!prev) return null;
+    const best = challengeBest(prev);
+    const saved = challengeRivalsFor(prev);
+    if (!best && !saved.length) return null;
+    const rivals = allRivalsFor(prev);
+    const mine = best ? challengeScoreOf(best) : -1;
+    let passed = 0, ahead = 0, ties = 0;
+    rivals.forEach(function (r) {
+      const s = challengeScoreOf(r);
+      if (mine > s) passed++;
+      else if (s > mine) ahead++;
+      else if (best) ties++;
+    });
+    return { week: prev, best: best, passed: passed, ties: ties, rank: best ? ahead + 1 : 0, total: rivals.length + (best ? 1 : 0) };
   }
   function setChallengeRival(week, code, label) {
     const parsed = typeof code === "string" ? parseChallengeCode(code) : code;
     if (!week || !parsed || parsed.week !== week) return null;
     const all = challengeRivals();
+    const list = rivalsForWeek(all, week);
+    const name = label ? String(label).trim().slice(0, 16) : "";
+    const index = list.findIndex(function (r) { return r.code === parsed.code; });
+    if (index >= 0) {
+      const old = list[index];
+      const sameScore = challengeScoreOf(old) === challengeScoreOf(parsed);
+      const updated = {
+        week: week, code: parsed.code,
+        highestRegion: parsed.highestRegion, villageIndex: parsed.villageIndex, level: parsed.level,
+        label: name || old.label || "", at: Date.now(),
+      };
+      if (sameScore && old.beatAt) updated.beatAt = old.beatAt;
+      list[index] = updated;
+      all[week] = list;
+      saveRivals(all);
+      return updated;
+    }
+    if (list.length >= MAX_CHALLENGE_RIVALS) return null;
     const entry = {
       week: week, code: parsed.code,
       highestRegion: parsed.highestRegion, villageIndex: parsed.villageIndex, level: parsed.level,
-      label: label ? String(label).slice(0, 16) : "", at: Date.now(),
+      label: name, at: Date.now(),
     };
-    all[week] = entry;
-    const keys = Object.keys(all).sort();
-    while (keys.length > 8) delete all[keys.shift()];
-    try { localStorage.setItem(CHALLENGE_RIVAL_KEY, JSON.stringify(all)); } catch (e) {}
+    list.push(entry);
+    all[week] = list;
+    saveRivals(all);
     return entry;
   }
-  function clearChallengeRival(week) {
+  // Remove one code, or the whole week when code is left out.
+  function removeChallengeRival(week, code) {
     const all = challengeRivals();
     if (!(week in all)) return false;
-    delete all[week];
-    try { localStorage.setItem(CHALLENGE_RIVAL_KEY, JSON.stringify(all)); } catch (e) {}
+    if (!code) {
+      delete all[week];
+      saveRivals(all);
+      return true;
+    }
+    const list = rivalsForWeek(all, week);
+    const next = list.filter(function (r) { return r.code !== code; });
+    if (next.length === list.length) return false;
+    if (next.length) all[week] = next;
+    else delete all[week];
+    saveRivals(all);
     return true;
   }
-  // Flag a rival as beaten once per week when a run passes their score.
+  function clearChallengeRival(week) {
+    return removeChallengeRival(week);
+  }
+  // Flag each rival as beaten once per week when a run passes their score.
   function checkRivalBeaten(week, result) {
+    if (!result) return null;
     const all = challengeRivals();
-    const r = all[week];
-    if (!r || !result || r.beatAt) return null;
-    if (!(challengeScoreOf(result) > challengeScoreOf(r))) return null;
-    r.beatAt = Date.now();
-    all[week] = r;
-    try { localStorage.setItem(CHALLENGE_RIVAL_KEY, JSON.stringify(all)); } catch (e) {}
-    return r;
+    const list = rivalsForWeek(all, week);
+    if (!list.length) return null;
+    const mine = challengeScoreOf(result);
+    let first = null;
+    list.forEach(function (r) {
+      if (r.beatAt) return;
+      if (mine > challengeScoreOf(r)) {
+        r.beatAt = Date.now();
+        if (!first) first = r;
+      }
+    });
+    if (!first) return null;
+    all[week] = list;
+    saveRivals(all);
+    return first;
+  }
+
+  // Past weeks and the all-time best for the leaderboard window.
+  function challengeHistory(week) {
+    const all = challengeBests();
+    return Object.keys(all).filter(function (k) { return k !== week; }).sort().reverse()
+      .map(function (k) { return all[k]; });
+  }
+  function challengeAllTime() {
+    const all = challengeBests();
+    let top = null;
+    Object.keys(all).forEach(function (k) {
+      if (!top || challengeScoreOf(all[k]) > challengeScoreOf(top)) top = all[k];
+    });
+    return top;
   }
 
   // --- Export / import (base64 backup code) -------------------------
@@ -571,7 +734,10 @@
     loadChallenge, weekKey, weekLabel, weekSeed, challengeCode,
     challengeBest, recordChallengeBest, storageKeyFor,
     parseChallengeCode, challengeScoreOf,
-    challengeRival, setChallengeRival, clearChallengeRival, checkRivalBeaten,
+    challengeRival, challengeRivalsFor, allRivalsFor, houseRivals, prevWeek, challengeRecap,
+    setChallengeRival, removeChallengeRival,
+    clearChallengeRival, checkRivalBeaten, challengeHistory, challengeAllTime,
+    MAX_CHALLENGE_RIVALS,
     KEYS: { KEY: KEY, BACKUP_KEY: BACKUP_KEY, CHALLENGE_KEY: CHALLENGE_KEY, CHALLENGE_BEST_KEY: CHALLENGE_BEST_KEY, CHALLENGE_RIVAL_KEY: CHALLENGE_RIVAL_KEY },
   };
 })(typeof window !== "undefined" ? window : this);

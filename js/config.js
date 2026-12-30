@@ -9,7 +9,7 @@
 
   const CONFIG = {
     // --- Build / meta -------------------------------------------------
-    VERSION: "1.1.0",
+    VERSION: "1.2.0",
     SAVE_KEY: "vikingraid.save.v1",
     SAVE_INTERVAL_MS: 15000,        // autosave cadence
     AUTOSAVE_DIRTY: true,
@@ -250,6 +250,24 @@
     RIVAL_DUEL_XP_MULT: 4,          // XP over a normal village
     RIVAL_DUEL_RUNES_BASE: 4,       // runes for winning a duel
     RIVAL_DUEL_RUNES_REGION: 2,     // extra duel runes per region
+
+    // Weekly event boss: a limited-time fight on the Saga Chart
+    EVENT_BOSS_UNLOCK_REGION: 1,    // opens once the player reaches Region 2
+    EVENT_BOSS_HP_MULT: 1.5,        // health over a normal region boss
+    EVENT_BOSS_DPS_MULT: 1.1,       // damage over a normal region boss
+    EVENT_BOSS_XP_MULT: 2,          // XP over a normal region boss
+    EVENT_BOSS_GOLD_FACTOR: 4,      // first-win bonus gold over a normal boss village
+    EVENT_BOSS_RUNES_BASE: 6,       // first-win runes
+    EVENT_BOSS_RUNES_REGION: 1.5,   // extra runes per region (capped at 20 regions)
+    EVENT_BOSS_MIN_RARITY: 2,       // event-boss item is at least Rare
+    INVITE_BASE_URL: "https://viking-raid-9aeiik.freebuff.site", // public web URL for Android invite links/QR; empty = Android uses score text and a score QR
+
+    // Region milestone rewards: every 5th region on the way up
+    REGION_MILESTONE_EVERY: 5,
+    REGION_MILESTONE_RUNES_BASE: 8,
+    REGION_MILESTONE_RUNES_PER: 2,
+    REGION_MILESTONE_GOLD_FACTOR: 10, // gold over a normal village at the start of that region
+    REGION_MILESTONE_MIN_RARITY: 2,   // milestone item is at least Rare
     BOSS_HEAVY_DPS_MULT: 4,         // unblocked heavy blow = N seconds of boss defense DPS
 
     // --- Unique relics & gear sets -----------------------------------
@@ -278,7 +296,7 @@
 
     // --- Shop (Google Play in-app purchase) ------------------------------
     SHOP_YIELDS_X3_ID: "yields_x3",   // Play Console in-app product id (consumable)
-    SHOP_YIELDS_X3_PRICE: "$0.99",    // shown until Google Play returns the local price
+    SHOP_YIELDS_X3_PRICE_TIMEOUT_MS: 10000, // max wait for the Play price before Retry appears
     SHOP_YIELDS_X3_MULT: 3,           // gold, XP and rune yields while the boost runs
     SHOP_YIELDS_X3_HOURS: 24,         // each purchase adds 24 hours of x3 yields
     SHOP_YIELDS_X3_MS: 24 * 3600 * 1000,
