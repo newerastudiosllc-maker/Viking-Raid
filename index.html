@@ -42,7 +42,7 @@
         <button id="mapBtn" class="icon-btn" aria-label="Saga chart"><img class="px-ico" src="assets/icons/ui_map.webp" alt="" /></button>
         <button id="pathBtn" class="icon-btn" aria-label="Saga Path"><img class="px-ico" src="assets/icons/ui_path.webp" alt="" /></button>
         <button id="dailyBtn" class="icon-btn" aria-label="Daily quests"><img class="px-ico" src="assets/icons/ui_scroll.webp" alt="" /></button>
-        <button id="shopBtn" class="icon-btn shop-btn" aria-label="Odin's Favor — ×3 yields">⚡</button>
+        <button id="shopBtn" class="icon-btn shop-btn" aria-label="Odin's Shrine — Odin's Favor ×3 yields">⚡</button>
         <button id="menuBtn" class="icon-btn" aria-label="Menu"><img class="px-ico" src="assets/icons/ui_gear.webp" alt="" /></button>
       </div>
     </div>
@@ -295,28 +295,62 @@
     </div>
   </div>
 
-  <!-- ===================== ODIN'S FAVOR (x3 YIELDS) ===================== -->
-  <div id="modalShop" class="modal">
-    <div class="modal-card shop-card">
-      <h2>⚡ Odin's Favor</h2>
-      <div class="shop-hero">
-        <div class="shop-mult">×3</div>
-        <div class="shop-hero-copy">
-          <b>Triple yields for 24 hours</b>
-          <span>Gold, XP and runes from every raid and every hour away.</span>
-        </div>
+  <!-- ===================== ODIN'S SHRINE (ODIN'S FAVOR x3 YIELDS) ===================== -->
+  <div id="modalShop" class="modal" role="dialog" aria-modal="true" aria-labelledby="shrineTitle">
+    <div class="shrine-page">
+      <div class="shrine-top">
+        <button id="shopClose" class="shrine-back" type="button" aria-label="Back to the raid">← Back</button>
+        <span class="shrine-top-title">TEMPLE OF THE ALLFATHER</span>
       </div>
-      <ul class="shop-perks">
-        <li>🪙 <b>×3 gold</b> from villages, boss lairs, treasure caches and the Jarl's Chest</li>
-        <li>⭐ <b>×3 XP</b> from every cleared village and boss</li>
-        <li>🔮 <b>×3 runes</b> from bosses, caches and rival duels</li>
-        <li>🌙 <b>×3 offline hauls</b> (gold, XP and runes) while the boost runs</li>
-      </ul>
-      <div id="shopStatus" class="shop-status" role="status" aria-live="polite">24 hours of ×3 yields for $0.99. Buy again to add 24 more hours.</div>
-      <button id="shopBuy" class="btn-primary shop-buy" type="button">Unlock 24h ×3 — $0.99</button>
-      <button id="shopRestore" class="btn-ghost shop-restore" type="button">Restore Purchase</button>
-      <div class="cloud-note shop-note">Each purchase adds 24 hours of ×3 yields through Google Play. The timer keeps running while you are away. Buy again while active to add 24 more hours. Weekly Challenge runs stay ×1 so every score is fair. Does not change Saga Shards or Marks of Valhalla.</div>
-      <button id="shopClose" class="btn-ghost" type="button">Close</button>
+      <div class="shrine-scroll">
+        <section id="shrineHero" class="shrine-hero">
+          <div class="shrine-altar" aria-hidden="true">
+            <img class="shrine-emblem" src="assets/icons/ab_ragnarok.webp" alt="" />
+            <span class="shrine-altar-base"></span>
+          </div>
+          <div class="shrine-kicker">MAKE AN OFFERING</div>
+          <h2 id="shrineTitle">⚡ Odin's Shrine</h2>
+          <p class="shrine-lead">Light an offering to receive <b>Odin's Favor</b> — a ×3 blessing on gold, XP and runes for 24 hours.</p>
+        </section>
+
+        <section id="shrineStatusCard" class="shrine-status-card">
+          <div class="shrine-status-row">
+            <span id="shrineBadge" class="shrine-state-badge">Shrine ready</span>
+            <span id="shrineLeft" class="shrine-time">24 hours per offering</span>
+          </div>
+          <div id="shopStatus" class="shop-status" role="status" aria-live="polite">24 hours of ×3 yields for $0.99. Buy again to add 24 more hours.</div>
+        </section>
+
+        <section class="shrine-offer">
+          <h3 class="shrine-section-title">⚡ The Blessing</h3>
+          <div class="shop-hero">
+            <div class="shop-mult">×3</div>
+            <div class="shop-hero-copy">
+              <b>Triple yields for 24 hours</b>
+              <span>Gold, XP and runes from every raid and every hour away.</span>
+            </div>
+          </div>
+          <ul class="shop-perks">
+            <li>🪙 <b>×3 gold</b> from villages, boss lairs, treasure caches and the Jarl's Chest</li>
+            <li>⭐ <b>×3 XP</b> from every cleared village and boss</li>
+            <li>🔮 <b>×3 runes</b> from bosses, caches and rival duels</li>
+            <li>🌙 <b>×3 offline hauls</b> (gold, XP and runes) while the blessing runs</li>
+          </ul>
+          <button id="shopBuy" class="btn-primary shop-buy" type="button">Start 24h ×3 Blessing — $0.99</button>
+          <button id="shopRestore" class="btn-ghost shop-restore" type="button">Restore Purchase</button>
+        </section>
+
+        <section class="shrine-rules">
+          <h3 class="shrine-section-title">Offerings &amp; Rules</h3>
+          <ul class="shrine-rules-list">
+            <li><b>One-time Google Play purchase.</b> No subscription and no auto-renew.</li>
+            <li><b>24-hour timer.</b> Starts at once and keeps running while you are away.</li>
+            <li><b>Stack the blessing.</b> Buy again while active to add 24 more hours.</li>
+            <li><b>Fair play.</b> Weekly Challenge runs stay ×1.</li>
+            <li><b>Not multiplied.</b> Saga Shards and Marks of Valhalla stay unchanged.</li>
+          </ul>
+        </section>
+      </div>
     </div>
   </div>
 

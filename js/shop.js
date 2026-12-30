@@ -85,15 +85,15 @@
       return "Active — gold, XP and runes are ×3 for " + fmtLeft(Shop.left()) + " more." +
         (inCh ? " Weekly Challenge runs stay ×1." : "");
     }
-    if (!plugin) return "The 24-hour ×3 Yields boost is sold inside the Google Play app. This build cannot take payments.";
+    if (!plugin) return "The 24-hour ×3 blessing is sold inside the Google Play app. This build cannot take payments.";
     if (status === "checking") return "Checking Google Play…";
     if (status === "buying") return "Opening Google Play…";
     if (status === "pending") return "Payment pending — Google will confirm it soon. The 24 hours start when it does.";
     if (status === "error") return "Google Play could not complete this" + (message ? ": " + message : ".");
-    return "24 hours of ×3 yields for " + price + ". Buy again to add 24 more hours.";
+    return "24 hours of ×3 gold, XP and runes for " + price + ". One-time purchase; buy again while active to add 24 more hours.";
   }
 
-  // --- Render the shop sheet and the HUD badge ---------------------
+  // --- Render the shrine page and the HUD badge --------------------
   Shop.render = function () {
     lastActive = Shop.active();
     if (!global.document) return;
@@ -104,8 +104,22 @@
     const restoreBtn = $("shopRestore");
     const badge = $("yieldBoostBadge");
     const btn = $("shopBtn");
+    const hero = $("shrineHero");
+    const statusCard = $("shrineStatusCard");
+    const stateBadge = $("shrineBadge");
+    const timeEl = $("shrineLeft");
     if (badge) badge.hidden = !active;
-    if (btn) btn.classList.toggle("owned", active);
+    if (btn) {
+      btn.classList.toggle("owned", active);
+      btn.setAttribute("aria-label", active ? "Odin's Shrine — Odin's Favor ×3 active" : "Odin's Shrine — Odin's Favor ×3 yields");
+    }
+    if (hero) hero.classList.toggle("active", active);
+    if (statusCard) statusCard.classList.toggle("active", active);
+    if (stateBadge) {
+      stateBadge.textContent = active ? "Blessing active" : "Shrine ready";
+      stateBadge.classList.toggle("on", active);
+    }
+    if (timeEl) timeEl.textContent = active ? fmtLeft(Shop.left()) + " left" : "24 hours per offering";
     if (buyBtn) {
       if (!plugin) {
         buyBtn.textContent = "Only on Google Play";
@@ -123,7 +137,7 @@
         buyBtn.textContent = "Add another 24h — " + price;
         buyBtn.disabled = false;
       } else {
-        buyBtn.textContent = "Unlock 24h ×3 — " + price;
+        buyBtn.textContent = "Start 24h ×3 Blessing — " + price;
         buyBtn.disabled = false;
       }
     }
@@ -346,6 +360,9 @@
       const btn = $("shopBtn");
       if (btn) btn.addEventListener("click", function () {
         if (global.UI && UI.openModal) UI.openModal("modalShop");
+        const modal = $("modalShop");
+        const scroller = modal ? modal.querySelector(".shrine-scroll") : null;
+        if (scroller) scroller.scrollTop = 0;
         Shop.open();
       });
       const closeBtn = $("shopClose");

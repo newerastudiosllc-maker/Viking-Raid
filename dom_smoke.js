@@ -1356,13 +1356,17 @@ function makeFakeSw(controller) {
 }
 
 
-check("Odin's Favor shop opens from the HUD and is Play-only on the web", () => {
+check("Odin's Shrine page opens from the HUD and is Play-only on the web", () => {
   click("#shopBtn");
   const m = doc.getElementById("modalShop");
-  if (!m.classList.contains("show")) throw new Error("shop modal not shown");
+  if (!m.classList.contains("show")) throw new Error("shrine page not shown");
   const txt = m.textContent;
-  if (txt.indexOf("Odin's Favor") < 0 || txt.indexOf("×3") < 0 || txt.indexOf("24 hours") < 0 || txt.indexOf("24-hour") < 0) throw new Error("shop copy missing");
+  if (txt.indexOf("Odin's Shrine") < 0 || txt.indexOf("Odin's Favor") < 0 || txt.indexOf("×3") < 0 || txt.indexOf("24 hours") < 0 || txt.indexOf("24-hour") < 0) throw new Error("shrine copy missing");
+  if (txt.indexOf("One-time Google Play purchase") < 0 || txt.indexOf("No subscription and no auto-renew") < 0) throw new Error("shrine purchase rules missing");
   if (window.Shop.priceLabel() !== "$0.99") throw new Error("fallback price missing: " + window.Shop.priceLabel());
+  if (doc.getElementById("shrineBadge").textContent !== "Shrine ready") throw new Error("shrine badge should be ready: " + doc.getElementById("shrineBadge").textContent);
+  if (doc.getElementById("shrineLeft").textContent.indexOf("24 hours") < 0) throw new Error("shrine duration missing");
+  if (doc.getElementById("shrineHero").classList.contains("active")) throw new Error("shrine should start inactive");
   const buy = doc.getElementById("shopBuy");
   if (!buy.disabled || buy.textContent.indexOf("Only on Google Play") < 0) throw new Error("web buy button should be disabled: " + buy.textContent);
   if (doc.getElementById("shopRestore").style.display !== "none") throw new Error("restore button should be hidden on web");
@@ -1382,6 +1386,11 @@ check("running Odin's Favor shows the x3 badge, countdown and then expires", () 
     if (!doc.getElementById("shopStatus").classList.contains("ok")) throw new Error("status not marked ok");
     if (window.Sys.yieldMult() !== 3) throw new Error("yield multiplier should be 3, got " + window.Sys.yieldMult());
     if (!doc.getElementById("shopBtn").classList.contains("owned")) throw new Error("shop button not marked active");
+    if (doc.getElementById("shrineBadge").textContent !== "Blessing active") throw new Error("shrine badge not active: " + doc.getElementById("shrineBadge").textContent);
+    if (!doc.getElementById("shrineHero").classList.contains("active")) throw new Error("shrine hero not marked active");
+    if (!doc.getElementById("shrineStatusCard").classList.contains("active")) throw new Error("shrine status card not marked active");
+    if (doc.getElementById("shrineLeft").textContent.indexOf("left") < 0) throw new Error("shrine countdown missing: " + doc.getElementById("shrineLeft").textContent);
+    if (doc.getElementById("shopBtn").getAttribute("aria-label").indexOf("active") < 0) throw new Error("shrine button label not updated");
     if (!doc.getElementById("shopBuy").disabled) throw new Error("web buy button should stay disabled while boosted");
     window.Shop.tick();
     if (doc.getElementById("shopStatus").textContent.indexOf("Active") < 0) throw new Error("countdown lost after tick");
@@ -1391,8 +1400,10 @@ check("running Odin's Favor shows the x3 badge, countdown and then expires", () 
   }
   if (!doc.getElementById("yieldBoostBadge").hidden) throw new Error("badge should hide after the boost ends");
   if (window.Sys.yieldMult() !== 1) throw new Error("yield multiplier should drop to 1 after expiry");
+  if (doc.getElementById("shrineBadge").textContent !== "Shrine ready") throw new Error("shrine badge did not reset");
+  if (doc.getElementById("shrineHero").classList.contains("active")) throw new Error("shrine hero stayed active");
   click("#shopClose");
-  if (doc.getElementById("modalShop").classList.contains("show")) throw new Error("shop modal stayed open");
+  if (doc.getElementById("modalShop").classList.contains("show")) throw new Error("shrine page stayed open");
 });
 check("native Play build shows the 24h price, restore button and add-time label", () => {
   const had = window.Capacitor;
@@ -1412,6 +1423,7 @@ check("native Play build shows the 24h price, restore button and add-time label"
     window.Shop.render();
     if (buy.disabled || buy.textContent.indexOf("Add another 24h") < 0) throw new Error("active buy label wrong: " + buy.textContent);
     if (doc.getElementById("shopStatus").textContent.indexOf("30m") < 0) throw new Error("countdown missing: " + doc.getElementById("shopStatus").textContent);
+    if (doc.getElementById("shrineLeft").textContent.indexOf("30m") < 0) throw new Error("shrine countdown missing: " + doc.getElementById("shrineLeft").textContent);
   } finally {
     G().state.purchases.yieldsX3Until = 0;
     if (had === undefined) { try { delete window.Capacitor; } catch (e) {} } else window.Capacitor = had;

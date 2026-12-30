@@ -1,5 +1,7 @@
 /* scripts/browser-check.js
-   Repeatable browser check for the Away Report and Region 2-6 boss screens.
+   Repeatable browser check for the Away Report, Region 2-6 boss screens,
+   and the Odin's Shrine page (ready and active states, live timer text,
+   rules, and the Play-only notice on the web build).
 
    It boots the real game in headless Chrome, injects saves, clicks the splash
    screen, skips onboarding if it appears, checks the visible HUD/report text,
@@ -10,6 +12,9 @@
      screenshots/region4_boss_wealthy.png
      screenshots/region5_boss_frenzied.png
      screenshots/region6_boss_wealthy.png
+     screenshots/shrine_ready_web.png
+     screenshots/shrine_rules_web.png
+     screenshots/shrine_active_web.png
 
    Run:
      npm run browser:check
@@ -30,9 +35,23 @@ const { chromium } = require("playwright-core");
 const ROOT = path.resolve(__dirname, "..");
 const VIEWPORT = { width: 320, height: 693 };
 const AWAY_AGE_MS = 5 * 3600 * 1000 + 10 * 1000; // a few extra seconds keep the floor-minute display at "5h"
+const SHRINE_ACTIVE_LABEL = "2h 34m left";
+const SHRINE_ACTIVE_MS = (2 * 3600 + 34 * 60 + 50) * 1000; // stays on "2h 34m left" for about 50s after reload
+const SHRINE_RULES = [
+  "One-time Google Play purchase. No subscription and no auto-renew.",
+  "24-hour timer. Starts at once and keeps running while you are away.",
+  "Stack the blessing. Buy again while active to add 24 more hours.",
+  "Fair play. Weekly Challenge runs stay ×1.",
+  "Not multiplied. Saga Shards and Marks of Valhalla stay unchanged.",
+];
 
 const SHOTS = {
   away: "screenshots/away_report_5h_visible.png",
+  shrine: {
+    ready: "screenshots/shrine_ready_web.png",
+    rules: "screenshots/shrine_rules_web.png",
+    active: "screenshots/shrine_active_web.png",
+  },
   regions: [
     {
       label: "Region 2",
@@ -237,6 +256,7 @@ function saveExpression(cfg) {
   s.route = cfg.route || s.route || "calm";
   s.oath = cfg.oath || s.oath || "none";
   if ("dailies" in cfg) s.dailies = cfg.dailies;
+  s.purchases = Object.assign({}, s.purchases || {}, { yieldsX3Until: cfg.activeMs ? now + cfg.activeMs : 0 });
   s.onboarding = Object.assign({}, s.onboarding || {}, { step: 0, dismissed: true });
   s.seenIntro = true;
   s.welcomeBack = { until: 0, pending: 0 };
@@ -291,6 +311,135 @@ const REGION_INFO_EXPR = `(function () {
     onboardingVisible: !!(ob && ob.classList.contains("show"))
   };
 })()`;
+
+const SHRINE_INFO_EXPR = `(function () {
+  var modal = document.getElementById("modalShop");
+  var cs = modal ? getComputedStyle(modal) : null;
+  var scroller = modal ? modal.querySelector(".shrine-scroll") : null;
+  var rulesBox = modal ? modal.querySelector(".shrine-rules") : null;
+  var rr = rulesBox ? rulesBox.getBoundingClientRect() : null;
+  var sr = scroller ? scroller.getBoundingClientRect() : null;
+  function txt(el) { return el ? el.textContent.replace(/\\s+/g, " ").trim() : ""; }
+  var title = document.getElementById("shrineTitle");
+  var top = modal ? modal.querySelector(".shrine-top-title") : null;
+  var badge = document.getElementById("shrineBadge");
+  var left = document.getElementById("shrineLeft");
+  var status = document.getElementById("shopStatus");
+  var buy = document.getElementById("shopBuy");
+  var restore = document.getElementById("shopRestore");
+  var hero = document.getElementById("shrineHero");
+  var card = document.getElementById("shrineStatusCard");
+  var shopBtn = document.getElementById("shopBtn");
+  var hud = document.getElementById("yieldBoostBadge");
+  var rulesHeading = modal ? modal.querySelector(".shrine-rules .shrine-section-title") : null;
+  var rules = modal ? Array.prototype.slice.call(modal.querySelectorAll(".shrine-rules-list li")) : [];
+  return {
+    visible: !!(modal && modal.classList.contains("show") && cs && cs.display !== "none" && cs.visibility !== "hidden"),
+    title: txt(title),
+    topTitle: txt(top),
+    badge: txt(badge),
+    badgeOn: !!(badge && badge.classList.contains("on")),
+    timer: txt(left),
+    status: txt(status),
+    statusOk: !!(status && status.classList.contains("ok")),
+    buyText: txt(buy),
+    buyDisabled: !!(buy && buy.disabled),
+    restoreHidden: !restore || getComputedStyle(restore).display === "none",
+    heroActive: !!(hero && hero.classList.contains("active")),
+    statusActive: !!(card && card.classList.contains("active")),
+    shopOwned: !!(shopBtn && shopBtn.classList.contains("owned")),
+    shopAria: shopBtn ? (shopBtn.getAttribute("aria-label") || "") : "",
+    hudHidden: !hud || !!hud.hidden,
+    hudText: txt(hud),
+    rulesHeading: txt(rulesHeading),
+    rules: rules.map(function (li) { return txt(li); }),
+    scrollTop: scroller ? Math.round(scroller.scrollTop) : 0,
+    atBottom: !!(scroller && scroller.scrollTop > 0 && scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 2),
+    rulesFullyVisible: !!(rr && sr && rr.top >= sr.top - 1 && rr.bottom <= sr.bottom + 1 &&
+      rr.left >= sr.left - 1 && rr.right <= sr.right + 1)
+  };
+})()`;
+
+function checkShrineRules(info, errors) {
+  if (info.rulesHeading !== "Offerings & Rules") {
+    errors.push("rules heading is " + JSON.stringify(info.rulesHeading) + ", expected \"Offerings & Rules\"");
+  }
+  if (info.rules.length !== SHRINE_RULES.length) {
+    errors.push("expected " + SHRINE_RULES.length + " rules, got " + info.rules.length);
+  }
+  SHRINE_RULES.forEach(function (rule, index) {
+    if (info.rules[index] !== rule) {
+      errors.push("rule " + (index + 1) + " is " + JSON.stringify(info.rules[index]) + ", expected " + JSON.stringify(rule));
+    }
+  });
+}
+
+function assertShrineReady(info) {
+  const errors = [];
+  if (!info.visible) errors.push("shrine page is not visible");
+  if (info.title !== "⚡ Odin's Shrine") errors.push("title is " + JSON.stringify(info.title));
+  if (info.topTitle !== "TEMPLE OF THE ALLFATHER") errors.push("top bar title is " + JSON.stringify(info.topTitle));
+  if (info.badge !== "Shrine ready") errors.push("badge is " + JSON.stringify(info.badge) + ", expected \"Shrine ready\"");
+  if (info.badgeOn) errors.push("ready badge has the active style");
+  if (info.timer !== "24 hours per offering") errors.push("timer is " + JSON.stringify(info.timer) + ", expected \"24 hours per offering\"");
+  if (info.status !== "The 24-hour ×3 blessing is sold inside the Google Play app. This build cannot take payments.") {
+    errors.push("Play-only notice is " + JSON.stringify(info.status));
+  }
+  if (info.statusOk) errors.push("ready status has the active style");
+  if (info.buyText !== "Only on Google Play") errors.push("buy button says " + JSON.stringify(info.buyText) + ", expected \"Only on Google Play\"");
+  if (!info.buyDisabled) errors.push("web buy button is not disabled");
+  if (!info.restoreHidden) errors.push("Restore Purchase is visible on web");
+  if (info.heroActive || info.statusActive) errors.push("ready page uses active styling");
+  if (info.shopOwned) errors.push("HUD shrine button has the active style before purchase");
+  if (info.shopAria !== "Odin's Shrine — Odin's Favor ×3 yields") errors.push("HUD shrine label is " + JSON.stringify(info.shopAria));
+  if (!info.hudHidden) errors.push("HUD ×3 badge is visible before purchase");
+  checkShrineRules(info, errors);
+  if (errors.length) {
+    throw new Error("Odin's Shrine ready check failed: " + errors.join("; ") + ". Got: " + JSON.stringify(info).slice(0, 700));
+  }
+}
+
+function assertShrineRulesScreen(info) {
+  const errors = [];
+  if (!info.visible) errors.push("shrine page is not visible");
+  if (!info.atBottom) errors.push("shrine page did not scroll to the bottom (scrollTop " + info.scrollTop + ")");
+  if (!info.rulesFullyVisible) errors.push("rules box is not fully visible inside the shrine scroll area after scrolling to the bottom");
+  checkShrineRules(info, errors);
+  if (errors.length) {
+    throw new Error("Odin's Shrine rules check failed: " + errors.join("; ") + ". Got: " + JSON.stringify(info).slice(0, 500));
+  }
+}
+
+function assertShrineActive(info, expectedTimer) {
+  const errors = [];
+  if (!info.visible) errors.push("shrine page is not visible");
+  if (info.title !== "⚡ Odin's Shrine") errors.push("title is " + JSON.stringify(info.title));
+  if (info.badge !== "Blessing active") errors.push("badge is " + JSON.stringify(info.badge) + ", expected \"Blessing active\"");
+  if (!info.badgeOn) errors.push("active badge lacks the active style");
+  if (!/^\d+h \d{2}m left$/.test(info.timer)) errors.push("active timer format is " + JSON.stringify(info.timer));
+  if (expectedTimer && info.timer !== expectedTimer) {
+    errors.push("active timer is " + JSON.stringify(info.timer) + ", expected " + JSON.stringify(expectedTimer));
+  }
+  if (!info.statusOk) errors.push("active status lacks the active style");
+  if (!/^Active — gold, XP and runes are ×3 for \d+h \d{2}m more\.$/.test(info.status)) {
+    errors.push("active status is " + JSON.stringify(info.status));
+  }
+  if (/^\d+h \d{2}m left$/.test(info.timer) && info.status.indexOf("for " + info.timer.replace(/ left$/, "") + " more.") < 0) {
+    errors.push("active status does not match the timer: " + JSON.stringify(info.status));
+  }
+  if (!info.heroActive) errors.push("active hero lacks the active style");
+  if (!info.statusActive) errors.push("active status card lacks the active style");
+  if (info.buyText !== "Only on Google Play") errors.push("web buy button says " + JSON.stringify(info.buyText) + ", expected \"Only on Google Play\"");
+  if (!info.buyDisabled) errors.push("web buy button is not disabled while active");
+  if (!info.restoreHidden) errors.push("Restore Purchase is visible on web");
+  if (!info.shopOwned) errors.push("HUD shrine button lacks the active style");
+  if (info.shopAria !== "Odin's Shrine — Odin's Favor ×3 active") errors.push("HUD shrine label is " + JSON.stringify(info.shopAria));
+  if (info.hudHidden || info.hudText !== "×3") errors.push("HUD ×3 badge is missing while active");
+  checkShrineRules(info, errors);
+  if (errors.length) {
+    throw new Error("Odin's Shrine active check failed: " + errors.join("; ") + ". Got: " + JSON.stringify(info).slice(0, 700));
+  }
+}
 
 function assertAwayReport(info) {
   const text = String(info.text || "").replace(/\s+/g, " ").trim();
@@ -366,6 +515,81 @@ async function enterGame(page) {
       { timeout: 3000 }
     );
   }
+}
+
+async function openShrine(page) {
+  await page.click("#shopBtn");
+  await page.waitForFunction(
+    () => {
+      const modal = document.getElementById("modalShop");
+      const title = document.getElementById("shrineTitle");
+      return !!(modal && modal.classList.contains("show") && title &&
+        (title.textContent || "").indexOf("Odin's Shrine") >= 0);
+    },
+    null,
+    { timeout: 5000 }
+  );
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+}
+
+async function scrollShrineToRules(page) {
+  await page.evaluate(() => {
+    const scroller = document.querySelector("#modalShop .shrine-scroll");
+    if (scroller) scroller.scrollTop = scroller.scrollHeight;
+  });
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+}
+
+async function checkShrineTimerTick(page) {
+  const start = await page.evaluate(() => {
+    G.state.purchases.yieldsX3Until = Date.now() + 30000;
+    Shop.render();
+    return {
+      timer: document.getElementById("shrineLeft").textContent.trim(),
+      at: Date.now(),
+    };
+  });
+  const startMatch = /^(\d+)s left$/.exec(start.timer);
+  if (!startMatch) throw new Error("short countdown did not show seconds: " + JSON.stringify(start.timer));
+  const startSec = Number(startMatch[1]);
+  try {
+    await page.waitForFunction(
+      (previous) => {
+        const el = document.getElementById("shrineLeft");
+        return !!(el && el.textContent.trim() !== previous);
+      },
+      start.timer,
+      { timeout: 15000 }
+    );
+  } catch (err) {
+    const stuck = await page.evaluate(() => {
+      const el = document.getElementById("shrineLeft");
+      return el ? el.textContent.trim() : "";
+    });
+    throw new Error("live timer did not change from " + JSON.stringify(start.timer) + " (still " + JSON.stringify(stuck) + ")");
+  }
+  const after = await page.evaluate(() => ({
+    timer: document.getElementById("shrineLeft").textContent.trim(),
+    status: document.getElementById("shopStatus").textContent.trim(),
+    at: Date.now(),
+  }));
+  const nextMatch = /^(\d+)s left$/.exec(after.timer);
+  if (!nextMatch) throw new Error("live timer changed to an unexpected value: " + JSON.stringify(after.timer));
+  const nextSec = Number(nextMatch[1]);
+  const elapsedMs = Math.max(0, after.at - start.at);
+  const elapsedSec = Math.ceil(elapsedMs / 1000);
+  const drop = startSec - nextSec;
+  // Shop.tick() runs every 60 animation frames, so slow runners can jump more than one second.
+  if (!(drop >= 1 && drop <= elapsedSec + 2)) {
+    throw new Error(
+      "live timer did not tick down with elapsed time: " + JSON.stringify(start.timer) + " -> " +
+      JSON.stringify(after.timer) + " after " + elapsedMs + "ms"
+    );
+  }
+  if (after.status.indexOf("for " + after.timer.replace(/ left$/, "") + " more.") < 0) {
+    throw new Error("active status did not tick with the timer: timer " + JSON.stringify(after.timer) + ", status " + JSON.stringify(after.status));
+  }
+  return { from: start.timer, to: after.timer, elapsedMs: elapsedMs };
 }
 
 async function waitForAwayReport(page) {
@@ -485,9 +709,49 @@ async function run() {
       );
     }
 
-    console.log("Browser check passed. 6 screenshots written:");
-    [SHOTS.away].concat(SHOTS.regions.map((item) => item.file))
-      .forEach((relativePath) => console.log("  " + relativePath));
+    await page.evaluate(saveExpression({
+      fresh: true,
+      region: 0,
+      villageIndex: 0,
+      offlineGoal: "gold",
+      awayMs: 0,
+    }));
+    await page.reload();
+    await enterGame(page);
+    await openShrine(page);
+    assertShrineReady(await page.evaluate(SHRINE_INFO_EXPR));
+    await page.waitForTimeout(300);
+    await takeScreenshot(page, SHOTS.shrine.ready);
+    console.log("PASS Odin's Shrine ready (Play-only web notice, disabled buy button, 5 rules) -> " + SHOTS.shrine.ready);
+
+    await scrollShrineToRules(page);
+    await page.waitForTimeout(150);
+    assertShrineRulesScreen(await page.evaluate(SHRINE_INFO_EXPR));
+    await takeScreenshot(page, SHOTS.shrine.rules);
+    console.log("PASS Odin's Shrine rules (all 5 rules visible after scrolling) -> " + SHOTS.shrine.rules);
+
+    await page.evaluate(saveExpression({
+      fresh: true,
+      region: 0,
+      villageIndex: 0,
+      offlineGoal: "gold",
+      awayMs: 0,
+      activeMs: SHRINE_ACTIVE_MS,
+    }));
+    await page.reload();
+    await enterGame(page);
+    await openShrine(page);
+    assertShrineActive(await page.evaluate(SHRINE_INFO_EXPR), SHRINE_ACTIVE_LABEL);
+    await page.waitForTimeout(300);
+    await takeScreenshot(page, SHOTS.shrine.active);
+    const tick = await checkShrineTimerTick(page);
+    console.log("PASS Odin's Shrine active (Blessing active, " + SHRINE_ACTIVE_LABEL + ", live timer " + tick.from + " -> " + tick.to + " in " + tick.elapsedMs + "ms) -> " + SHOTS.shrine.active);
+
+    const shots = [SHOTS.away]
+      .concat(SHOTS.regions.map((item) => item.file))
+      .concat([SHOTS.shrine.ready, SHOTS.shrine.rules, SHOTS.shrine.active]);
+    console.log("Browser check passed. " + shots.length + " screenshots written:");
+    shots.forEach((relativePath) => console.log("  " + relativePath));
   } finally {
     if (browser) await browser.close().catch(() => {});
     if (server) {
