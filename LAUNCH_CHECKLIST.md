@@ -44,6 +44,7 @@ Legend: ✅ already done in this repo · 🔲 your action · 💰 may cost money
 | Weekly Leaderboard (named board of up to 10 friend rivals, 3 weekly House rivals, last week recap, past weeks, all-time best, copy code, share card PNG, invite link and invite QR, live rival target, Summary/Saga Chart links, locked Saga card hint; no server; Android uses invite text and a score-code QR when `CONFIG.INVITE_BASE_URL` is empty) | ✅ |
 | Weekly event boss (Saga Chart, Region 2+, 4 rotating bosses, weekly rule, boss mechanics, one reward per UTC week, retry after retreat) + QR invite and cloud sync code QR | ✅ |
 | Report a Problem (copies version, device and play details from Settings → Help) | ✅ |
+| Privacy Policy page hosted at `https://viking-raid-9aeiik.freebuff.site/privacy` and linked from Settings → Help → Privacy Policy | ✅ |
 | Guided first-week Saga Path (10 chapters, rewards, staged reveals) | ✅ |
 | Saga Guide, one-time unlock tips, Valhalla always visible (LOCKED / OPEN / READY), Region milestones every 5 regions | ✅ |
 | Release consistency check (`npm run check:release`, also in `npm test`): version `1.2.0`, build `3`, sw cache `viking-raid-v37` | ✅ |
@@ -55,7 +56,7 @@ Legend: ✅ already done in this repo · 🔲 your action · 💰 may cost money
 | Automated balance bot (`npm run balance`) — plays to region 12 using abilities, enchanting, prestige, and Valhalla | ✅ |
 | Odin's Shrine purchase safety (repeat purchase IDs ignored, missing ID refused, one Play action at a time, Restore Retry, Play price with Retry, automatic Restore) | ✅ |
 | Tests (`npm test` → 747 checks: 614 logic + 133 DOM plus the release check, 0 errors) | ✅ |
-| Browser check (`npm run browser:check`) — Weekly Leaderboard (house rivals, recap, share card, invite link, invite QR, Share QR PNG, live bar), weekly event boss card with reward preview and timer, event boss start / retreat / win flow, Hall trophy, Saga Guide, Valhalla READY box, unlock tip that pauses the fight, Icon Legend, Report a Problem, Escape/focus, large text, 412px phone, offline reload, page error/console/404 watch, Odin's Shrine web checks and fake Google Play purchase outcomes; 59 PASS, 37 screenshots; CI builds `www` and runs it with `--root www` | ✅ |
+| Browser check (`npm run browser:check`) — Weekly Leaderboard (house rivals, recap, share card, invite link, invite QR, Share QR PNG, live bar), weekly event boss card with reward preview and timer, event boss start / retreat / win flow, Hall trophy, Saga Guide, Valhalla READY box, unlock tip that pauses the fight, Icon Legend, Report a Problem, Privacy Policy row link and fit, Escape/focus, large text, 412px phone, offline reload, page error/console/404 watch, Odin's Shrine web checks and fake Google Play purchase outcomes; 59 PASS, 37 screenshots; CI builds `www` and runs it with `--root www` | ✅ |
 | Launch docs: `LAUNCH_DEVICE_QA.md`, `STORE_LISTING_PACK.md`, `LOCALIZATION_PLAN.md`, `PLAY_GAMES_LEADERBOARD_PLAN.md` | ✅ |
 | Android purchase ID unit tests (3 JUnit tests in `PlayBillingPluginTest`; see 5.11a) | ✅ |
 | Balance gate in CI (`npm run balance -- --strict`) | ✅ |
@@ -80,7 +81,7 @@ Legend: ✅ already done in this repo · 🔲 your action · 💰 may cost money
 | 2.1 | 🔲 Generate a **release keystore** 🔐 | Terminal | Run once: <br>`keytool -genkeypair -v -keystore vikingraid.keystore -alias vikingraid -keyalg RSA -keysize 2048 -validity 10000` | Choose strong passwords. **This file IS your app's identity** — lose it and you can never update the app on Play. |
 | 2.2 | 🔲 Store the keystore **securely + backed up** 🔐 | Password manager + encrypted cloud backup + offline USB | `vikingraid.keystore`, its alias (`vikingraid`), and both passwords | Google also offers **Play App Signing** (recommended) — you upload with this key, Google re-signs with their key. Enable it during first upload. |
 | 2.3 | ✅ Confirm package id | `capacitor.config.json` | `appId: "com.newerastudios.vikingraid"` | Change here **before** first build if you want a different id. Can't change after publishing. |
-| 2.4 | 🔲 Set version for first release | `package.json` → `"version"` | e.g. `"1.0.0"` | Bump for every update. Android also needs `versionCode` (integer) — set in `android/app/build.gradle` after `cap add`. |
+| 2.4 | ✅ Set version for this release | `package.json` → `"version"`; `package-lock.json`; `js/config.js`; `js/build-info.js`; `android/app/build.gradle` | Current: version `1.2.0`, build (`versionCode`) `3` | `npm run check:release` keeps these in step with the `sw.js` cache and `LAUNCH_DEVICE_QA.md`. Bump `versionName` and `versionCode` for every update. |
 
 ---
 
@@ -90,17 +91,20 @@ Run these in the project root:
 
 ```bash
 npm install                      # Capacitor + tooling
-npm run build:web                # copies the game into ./www
-npx capacitor-assets generate --android   # icons + splash — sources already in assets/: icon-only, icon-foreground, icon-background, splash, splash-dark (run: npm i -D @capacitor/assets first)
-npx cap add android              # creates ./android  (first time only)
-npx cap sync android             # copies ./www + plugins into the native project
+npm run build:web                # copies the game (including privacy.html) into ./www
+npx cap sync android             # copies ./www + plugins into the existing ./android project
 npx cap open android             # opens the project in Android Studio
 ```
 
+`./android` is already in this repository, so do not run `npx cap add android`
+again. Icons and splash screens are already generated in `android/app/src/main/res`;
+run `npm i -D @capacitor/assets && npx capacitor-assets generate --android` only
+after changing the source art in `assets/`.
+
 | # | Task | Where | What you need | Notes |
 |---|---|---|---|---|
-| 3.1 | 🔲 Run the commands above | Terminal → Android Studio | Phase 1 + Phase 2 done | `npx cap add android` is one-time; for later updates use `npm run build:web && npx cap sync`. |
-| 3.2 | 🔲 Generate the signed **AAB** | Android Studio → **Build ▸ Generate Signed Bundle / APK ▸ Android App Bundle** | Your keystore (2.1) | Choose **release** variant. Output: `android/app/build/outputs/bundle/release/app-release.aab`. |
+| 3.1 | 🔲 Run the commands above | Terminal → Android Studio | Phase 1 + Phase 2 done | `./android` already exists. After each web change run `npm run build:web && npx cap sync android`. Run `npx cap add android` only if the `android` folder is missing. |
+| 3.2 | 🔲 Generate the signed **AAB** | Android Studio → **Build ▸ Generate Signed Bundle / APK ▸ Android App Bundle** | Your keystore (2.1) | Choose **release** variant. This release is `versionName` 1.2.0, `versionCode` 3. Output: `android/app/build/outputs/bundle/release/app-release.aab`. |
 | 3.3 | 🔲 (Optional) Test the **APK** on a real phone first | Android Studio → Build APK, or `adb install` | USB cable + dev mode | Validate offline play, tap feel, save/load on a real device before submitting. |
 
 ---
@@ -213,8 +217,9 @@ Cloud save code (`js/cloud.js` + Settings UI) and local reminders (`js/notify.js
 ## Quick reference — the one-command update loop (after first setup)
 
 ```bash
-# 1. bump version in package.json (e.g. 1.0.0 -> 1.0.1)
-# 2. bump versionCode in android/app/build.gradle
+# 1. bump version in package.json, package-lock.json, js/config.js, js/build-info.js and LAUNCH_DEVICE_QA.md
+# 2. bump versionCode in js/build-info.js and android/app/build.gradle; bump CACHE in sw.js
+npm test
 npm run build:web && npx cap sync android && npx cap open android
 # 3. in Android Studio: Build ▸ Generate Signed Bundle ▸ AAB (release)
 # 4. upload the new .aab to Play Console ▸ Production ▸ Create release

@@ -7,7 +7,7 @@ Verified facts in this repo (check them again before upload):
 
 - App name: **Viking Raid**
 - Package: `com.newerastudios.vikingraid`
-- Version: `1.1.0`, version code `2` (`package.json`, `js/config.js`,
+- Version: `1.2.0`, version code `3` (`package.json`, `js/config.js`,
   `js/build-info.js`, `android/app/build.gradle`)
 - Price model: free app with one in-app product, `yields_x3` (Odin's Favor,
   24 hours of ×3 yields, $0.99). No ads. No subscription.
@@ -158,8 +158,8 @@ Do not declare "no data collected" if Firebase cloud save is active.
 - Collected: game save/progress and an anonymous identifier for app
   functionality. Not shared with third parties for ads. Encrypted in transit.
   Delete on request? **Not automatic today:** Erase All Progress unlinks the
-  device but keeps the cloud copy. You need a working deletion request contact
-  or process before you declare deletion support.
+  device but keeps the cloud copy. To delete a cloud copy, the player can email
+  `newerastudiosllc@gmail.com` with the sync code (see the privacy policy).
 - The sync code is the secret. Anyone with it can open that cloud save.
 
 If Play Games is added later, update Data safety and the privacy policy for the
@@ -180,17 +180,17 @@ Note: the latest browser-check screenshots under `screenshots/` are untracked
 working files. Confirm which shots you want before upload. The 1080×2340
 starter set uses different scenes than the 320px live-capture shots.
 
-## 5. Release notes for build 2 (version 1.1.0)
+## 5. Release notes for build 3 (version 1.2.0)
 
 Draft (short enough for the "What's new" field):
 
 ```text
-Weekly Leaderboard: three weekly House rivals, friend rival codes, a last-week
-recap, past weeks, all-time best, copy code, a shareable result card PNG, an
-invite link, and a live rival target during the Weekly Challenge. Icon Legend:
-a key for the screen icons, with links from modifiers, storms, routes, and the
-Saga Chart. Also: a Sunday weekly challenge reminder, Settings → Help → Report
-a Problem, larger tap targets, clearer copy feedback, and smaller fixes.
+Saga Guide and unlock tips: learn each system as it opens, and tips pause the
+fight while you read. The Valhalla box now stays on the Saga tab with LOCKED,
+OPEN and READY states. Region milestones pay bonus gold, runes and gear every
+fifth region, even from offline marches. The weekly event boss appears on the
+Saga Chart with a reward preview and Hall trophy, plus rival hints and invite
+polish. Settings → Help → Privacy Policy opens the policy page.
 ```
 
 ## 6. Pre-publish checklist
@@ -203,18 +203,19 @@ a Problem, larger tap targets, clearer copy feedback, and smaller fixes.
       `https://viking-raid-9aeiik.freebuff.site/privacy`. It covers local
       saves, optional Firebase cloud sync, Google Play purchases, local
       reminders, no ads/analytics, children's privacy, and a contact method.
+- [ ] Privacy policy URL pasted in Play Console → App content → Privacy policy.
 - [ ] Data safety form matches the release build (Case A or Case B).
 - [ ] Content rating questionnaire completed.
 - [ ] Ads declaration: no ads.
 - [ ] App access explanation: no login required; optional cloud code.
 - [ ] Target audience and content settings completed.
 - [ ] In-app product `yields_x3` created, priced, and **Active**.
-- [ ] Signed AAB uploaded to Internal testing with `versionCode` 2 and
-      `versionName` 1.1.0.
+- [ ] Signed AAB uploaded to Internal testing with `versionCode` 3 and
+      `versionName` 1.2.0.
 - [ ] Real-device QA checklist in [LAUNCH_DEVICE_QA.md](LAUNCH_DEVICE_QA.md)
       passed.
 - [ ] Billing device test in [PLAY_BILLING_DEVICE_TEST.md](PLAY_BILLING_DEVICE_TEST.md)
       passed, if billing is included.
 - [ ] Play Console pre-launch report reviewed with no open crash or ANR.
-- [ ] Release notes entered for build 2.
+- [ ] Release notes entered for build 3.
 - [ ] Closed/Open testing track checked, then Production rollout.
