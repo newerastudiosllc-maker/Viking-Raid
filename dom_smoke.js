@@ -454,6 +454,76 @@ check("weekly challenge modal opens", () => {
   doc.getElementById("challengeClose").dispatchEvent(new window.Event("click", { bubbles: true }));
 });
 
+check("Settings opens the Icon Legend and explains every screen icon", () => {
+  click("#menuBtn");
+  if (!doc.getElementById("modalSettings").classList.contains("show")) throw new Error("settings did not open");
+  const open = doc.getElementById("legendOpen");
+  if (!open || open.textContent.indexOf("Icon Legend") < 0) throw new Error("Settings has no Icon Legend button");
+  open.dispatchEvent(new window.Event("click", { bubbles: true }));
+  const modal = doc.getElementById("modalLegend");
+  if (!modal.classList.contains("show")) throw new Error("legend modal not shown");
+  const txt = doc.getElementById("legendList").textContent;
+  ["Saga Chart", "Saga Path", "Daily Quests", "Odin's Shrine", "Settings & Menu", "Level and XP",
+    "Gold", "Tap Damage", "Crew DPS", "Saga Shards", "Odin's Favor", "Repair",
+    "Hall of Legends", "Statistics", "Achievements", "Runes", "Specialists", "Marks of Valhalla",
+    "Weekly Leaderboard", "Your best", "Rival", "Village", "Treasure cache", "Boss lair", "Uncharted",
+    "Next region", "Berserker Rage", "Shield Wall", "Raid Horn", "Valkyrie's Wrath", "Ragnarök"
+  ].forEach(function (w) {
+    if (txt.indexOf(w) < 0) throw new Error("legend missing " + w);
+  });
+  const imgs = doc.querySelectorAll("#legendList .legend-ico img");
+  if (imgs.length < 12) throw new Error("expected the pixel HUD and ability icons in the legend, got " + imgs.length);
+  imgs.forEach(function (im) {
+    const src = im.getAttribute("src");
+    if (!src || !fs.existsSync(src)) throw new Error("legend icon file missing: " + src);
+  });
+  if (doc.querySelectorAll("#legendList .legend-row").length !== 31) throw new Error("expected 31 legend rows, got " + doc.querySelectorAll("#legendList .legend-row").length);
+  if (doc.querySelectorAll("#legendList h3.legend-group").length !== 5) throw new Error("legend groups are not headings");
+  if (txt.indexOf("Enchant gear to raise its stats") < 0) throw new Error("Runes legend row lacks the real rune use");
+  if (txt.indexOf("pay specialists") >= 0) throw new Error("legend still says runes pay specialists");
+  const legendSrcs = Array.prototype.map.call(imgs, function (im) { return im.getAttribute("src"); });
+  doc.querySelectorAll("#hud img.px-ico, #abilities img.ab-art").forEach(function (im) {
+    const src = im.getAttribute("src");
+    if (legendSrcs.indexOf(src) < 0) throw new Error("legend lacks the live icon " + src);
+  });
+  doc.getElementById("legendClose").dispatchEvent(new window.Event("click", { bubbles: true }));
+  if (modal.classList.contains("show")) throw new Error("legend did not close");
+  open.dispatchEvent(new window.Event("click", { bubbles: true }));
+  if (!window.UI.handleBack()) throw new Error("Back did not close the legend");
+  if (modal.classList.contains("show")) throw new Error("legend stayed open after Back");
+  if (!doc.getElementById("modalSettings").classList.contains("show")) throw new Error("Back closed Settings too early");
+  window.UI.closeModal("modalSettings");
+});
+
+check("Weekly Leaderboard is clear in Saga, the challenge modal, the map and Settings", () => {
+  click('#tabs .tab[data-tab="saga"]');
+  const banner = doc.getElementById("weeklyBanner").textContent;
+  if (banner.indexOf("Weekly Leaderboard") < 0) throw new Error("Saga card does not name the Weekly Leaderboard: " + banner);
+  if (doc.getElementById("challengeOpen").getAttribute("aria-label") !== "Open the Weekly Leaderboard") throw new Error("Saga card button lacks a leaderboard label");
+  doc.getElementById("challengeOpen").dispatchEvent(new window.Event("click", { bubbles: true }));
+  const modal = doc.getElementById("modalChallenge");
+  if (!modal.classList.contains("show")) throw new Error("challenge modal not shown");
+  const mtxt = modal.textContent;
+  if (mtxt.indexOf("Weekly Leaderboard") < 0) throw new Error("challenge modal title lacks Weekly Leaderboard");
+  if (mtxt.indexOf("Weekly Saga Challenge") < 0) throw new Error("challenge modal drops the Weekly Saga Challenge name");
+  if (mtxt.indexOf("no worldwide leaderboard") < 0) throw new Error("challenge modal does not explain there is no worldwide leaderboard");
+  if (mtxt.indexOf("one friend's score code") < 0) throw new Error("challenge modal does not say the board holds one friend code at a time");
+  const note = doc.getElementById("rivalNote").textContent;
+  if (note.indexOf("leaderboard") < 0) throw new Error("rival note does not mention the leaderboard: " + note);
+  window.UI.closeModal("modalChallenge");
+  window.UI.showMap();
+  if (doc.getElementById("mapRace").textContent.indexOf("Weekly Leaderboard race") < 0) throw new Error("Saga Chart race title is unclear");
+  window.UI.closeModal("modalMap");
+  click("#menuBtn");
+  const lb = doc.getElementById("leaderboardOpen");
+  if (!lb || lb.textContent.indexOf("Weekly Leaderboard") < 0) throw new Error("Settings Help lacks the Weekly Leaderboard shortcut");
+  lb.dispatchEvent(new window.Event("click", { bubbles: true }));
+  if (!modal.classList.contains("show")) throw new Error("Settings shortcut did not open the Weekly Leaderboard");
+  if (doc.getElementById("modalSettings").classList.contains("show")) throw new Error("Settings stayed open under the Weekly Leaderboard");
+  window.UI.closeModal("modalChallenge");
+  click('#tabs .tab[data-tab="raid"]');
+});
+
 check("weekly challenge start + exit restores main save", () => {
   const mainGold = G().state.gold;
   click('#tabs .tab[data-tab="saga"]');
@@ -1363,7 +1433,8 @@ check("Odin's Shrine page opens from the HUD and is Play-only on the web", () =>
   const txt = m.textContent;
   if (txt.indexOf("Odin's Shrine") < 0 || txt.indexOf("Odin's Favor") < 0 || txt.indexOf("×3") < 0 || txt.indexOf("24 hours") < 0 || txt.indexOf("24-hour") < 0) throw new Error("shrine copy missing");
   if (txt.indexOf("One-time Google Play purchase") < 0 || txt.indexOf("No subscription and no auto-renew") < 0) throw new Error("shrine purchase rules missing");
-  if (window.Shop.priceLabel() !== "$0.99") throw new Error("fallback price missing: " + window.Shop.priceLabel());
+  if (window.Shop.priceLabel() !== "") throw new Error("web build should not show a live Play price: " + window.Shop.priceLabel());
+  if (txt.indexOf("$0.99") >= 0) throw new Error("fallback price should not be shown on the web");
   if (doc.getElementById("shrineBadge").textContent !== "Shrine ready") throw new Error("shrine badge should be ready: " + doc.getElementById("shrineBadge").textContent);
   if (doc.getElementById("shrineLeft").textContent.indexOf("24 hours") < 0) throw new Error("shrine duration missing");
   if (doc.getElementById("shrineHero").classList.contains("active")) throw new Error("shrine should start inactive");
@@ -1405,30 +1476,27 @@ check("running Odin's Favor shows the x3 badge, countdown and then expires", () 
   click("#shopClose");
   if (doc.getElementById("modalShop").classList.contains("show")) throw new Error("shrine page stayed open");
 });
-check("native Play build shows the 24h price, restore button and add-time label", () => {
+check("native Play build hides the price and shows Retry before the Play price loads", () => {
   const had = window.Capacitor;
   window.Capacitor = { isNativePlatform: () => true, Plugins: { PlayBilling: {
     addListener: () => Promise.resolve({ remove: () => {} }),
-    getProduct: () => Promise.resolve({ ok: true, price: "$0.99" }),
+    getProduct: () => Promise.resolve({ ok: true, price: "$1.19" }),
     buy: () => Promise.resolve({ ok: true, started: true }),
     restore: () => Promise.resolve({ ok: true, credits: [], pending: [] }),
   } } };
   try {
     window.Shop.render();
     const buy = doc.getElementById("shopBuy");
-    if (buy.disabled) throw new Error("native buy button should be enabled");
-    if (buy.textContent.indexOf("24h") < 0 || buy.textContent.indexOf("$0.99") < 0) throw new Error("unexpected buy label: " + buy.textContent);
+    if (!buy.disabled || buy.textContent !== "Price unavailable") throw new Error("unexpected buy label before price load: " + buy.textContent);
+    if (buy.textContent.indexOf("$0.99") >= 0 || doc.getElementById("shopStatus").textContent.indexOf("$0.99") >= 0) throw new Error("fallback price shown before Play price load");
+    const retry = doc.getElementById("shopRetry");
+    if (retry.hidden) throw new Error("Retry hidden before the Play price loads");
     if (doc.getElementById("shopRestore").style.display === "none") throw new Error("restore hidden on native");
-    G().state.purchases.yieldsX3Until = Date.now() + 30 * 60 * 1000 + 500;
-    window.Shop.render();
-    if (buy.disabled || buy.textContent.indexOf("Add another 24h") < 0) throw new Error("active buy label wrong: " + buy.textContent);
-    if (doc.getElementById("shopStatus").textContent.indexOf("30m") < 0) throw new Error("countdown missing: " + doc.getElementById("shopStatus").textContent);
-    if (doc.getElementById("shrineLeft").textContent.indexOf("30m") < 0) throw new Error("shrine countdown missing: " + doc.getElementById("shrineLeft").textContent);
   } finally {
-    G().state.purchases.yieldsX3Until = 0;
     if (had === undefined) { try { delete window.Capacitor; } catch (e) {} } else window.Capacitor = had;
     window.Shop.render();
   }
+  if (!doc.getElementById("shopRetry").hidden) throw new Error("Retry should be hidden on web");
   if (!doc.getElementById("shopBuy").disabled) throw new Error("should be web-disabled again");
   if (!doc.getElementById("yieldBoostBadge").hidden) throw new Error("badge should be hidden again");
 });
@@ -1447,6 +1515,57 @@ async function runAsyncChecks() {
   const input = doc.getElementById("cloudCode");
 
   try {
+    await acheck("Odin's Shrine native Play build handles a failed price load with Retry", async () => {
+      const had = "Capacitor" in window;
+      const prev = window.Capacitor;
+      let failProduct = true;
+      let calls = 0;
+      window.Capacitor = { isNativePlatform: () => true, Plugins: { PlayBilling: {
+        addListener: () => Promise.resolve({ remove: () => {} }),
+        getProduct: () => {
+          calls++;
+          if (failProduct) return Promise.resolve({ ok: false, message: "Google Play is offline." });
+          return Promise.resolve({ ok: true, price: "$1.19" });
+        },
+        buy: () => Promise.resolve({ ok: true, started: true }),
+        restore: () => Promise.resolve({ ok: true, credits: [], pending: [] }),
+      } } };
+      const buy = doc.getElementById("shopBuy");
+      const retry = doc.getElementById("shopRetry");
+      const status = doc.getElementById("shopStatus");
+      try {
+        G().state.purchases.yieldsX3Until = 0;
+        const failed = await window.Shop.refreshProduct();
+        if (failed.ok !== false) throw new Error("price failure did not resolve as an error");
+        if (window.Shop.priceLabel() !== "" || window.Shop.status() !== "price-error") throw new Error("price label/status after failure: " + window.Shop.priceLabel() + "/" + window.Shop.status());
+        if (!buy.disabled || buy.textContent !== "Price unavailable") throw new Error("buy button after price failure: " + buy.textContent + " (disabled " + buy.disabled + ")");
+        if (retry.hidden || retry.style.display === "none") throw new Error("Retry hidden after price failure");
+        if (retry.textContent !== "Retry") throw new Error("Retry label: " + retry.textContent);
+        if (status.textContent !== "Could not load the Google Play price: Google Play is offline. Tap Retry to try again.") throw new Error("price error status: " + status.textContent);
+        if ((buy.textContent + status.textContent).indexOf("$0.99") >= 0) throw new Error("fallback price shown after price failure");
+        if (doc.getElementById("shopRestore").style.display === "none") throw new Error("restore hidden after price failure");
+        failProduct = false;
+        click("#shopRetry");
+        await new Promise((r) => setTimeout(r, 20));
+        if (calls !== 2) throw new Error("Retry did not call getProduct again: calls " + calls);
+        if (window.Shop.priceLabel() !== "$1.19") throw new Error("Retry did not load the Play price: " + window.Shop.priceLabel());
+        if (!retry.hidden || retry.style.display !== "none") throw new Error("Retry visible after price loaded");
+        if (buy.disabled || buy.textContent !== "Start 24h ×3 Blessing — $1.19") throw new Error("buy label after Retry: " + buy.textContent);
+        if (status.textContent !== "24 hours of ×3 gold, XP and runes for $1.19. One-time purchase; buy again while active to add 24 more hours.") throw new Error("ready status after Retry: " + status.textContent);
+        G().state.purchases.yieldsX3Until = Date.now() + 30 * 60 * 1000 + 500;
+        window.Shop.render();
+        if (buy.disabled || buy.textContent !== "Add another 24h — $1.19") throw new Error("active buy label: " + buy.textContent);
+        if (status.textContent.indexOf("30m") < 0) throw new Error("countdown missing: " + status.textContent);
+        if (doc.getElementById("shrineLeft").textContent.indexOf("30m") < 0) throw new Error("shrine countdown missing: " + doc.getElementById("shrineLeft").textContent);
+      } finally {
+        G().state.purchases.yieldsX3Until = 0;
+        if (had) window.Capacitor = prev; else { try { delete window.Capacitor; } catch (e) {} }
+        window.Shop.render();
+      }
+      if (!retry.hidden) throw new Error("Retry visible on web");
+      if (!buy.disabled || buy.textContent !== "Only on Google Play") throw new Error("web buy button after cleanup: " + buy.textContent);
+    });
+
     await acheck("app update: build number parse and version compare", async () => {
       const AU = window.AppUpdate;
       if (!AU) throw new Error("AppUpdate missing");

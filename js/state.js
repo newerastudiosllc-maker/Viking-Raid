@@ -55,9 +55,24 @@
   };
 
   // Paid boost helpers (Odin's Favor): purchases.yieldsX3Until is a ms end time.
+  // purchases.yieldsX3Redeemed holds purchase IDs already granted (newest last),
+  // so a repeated purchased update cannot grant again after a reload.
+  const REDEEMED_ID_LIMIT = 100;
   function parseUntil(v) {
     const n = Number(v);
     return isFinite(n) && n > 0 ? n : 0;
+  }
+  function parseRedeemedIds(v) {
+    const out = [];
+    if (!Array.isArray(v)) return out;
+    v.forEach(function (id) {
+      if (typeof id !== "string" && typeof id !== "number") return;
+      const key = String(id).trim();
+      if (!key || out.indexOf(key) >= 0) return;
+      out.push(key);
+    });
+    while (out.length > REDEEMED_ID_LIMIT) out.shift();
+    return out;
   }
   function boostUntil(s) {
     return (s && s.purchases && typeof s.purchases === "object") ? parseUntil(s.purchases.yieldsX3Until) : 0;
@@ -67,11 +82,14 @@
   function mergePurchases(current, incoming) {
     const out = heal(incoming);
     out.purchases.yieldsX3Until = Math.max(boostUntil(current), boostUntil(out));
+    const curIds = (current && current.purchases && Array.isArray(current.purchases.yieldsX3Redeemed))
+      ? current.purchases.yieldsX3Redeemed : [];
+    out.purchases.yieldsX3Redeemed = parseRedeemedIds(curIds.concat(out.purchases.yieldsX3Redeemed || []));
     return out;
   }
   // Raise a save's boost end time to at least `until`; never lowers it.
   function keepBoost(state, until) {
-    if (!state.purchases || typeof state.purchases !== "object") state.purchases = { yieldsX3Until: 0 };
+    if (!state.purchases || typeof state.purchases !== "object") state.purchases = { yieldsX3Until: 0, yieldsX3Redeemed: [] };
     state.purchases.yieldsX3Until = Math.max(boostUntil(state), parseUntil(until));
     return state.purchases.yieldsX3Until;
   }
@@ -183,7 +201,7 @@
       rival: { id: defaultRivalId(Date.now()), defeats: 0, duelWins: 0, duelRegion: -1 }, // recurring rival Jarl
       chronicle: [], // Saga Chronicle lines { t, text }
       cosmetics: { skin: "default", title: "none", palette: "gold" },
-      purchases: { yieldsX3Until: 0 }, // paid boost: Odin's Favor (x3 yields until this time)
+      purchases: { yieldsX3Until: 0, yieldsX3Redeemed: [] }, // paid boost: Odin's Favor (x3 yields until this time)
       onboarding: { step: 0, dismissed: false },
       welcomeBack: { until: 0, pending: 0 }, // boost end time + deferred boost time (ms)
       streakRepair: { week: "", used: 0 }, // daily streak repairs used this UTC week
@@ -245,7 +263,7 @@
     if (!DATA.PALETTE_BY_ID || !DATA.PALETTE_BY_ID[cos.palette]) cos.palette = "gold";
     out.cosmetics = { skin: cos.skin, title: cos.title, palette: cos.palette };
     const pur = (s.purchases && typeof s.purchases === "object") ? s.purchases : {};
-    out.purchases = { yieldsX3Until: parseUntil(pur.yieldsX3Until) };
+    out.purchases = { yieldsX3Until: parseUntil(pur.yieldsX3Until), yieldsX3Redeemed: parseRedeemedIds(pur.yieldsX3Redeemed) };
     out.saga = Object.assign({}, d.saga, s.saga || {});
     out.saga.upgrades = Object.assign(freshSagaUpgrades(), (s.saga && s.saga.upgrades) || {});
     out.valhalla = Object.assign({ marks: 0, totalMarks: 0, ascensions: 0, shardsAtAscend: 0, boons: {} }, s.valhalla || {});

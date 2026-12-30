@@ -1,10 +1,12 @@
 /* ============================================================
    VIKING RAID — shop.js
-   "Odin's Favor": a consumable Google Play purchase ($0.99) that
-   gives 24 hours of x3 gold, XP and rune yields. Buying again
-   adds 24 more hours. The end time is saved, so the boost keeps
-   running offline; Google Play credits are restored on launch or
-   with Restore Purchase. Weekly Challenge runs stay at x1 yields.
+   "Odin's Favor": a consumable Google Play purchase that gives
+   24 hours of x3 gold, XP and rune yields. Buying again adds 24
+   more hours. The price comes from Google Play; if it cannot load,
+   the page shows Retry, not a fallback price. The end time is saved,
+   so the boost keeps running offline; Google Play credits are restored
+   on launch or with Restore Purchase. Weekly Challenge runs stay at
+   x1 yields.
    New Era Studios LLC
    ============================================================ */
 (function (global) {
@@ -12,14 +14,20 @@
 
   const Shop = (global.Shop = {});
   const PRODUCT_ID = CONFIG.SHOP_YIELDS_X3_ID;
-  const FALLBACK_PRICE = CONFIG.SHOP_YIELDS_X3_PRICE;
   const BOOST_MS = CONFIG.SHOP_YIELDS_X3_MS || (24 * 3600 * 1000);
+  const KEEP_STATUS = { buying: true, pending: true };
+  const MAX_SEEN_PURCHASE_IDS = 100;
 
-  // idle | checking | available | buying | pending | error | unavailable
+  // idle | checking | available | buying | pending | error | price-error | unavailable
   let status = "idle";
-  let price = FALLBACK_PRICE;
+  let seenPurchaseIds = [];
+  let syncBusy = false;
+  let restoreError = "";
+  let price = "";
+  let priceError = "";
+  let priceLoad = null;
+  let priceSeq = 0;
   let message = "";
-  let productChecked = false;
   let busy = false;
   let busyTimer = null;
   let listenerBound = false;
@@ -37,7 +45,8 @@
     const native = !!(cap && typeof cap.isNativePlatform === "function" && cap.isNativePlatform());
     if (!native) return null;
     const plugin = cap.Plugins && cap.Plugins.PlayBilling;
-    if (!plugin || typeof plugin.buy !== "function" || typeof plugin.restore !== "function") return null;
+    if (!plugin || typeof plugin.buy !== "function" || typeof plugin.restore !== "function" ||
+      typeof plugin.getProduct !== "function") return null;
     return plugin;
   }
 
@@ -50,8 +59,50 @@
   Shop.active = function (now) { return Shop.until() > nowMs(now); };
   Shop.left = function (now) { return Math.max(0, Shop.until() - nowMs(now)); };
   Shop.priceLabel = function () { return price; };
+  Shop.priceError = function () { return priceError; };
   Shop.status = function () { return Shop.active() ? "active" : status; };
   Shop.message = function () { return message; };
+  Shop.restoreError = function () { return restoreError; };
+
+  function readyStatus() { return price ? "available" : "price-error"; }
+
+  function purchaseIdOf(ev) {
+    const ids = [ev && ev.purchaseId, ev && ev.purchaseToken, ev && ev.orderId];
+    for (let i = 0; i < ids.length; i++) {
+      if (ids[i] == null) continue;
+      const id = String(ids[i]).trim();
+      if (id) return id;
+    }
+    return "";
+  }
+
+  function trimSeenPurchaseIds() {
+    while (seenPurchaseIds.length > MAX_SEEN_PURCHASE_IDS) seenPurchaseIds.shift();
+  }
+
+  function rememberPurchaseId(id) {
+    if (!id) return;
+    if (seenPurchaseIds.indexOf(id) < 0) seenPurchaseIds.push(id);
+    trimSeenPurchaseIds();
+    const s = global.G && G.state;
+    if (s) {
+      if (!s.purchases || typeof s.purchases !== "object") s.purchases = { yieldsX3Until: 0 };
+      s.purchases.yieldsX3Redeemed = seenPurchaseIds.slice();
+    }
+  }
+
+  function loadPurchaseIds() {
+    seenPurchaseIds = [];
+    const s = global.G && G.state;
+    const saved = s && s.purchases && Array.isArray(s.purchases.yieldsX3Redeemed)
+      ? s.purchases.yieldsX3Redeemed : [];
+    saved.forEach(function (id) {
+      if (typeof id !== "string" && typeof id !== "number") return;
+      const key = String(id).trim();
+      if (key && seenPurchaseIds.indexOf(key) < 0) seenPurchaseIds.push(key);
+    });
+    trimSeenPurchaseIds();
+  }
 
   // "23h 12m" / "4m 05s" / "12s"
   function fmtLeft(ms) {
@@ -67,7 +118,7 @@
   function addBoost(blocks, now) {
     const s = global.G && G.state;
     if (!s) return 0;
-    if (!s.purchases || typeof s.purchases !== "object") s.purchases = { yieldsX3Until: 0 };
+    if (!s.purchases || typeof s.purchases !== "object") s.purchases = { yieldsX3Until: 0, yieldsX3Redeemed: [] };
     const t = nowMs(now);
     const n = Math.max(1, Math.floor(Number(blocks) || 1));
     const cur = Number(s.purchases.yieldsX3Until) || 0;
@@ -89,7 +140,19 @@
     if (status === "checking") return "Checking Google Play…";
     if (status === "buying") return "Opening Google Play…";
     if (status === "pending") return "Payment pending — Google will confirm it soon. The 24 hours start when it does.";
+    if (restoreError && !Shop.active()) {
+      const why = String(restoreError || "").trim();
+      return "Could not check Google Play purchases" +
+        (why ? ": " + (/[.!?]$/.test(why) ? why : why + ".") : ".") +
+        " Tap Retry to try again.";
+    }
     if (status === "error") return "Google Play could not complete this" + (message ? ": " + message : ".");
+    if (!price) {
+      const why = String(priceError || "").trim();
+      return "Could not load the Google Play price" +
+        (why ? ": " + (/[.!?]$/.test(why) ? why : why + ".") : ".") +
+        " Tap Retry to try again.";
+    }
     return "24 hours of ×3 gold, XP and runes for " + price + ". One-time purchase; buy again while active to add 24 more hours.";
   }
 
@@ -100,6 +163,7 @@
     const plugin = nativePlugin();
     const active = lastActive;
     const buyBtn = $("shopBuy");
+    const retryBtn = $("shopRetry");
     const statusEl = $("shopStatus");
     const restoreBtn = $("shopRestore");
     const badge = $("yieldBoostBadge");
@@ -130,8 +194,17 @@
       } else if (status === "pending") {
         buyBtn.textContent = "Payment pending…";
         buyBtn.disabled = true;
-      } else if (status === "checking" && !active) {
+      } else if (syncBusy) {
         buyBtn.textContent = "Checking Google Play…";
+        buyBtn.disabled = true;
+      } else if (status === "checking") {
+        buyBtn.textContent = "Checking Google Play…";
+        buyBtn.disabled = true;
+      } else if (!price) {
+        buyBtn.textContent = "Price unavailable";
+        buyBtn.disabled = true;
+      } else if (restoreError && !active) {
+        buyBtn.textContent = "Start 24h ×3 Blessing — " + price;
         buyBtn.disabled = true;
       } else if (active) {
         buyBtn.textContent = "Add another 24h — " + price;
@@ -141,7 +214,19 @@
         buyBtn.disabled = false;
       }
     }
-    if (restoreBtn) restoreBtn.style.display = plugin ? "" : "none";
+    if (retryBtn) {
+      const showRetry = !!plugin && !syncBusy && status !== "checking" && status !== "buying" && status !== "pending" &&
+        (!price || (!!restoreError && !active));
+      retryBtn.hidden = !showRetry;
+      retryBtn.style.display = showRetry ? "" : "none";
+      retryBtn.disabled = !showRetry;
+    }
+    if (restoreBtn) {
+      const buyFlow = busy || status === "buying";
+      restoreBtn.style.display = plugin ? "" : "none";
+      restoreBtn.disabled = !!plugin && (syncBusy || buyFlow);
+      restoreBtn.textContent = syncBusy ? "Checking Google Play…" : "Restore Purchase";
+    }
     if (statusEl) {
       statusEl.textContent = statusText();
       statusEl.classList.toggle("ok", active);
@@ -162,12 +247,24 @@
   function onUpdate(ev) {
     if (!ev || !ev.status) return;
     if (ev.productId && ev.productId !== PRODUCT_ID) return;
+    const purchaseId = purchaseIdOf(ev);
+    // A repeated purchased update for the same purchase must not grant again.
+    if (ev.status === "purchased" && purchaseId && seenPurchaseIds.indexOf(purchaseId) >= 0) return;
     busy = false;
     if (busyTimer) { clearTimeout(busyTimer); busyTimer = null; }
     if (ev.status === "purchased") {
+      if (!purchaseId) {
+        status = Shop.active() ? readyStatus() : "error";
+        message = "Google Play did not return a purchase ID.";
+        render();
+        toast("Purchase failed: " + message, 3600);
+        return;
+      }
+      rememberPurchaseId(purchaseId);
+      restoreError = "";
       const wasActive = Shop.active();
       const until = addBoost(1);
-      status = "available";
+      status = readyStatus();
       message = "";
       if (global.SFX && SFX.prestige) SFX.prestige();
       if (wasActive) toast("⚡ Odin's Favor extended — " + fmtLeft(Shop.left()) + " of ×3 yields left.", 3600);
@@ -179,14 +276,14 @@
       render();
       toast("Payment pending — your 24 hours of ×3 start when Google confirms it.", 3600);
     } else if (ev.status === "cancelled") {
-      status = Shop.active() ? "available" : "available";
+      status = readyStatus();
       message = "";
       render();
     } else if (ev.status === "owned") {
       // Bought earlier or on another device: ask Google Play for unclaimed time.
       Shop.sync({ loud: false });
     } else if (ev.status === "error") {
-      status = Shop.active() ? "available" : "error";
+      status = Shop.active() ? readyStatus() : "error";
       message = ev.message || "google play returned an error";
       render();
       toast("Purchase failed: " + message, 3600);
@@ -204,15 +301,29 @@
       render();
       return Promise.resolve({ ok: false, credits: 0, active: false, reason: "not-native" });
     }
-    return Promise.resolve(plugin.restore({ productId: PRODUCT_ID })).then(function (res) {
+    if (syncBusy || busy || status === "buying") {
+      return Promise.resolve({ ok: false, credits: 0, active: Shop.active(), reason: "busy" });
+    }
+    syncBusy = true;
+    render();
+    const finish = function (result) {
+      syncBusy = false;
+      render();
+      return result;
+    };
+    const load = Promise.resolve().then(function () {
+      return plugin.restore({ productId: PRODUCT_ID });
+    }).then(function (res) {
       res = res || {};
       if (!res.ok) {
         message = res.message || "could not reach Google Play";
-        if (!Shop.active()) status = "error";
+        if (!Shop.active()) { restoreError = message; status = "error"; }
+        else restoreError = "";
         render();
         if (opts && opts.loud) toast("Could not check purchases: " + message, 3400);
         return { ok: false, credits: 0, active: Shop.active(), message: message };
       }
+      restoreError = "";
       const creditsList = Array.isArray(res.credits) ? res.credits : [];
       const pendingList = Array.isArray(res.pending) ? res.pending : [];
       let credits = 0;
@@ -220,7 +331,7 @@
       if (credits > 0) {
         const wasActive = Shop.active();
         addBoost(credits);
-        status = "available";
+        status = readyStatus();
         message = "";
         if (global.SFX && SFX.prestige) SFX.prestige();
         toast(wasActive
@@ -236,7 +347,7 @@
         if (opts && opts.loud) toast("Payment pending — Google will confirm it soon.", 3400);
         return { ok: true, credits: 0, pending: true, active: Shop.active() };
       }
-      if (!Shop.active()) status = "available";
+      if (!Shop.active()) status = readyStatus();
       message = "";
       render();
       if (opts && opts.loud) {
@@ -246,45 +357,88 @@
       return { ok: true, credits: 0, active: Shop.active() };
     }).catch(function (e) {
       message = String((e && e.message) || e || "unknown error");
-      if (!Shop.active()) status = "error";
+      if (!Shop.active()) { restoreError = message; status = "error"; }
+      else restoreError = "";
       render();
       if (opts && opts.loud) toast("Could not check purchases: " + message, 3400);
       return { ok: false, credits: 0, active: Shop.active(), message: message };
     });
+    return load.then(finish, function (e) {
+      syncBusy = false;
+      render();
+      throw e;
+    });
   };
 
   // --- Fetch the local price and availability from Google Play -----
+  // The page never shows a fallback price. A failed, thrown, or hanging
+  // price load keeps the buy button off, shows Retry, and is tried again
+  // when the Shrine opens. A pending or buying purchase keeps its status.
+  function failPrice(why) {
+    priceError = String(why || "unknown error");
+    if (price) {
+      // Keep the Play price that already loaded.
+      if (status === "checking") status = "available";
+    } else if (!KEEP_STATUS[status]) {
+      status = "price-error";
+    }
+    render();
+    return { ok: false, message: priceError };
+  }
+
   Shop.refreshProduct = function () {
     const plugin = nativePlugin();
-    if (!plugin || typeof plugin.getProduct !== "function") {
+    if (!plugin) {
       status = "unavailable";
       render();
       return Promise.resolve(null);
     }
-    if (!Shop.active()) status = "checking";
+    if (priceLoad) return priceLoad;
+    const keepRestoreError = !!restoreError && !Shop.active();
+    if (!KEEP_STATUS[status] && !keepRestoreError) status = "checking";
+    priceError = "";
     render();
-    return Promise.resolve(plugin.getProduct({ productId: PRODUCT_ID })).then(function (res) {
-      productChecked = true;
-      res = res || {};
-      if (res.ok) {
-        if (res.price) price = String(res.price);
-        status = "available";
-        message = "";
-      } else if (!Shop.active()) {
-        status = "error";
-        message = res.message || "the item is not available";
+    const seq = ++priceSeq;
+    const timeoutMs = Math.max(1, Number(CONFIG.SHOP_YIELDS_X3_PRICE_TIMEOUT_MS) || 10000);
+    let load = null;
+    load = new Promise(function (resolve) {
+      let settled = false;
+      let timer = null;
+      function finish(result) {
+        if (settled) return;
+        settled = true;
+        if (timer) { clearTimeout(timer); timer = null; }
+        if (priceLoad === load) priceLoad = null;
+        resolve(result);
       }
-      render();
-      return res;
-    }).catch(function (e) {
-      productChecked = true;
-      if (!Shop.active()) {
-        status = "error";
-        message = String((e && e.message) || e || "unknown error");
-      }
-      render();
-      return { ok: false, message: message };
+      timer = setTimeout(function () {
+        if (settled) return;
+        if (seq !== priceSeq) return finish({ ok: false, message: "stale price response" });
+        finish(failPrice("Google Play did not answer in time"));
+      }, timeoutMs);
+      Promise.resolve().then(function () {
+        return plugin.getProduct({ productId: PRODUCT_ID });
+      }).then(function (res) {
+        if (settled || seq !== priceSeq) return finish({ ok: false, message: "stale price response" });
+        res = res || {};
+        if (res.ok && res.price) {
+          price = String(res.price);
+          priceError = "";
+          if (!KEEP_STATUS[status] && !(restoreError && !Shop.active())) status = "available";
+          message = restoreError && !Shop.active() ? message : "";
+          render();
+          finish(res);
+          return;
+        }
+        const why = res.ok ? "Google Play did not return a price" : (res.message || "the item is not available");
+        finish(failPrice(why));
+      }).catch(function (e) {
+        if (settled || seq !== priceSeq) return finish({ ok: false, message: "stale price response" });
+        finish(failPrice(String((e && e.message) || e || "unknown error")));
+      });
     });
+    priceLoad = load;
+    return load;
   };
 
   // --- Open the Google Play purchase sheet -------------------------
@@ -296,7 +450,11 @@
       toast("The 24-hour ×3 Yields boost is sold inside the Google Play app.", 3200);
       return Promise.resolve({ ok: false, reason: "not-native" });
     }
-    if (busy) return Promise.resolve({ ok: false, reason: "busy" });
+    if (busy || syncBusy) return Promise.resolve({ ok: false, reason: "busy" });
+    if (!price) {
+      toast("The Google Play price has not loaded. Tap Retry.", 3000);
+      return Promise.resolve({ ok: false, reason: "no-price" });
+    }
     busy = true;
     status = "buying";
     message = "";
@@ -307,7 +465,9 @@
       busy = false; busyTimer = null;
       if (status === "buying") { status = "error"; message = "Google Play did not answer"; Shop.render(); }
     }, 120000);
-    return Promise.resolve(plugin.buy({ productId: PRODUCT_ID })).then(function (res) {
+    return Promise.resolve().then(function () {
+      return plugin.buy({ productId: PRODUCT_ID });
+    }).then(function (res) {
       res = res || {};
       if (!res.ok) {
         busy = false;
@@ -336,17 +496,41 @@
       toast("Restore works inside the Google Play app.", 2800);
       return Promise.resolve({ ok: false, reason: "not-native" });
     }
+    if (syncBusy || busy || status === "buying") return Promise.resolve({ ok: false, reason: "busy" });
+    restoreError = "";
     if (!Shop.active()) status = "checking";
+    message = "";
     render();
     return Shop.sync({ loud: true });
   };
 
+  Shop.retry = function () {
+    const plugin = nativePlugin();
+    if (!plugin) {
+      render();
+      return Promise.resolve(null);
+    }
+    if (restoreError && !Shop.active()) {
+      restoreError = "";
+      status = "checking";
+      message = "";
+      render();
+      return Shop.sync({ loud: true }).then(function (result) {
+        return !price ? Shop.refreshProduct() : result;
+      });
+    }
+    return Shop.refreshProduct();
+  };
+
   Shop.open = function () {
-    if (nativePlugin() && !productChecked) Shop.refreshProduct();
+    let request = null;
+    if (nativePlugin() && !price && status !== "buying" && status !== "pending") request = Shop.refreshProduct();
     render();
+    return request;
   };
 
   Shop.init = function () {
+    loadPurchaseIds();
     const plugin = nativePlugin();
     if (plugin && !listenerBound && typeof plugin.addListener === "function") {
       listenerBound = true;
@@ -369,6 +553,8 @@
       if (closeBtn) closeBtn.addEventListener("click", function () { if (global.UI && UI.closeModal) UI.closeModal("modalShop"); });
       const buyBtn = $("shopBuy");
       if (buyBtn) buyBtn.addEventListener("click", function () { Shop.buy(); });
+      const retryBtn = $("shopRetry");
+      if (retryBtn) retryBtn.addEventListener("click", function () { Shop.retry(); });
       const restoreBtn = $("shopRestore");
       if (restoreBtn) restoreBtn.addEventListener("click", function () { Shop.restore(); });
       if (!visBound) {
@@ -376,7 +562,7 @@
         global.document.addEventListener("visibilitychange", function () {
           if (!global.document.hidden && nativePlugin()) {
             Shop.sync({ loud: false }).then(function () {
-              if (!productChecked) Shop.refreshProduct();
+              if (!price) Shop.refreshProduct();
             });
           }
         });
@@ -385,7 +571,7 @@
     if (!plugin) {
       status = "unavailable";
       render();
-    } else if (!Shop.active()) {
+    } else {
       status = "checking";
       render();
     }

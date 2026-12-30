@@ -565,8 +565,70 @@
     TITLE_BY_ID: {},
 
 
+    // --- Icon Legend: the key icons on the screen (Settings → Help → Icon Legend) ---
+    ICON_LEGEND: [
+      {
+        title: "Top bar",
+        rows: [
+          { img: "ui_map", name: "Saga Chart", text: "Open the region map, the treasure caches and the weekly leaderboard race." },
+          { img: "ui_path", name: "Saga Path", text: "Your first-week chapters. Each chapter pays a reward." },
+          { img: "ui_scroll", name: "Daily Quests", text: "Today's three quests and your login streak. A badge means a reward is ready." },
+          { ico: "⚡", name: "Odin's Shrine", text: "Open Odin's Favor: 24 hours of ×3 gold, XP and runes through Google Play." },
+          { img: "ui_gear", name: "Settings & Menu", text: "Sound, display, save tools, the Weekly Leaderboard shortcut and this Icon Legend." },
+          { ico: "LVL", name: "Level and XP", text: "Your chieftain's level. The bar under it shows progress to the next level." },
+        ],
+      },
+      {
+        title: "HUD row",
+        rows: [
+          { img: "ui_coin", name: "Gold", text: "Plunder from raids. Spend it in the Forge, on specialists and on repairs." },
+          { img: "ui_sword", name: "Tap Damage", text: "Damage each tap deals to the raid target." },
+          { img: "ui_axe", name: "Crew DPS", text: "Damage per second from your warband." },
+          { img: "ui_gem", name: "Saga Shards", text: "Set Sail currency for permanent boons." },
+          { ico: "×3", name: "Odin's Favor", text: "Gold, XP and runes are ×3 while the blessing runs. Weekly Challenge runs stay ×1." },
+          { img: "ui_anchor", name: "Repair", text: "Spend gold to fix the Longship and keep raiding." },
+        ],
+      },
+      {
+        title: "Buttons and symbols",
+        rows: [
+          { ico: "🏛️", name: "Hall of Legends", text: "Your records: relics, Jarls, skins, titles and Saga Chronicle (Chieftain tab)." },
+          { ico: "📊", name: "Statistics", text: "Lifetime numbers: taps, clears, gold earned and play time (Chieftain tab)." },
+          { ico: "🏆", name: "Achievements", text: "Milestones that pay gold, runes or Saga Shards (Chieftain tab)." },
+          { ico: "🔮", name: "Runes", text: "Enchant gear to raise its stats. Salvage extra gear, or defeat bosses, caches and rival duels for more." },
+          { ico: "⚜️", name: "Specialists", text: "Hired warband units in the Forge: Berserkers, Archers and Shieldmaidens. They cost gold." },
+          { ico: "⚡", name: "Marks of Valhalla", text: "Ascend in the Saga tab to earn Marks and spend them on godly boons." },
+          { ico: "🥇", name: "Weekly Leaderboard", text: "Your best Weekly Challenge run and one friend rival code. Open it from Settings → Help, or from the Saga tab once it unlocks." },
+          { ico: "🚩", name: "Your best", text: "The faint flag on the weekly race track: your deepest run this week." },
+          { ico: "🏴", name: "Rival", text: "The red flag on the weekly race track: the friend score code you are racing." },
+        ],
+      },
+      {
+        title: "Saga Chart",
+        rows: [
+          { ico: "⚔", name: "Village", text: "A raid target. Clear it to plunder gold and XP." },
+          { ico: "💰", name: "Treasure cache", text: "Bonus plunder: about six villages of gold plus runes." },
+          { ico: "☠", name: "Boss lair", text: "The last target in each region. It guards the Jarl's Chest." },
+          { ico: "🌫", name: "Uncharted", text: "Scout closer to reveal the next villages." },
+          { ico: "🧭", name: "Next region", text: "Conquer the boss to sail on to a harder, richer land." },
+        ],
+      },
+      {
+        title: "Battle abilities",
+        rows: [
+          { img: "ab_berserk", name: "Berserker Rage", text: "×6 Tap and Crew damage for 7 seconds (unlocks at Lv 4)." },
+          { img: "ab_shield", name: "Shield Wall", text: "Take no Longship damage for 6 seconds (unlocks at Lv 9)." },
+          { img: "ab_horn", name: "Raid Horn", text: "Deal 30 seconds of Warband damage at once and gain +60% gold on the next raid (unlocks at Lv 16)." },
+          { img: "ab_valkyrie", name: "Valkyrie's Wrath", text: "Guaranteed critical hits and double Warband speed for 9 seconds (unlocks at Lv 28)." },
+          { img: "ab_ragnarok", name: "Ragnarök", text: "When the Rage meter is full, unleash a huge burst and ×2 power for 8 seconds." },
+        ],
+      },
+    ],
+
     // --- What's New: shown once to returning players after an update ---
     WHATS_NEW: [
+      { icon: "🥇", title: "Weekly Leaderboard", text: "The Saga tab card is now labeled Weekly Leaderboard. It shows your best Weekly Challenge run and a race against one friend's score code. There is no worldwide leaderboard. Settings → Help also has a shortcut." },
+      { icon: "❓", title: "Icon Legend", text: "Settings → Help → Icon Legend explains the key icons on the screen: top bar, HUD row, buttons, Saga Chart markers and battle abilities." },
       { icon: "⚡", title: "Odin's Favor — 24h ×3 Yields", text: "Tap ⚡ in the top bar to open Odin's Shrine. $0.99 gives 24 hours of ×3 gold, XP and runes from raids, caches, chests, duels and offline hauls. Buy again to add 24 more hours. Weekly Challenge runs stay ×1." },
       { icon: "⚔️", title: "Warband rosters", text: "Specialists now come in six rarity tiers. Hires roll their rarity, Train raises power, Rally doubles it for 10 minutes, and specialists can fall in battle." },
       { icon: "🎨", title: "Profile Colors", text: "Settings → Profile Colors changes the colours of your whole game. Pick Black & White at once, and unlock five more palettes by playing." },

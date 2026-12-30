@@ -1649,6 +1649,21 @@ console.log("\n== Paid boost time safety across merges ==");
   const mergedOld = State.mergePurchases(later, oldV3);
   ok("save merge keeps paid time over an old v3 boolean save", mergedOld.purchases.yieldsX3Until === T2 && mergedOld.meta.saveVersion === 4 && mergedOld.level === 5);
 
+  const healedIds = State.heal({ meta: { saveVersion: 4 }, purchases: { yieldsX3Until: T1, yieldsX3Redeemed: ["p-1", "p-2", "p-1", 42, "", null, {}] } });
+  ok("redeemed purchase IDs survive heal, drop duplicates and junk", JSON.stringify(healedIds.purchases.yieldsX3Redeemed) === JSON.stringify(["p-1", "p-2", "42"]));
+  const mergedIds = State.mergePurchases(
+    { meta: { saveVersion: 4 }, purchases: { yieldsX3Until: T1, yieldsX3Redeemed: ["a", "b"] } },
+    { meta: { saveVersion: 4 }, purchases: { yieldsX3Until: T2, yieldsX3Redeemed: ["b", "c"] } }
+  );
+  ok("save merge keeps redeemed purchase IDs from both saves", mergedIds.purchases.yieldsX3Until === T2 && JSON.stringify(mergedIds.purchases.yieldsX3Redeemed) === JSON.stringify(["a", "b", "c"]));
+  const manyA = [], manyB = [];
+  for (let i = 0; i < 60; i++) { manyA.push("a" + i); manyB.push("b" + i); }
+  const cappedIds = State.mergePurchases(
+    { meta: { saveVersion: 4 }, purchases: { yieldsX3Redeemed: manyA } },
+    { meta: { saveVersion: 4 }, purchases: { yieldsX3Redeemed: manyB } }
+  ).purchases.yieldsX3Redeemed;
+  ok("save merge caps redeemed purchase IDs and keeps the newest", cappedIds.length === 100 && cappedIds[0] === "a20" && cappedIds[99] === "b59");
+
   const up = State.heal({ meta: { saveVersion: 4 }, purchases: { yieldsX3Until: T1 } });
   ok("keepBoost raises a lower end time", State.keepBoost(up, T2) === T2 && up.purchases.yieldsX3Until === T2);
   ok("keepBoost never lowers a later end time", State.keepBoost(up, T1) === T2 && State.keepBoost(up, "junk") === T2 && up.purchases.yieldsX3Until === T2);
@@ -1694,15 +1709,34 @@ async function runShopFlowChecks() {
   let credits = [];
   let pending = [];
   let failRestore = false;
+  let productMode = "ok";
+  let buyMode = "ok";
+  let restoreCalls = 0;
+  let holdNextRestore = false;
+  let heldRestore = null;
   const mock = {
     addListener: function (ev, cb) { listeners[ev] = cb; return { remove: function () {} }; },
-    getProduct: function () { return Promise.resolve({ ok: true, productId: CONFIG.SHOP_YIELDS_X3_ID, title: "Odin's Favor", price: "$1.19" }); },
-    buy: function () { return Promise.resolve({ ok: true, started: true }); },
+    getProduct: function () {
+      if (productMode === "throw") throw new Error("bridge crashed");
+      if (productMode === "hang") return new Promise(function () {});
+      if (productMode === "fail") return Promise.resolve({ ok: false, message: "Google Play is offline." });
+      return Promise.resolve({ ok: true, productId: CONFIG.SHOP_YIELDS_X3_ID, title: "Odin's Favor", price: "$1.19" });
+    },
+    buy: function () {
+      if (buyMode === "fail") return Promise.resolve({ ok: false, message: "Store setup error." });
+      if (buyMode === "throw") throw new Error("bridge crashed");
+      return Promise.resolve({ ok: true, started: true });
+    },
     restore: function () {
+      restoreCalls++;
       if (failRestore) return Promise.resolve({ ok: false, message: "offline" });
       // A real restore consumes unclaimed purchases: hand each credit out once.
       const out = { ok: true, credits: credits.slice(), pending: pending.slice() };
       credits = [];
+      if (holdNextRestore) {
+        holdNextRestore = false;
+        return new Promise(function (resolve) { heldRestore = { resolve: function () { resolve(out); } }; });
+      }
       return Promise.resolve(out);
     },
   };
@@ -1711,8 +1745,33 @@ async function runShopFlowChecks() {
   ok("Shop: native Play billing is detected", Shop.nativeReady() === true && typeof listeners.purchaseUpdate === "function");
   ok("Shop: starts with no boost", Shop.active() === false && Sys.yieldMult() === 1 && Shop.left() === 0);
 
-  const prod = await Shop.refreshProduct();
-  ok("Shop: price comes from Google Play when available", prod && prod.ok === true && Shop.priceLabel() === "$1.19");
+  ok("Shop: price stays empty before Google Play returns it", Shop.priceLabel() === "" && Shop.priceError() === "");
+  productMode = "throw";
+  const thrown = await Shop.refreshProduct();
+  ok("Shop: a thrown price load is caught and shows the error state", thrown && thrown.ok === false && Shop.priceLabel() === "" && Shop.status() === "price-error" && Shop.priceError() === "bridge crashed");
+  productMode = "hang";
+  const priceTimeout = CONFIG.SHOP_YIELDS_X3_PRICE_TIMEOUT_MS;
+  CONFIG.SHOP_YIELDS_X3_PRICE_TIMEOUT_MS = 20;
+  const hung = await Shop.refreshProduct();
+  CONFIG.SHOP_YIELDS_X3_PRICE_TIMEOUT_MS = priceTimeout;
+  ok("Shop: a hanging price load times out and shows Retry", hung && hung.ok === false && Shop.priceLabel() === "" && Shop.status() === "price-error" && Shop.priceError() === "Google Play did not answer in time");
+  productMode = "fail";
+  const noPrice = await Shop.refreshProduct();
+  ok("Shop: a failed price load hides the price and shows the error state", noPrice && noPrice.ok === false && Shop.priceLabel() === "" && Shop.status() === "price-error" && Shop.priceError() === "Google Play is offline.");
+  const blockedBuy = await Shop.buy();
+  ok("Shop: buying is blocked until the Play price loads", blockedBuy && blockedBuy.ok === false && blockedBuy.reason === "no-price" && Shop.active() === false);
+  const noPriceAgain = await Shop.refreshProduct();
+  ok("Shop: a second failed price load keeps Retry state with no fallback", noPriceAgain && noPriceAgain.ok === false && Shop.priceLabel() === "" && Shop.status() === "price-error");
+  productMode = "ok";
+  const prod = await Shop.open();
+  ok("Shop: opening the shrine fetches the Play price again after a failure", prod && prod.ok === true && Shop.priceLabel() === "$1.19" && Shop.priceError() === "" && Shop.status() === "available");
+  pending = [CONFIG.SHOP_YIELDS_X3_ID];
+  const syncPPre = await Shop.sync({ loud: false });
+  const refreshedPending = await Shop.refreshProduct();
+  ok("Shop: a price refresh keeps a pending payment status", syncPPre.pending === true && refreshedPending && refreshedPending.ok === true && Shop.priceLabel() === "$1.19" && Shop.status() === "pending");
+  pending = [];
+  await Shop.sync({ loud: false });
+  ok("Shop: clearing a pending payment returns to the ready state", Shop.status() === "available" && Shop.priceLabel() === "$1.19");
 
   const t0 = Date.now();
   const buy1 = await Shop.buy();
@@ -1727,7 +1786,7 @@ async function runShopFlowChecks() {
   listeners.purchaseUpdate({ status: "pending", productId: CONFIG.SHOP_YIELDS_X3_ID });
   ok("Shop: a pending payment gives no boost yet", Shop.active() === false && Shop.status() === "pending" && Sys.yieldMult() === 1);
 
-  listeners.purchaseUpdate({ status: "purchased", productId: CONFIG.SHOP_YIELDS_X3_ID });
+  listeners.purchaseUpdate({ status: "purchased", productId: CONFIG.SHOP_YIELDS_X3_ID, purchaseId: "purchase-1" });
   const until1 = Shop.until();
   ok("Shop: a confirmed purchase gives 24 hours of x3", Shop.active() === true && Sys.yieldMult() === 3 && until1 >= t0 + DAY - 5000 && until1 <= Date.now() + DAY + 5000);
   ok("Shop: the time left reads about 24 hours", Shop.left() > 23.9 * HOUR && Shop.fmtLeft(Shop.left()).indexOf("24h") === 0);
@@ -1735,12 +1794,42 @@ async function runShopFlowChecks() {
   try { savedRaw = JSON.parse(localStorage.getItem(CONFIG.SAVE_KEY)); } catch (e) {}
   ok("Shop: the boost end time is saved for offline play", !!savedRaw && savedRaw.purchases && Math.abs(savedRaw.purchases.yieldsX3Until - until1) < 1);
 
-  listeners.purchaseUpdate({ status: "purchased", productId: CONFIG.SHOP_YIELDS_X3_ID });
-  const until2 = Shop.until();
-  ok("Shop: buying again adds another 24 hours", Math.abs((until2 - until1) - DAY) < 5000 && Shop.active() === true);
+  listeners.purchaseUpdate({ status: "purchased", productId: CONFIG.SHOP_YIELDS_X3_ID, purchaseId: "purchase-1" });
+  ok("Shop: a duplicate purchased update with the same purchase ID is ignored", Math.abs(Shop.until() - until1) < 1 && Shop.active() === true && Sys.yieldMult() === 3);
 
-  listeners.purchaseUpdate({ status: "purchased", productId: "some_other_product" });
-  ok("Shop: updates for other products are ignored", Math.abs(Shop.until() - until2) < 1);
+  listeners.purchaseUpdate({ status: "purchased", productId: CONFIG.SHOP_YIELDS_X3_ID, purchaseId: "purchase-2" });
+  const until2 = Shop.until();
+  ok("Shop: a purchase with a new purchase ID adds another 24 hours", Math.abs((until2 - until1) - DAY) < 5000 && Shop.active() === true);
+
+  let savedWithIds = null;
+  try { savedWithIds = JSON.parse(localStorage.getItem(CONFIG.SAVE_KEY)); } catch (e) {}
+  const savedIds = (savedWithIds && savedWithIds.purchases && savedWithIds.purchases.yieldsX3Redeemed) || [];
+  ok("Shop: granted purchase IDs are saved with the boost", savedIds.length === 2 && savedIds[0] === "purchase-1" && savedIds[1] === "purchase-2");
+
+  const tokenBase = Shop.until();
+  listeners.purchaseUpdate({ status: "purchased", productId: CONFIG.SHOP_YIELDS_X3_ID, purchaseToken: "token-1" });
+  const tokenUntil = Shop.until();
+  let savedTokenIds = [];
+  try { savedTokenIds = JSON.parse(localStorage.getItem(CONFIG.SAVE_KEY)).purchases.yieldsX3Redeemed || []; } catch (e) {}
+  ok("Shop: a purchaseToken works as the purchase ID and grants 24h", Math.abs((tokenUntil - tokenBase) - DAY) < 5000 && Sys.yieldMult() === 3 && savedTokenIds.indexOf("token-1") >= 0);
+  listeners.purchaseUpdate({ status: "purchased", productId: CONFIG.SHOP_YIELDS_X3_ID, purchaseToken: "token-1" });
+  ok("Shop: a duplicate purchaseToken is ignored", Math.abs(Shop.until() - tokenUntil) < 1);
+  listeners.purchaseUpdate({ status: "purchased", productId: CONFIG.SHOP_YIELDS_X3_ID, orderId: "GPA.ORDER-42" });
+  const orderUntil = Shop.until();
+  let savedOrderIds = [];
+  try { savedOrderIds = JSON.parse(localStorage.getItem(CONFIG.SAVE_KEY)).purchases.yieldsX3Redeemed || []; } catch (e) {}
+  ok("Shop: an orderId works as the purchase ID and grants 24h", Math.abs((orderUntil - tokenUntil) - DAY) < 5000 && savedOrderIds.indexOf("GPA.ORDER-42") >= 0 && savedOrderIds.indexOf("token-1") >= 0);
+  listeners.purchaseUpdate({ status: "purchased", productId: CONFIG.SHOP_YIELDS_X3_ID, orderId: "GPA.ORDER-42" });
+  ok("Shop: a duplicate orderId is ignored", Math.abs(Shop.until() - orderUntil) < 1);
+
+  listeners.purchaseUpdate({ status: "purchased", productId: "some_other_product", purchaseId: "purchase-other" });
+  ok("Shop: updates for other products are ignored", Math.abs(Shop.until() - orderUntil) < 1);
+
+  State.wipe();
+  Sys.init(State.defaults());
+  const untilBeforeNoId = Shop.until();
+  listeners.purchaseUpdate({ status: "purchased", productId: CONFIG.SHOP_YIELDS_X3_ID });
+  ok("Shop: a purchased update without a purchase ID is refused", Shop.active() === false && Sys.yieldMult() === 1 && Shop.until() === untilBeforeNoId && Shop.status() === "error" && Shop.message() === "Google Play did not return a purchase ID.");
 
   // New device: fresh save; Google Play returns an unconsumed credit
   State.wipe();
@@ -1752,6 +1841,48 @@ async function runShopFlowChecks() {
   const until3 = Shop.until();
   const sync1b = await Shop.sync({ loud: false });
   ok("Shop: a second restore grants nothing extra (credits are consumed once)", sync1b.ok === true && sync1b.credits === 0 && Math.abs(Shop.until() - until3) < 1 && Shop.active() === true);
+
+  // Overlapping Restore taps call Google Play once and grant 24h once
+  State.wipe();
+  Sys.init(State.defaults());
+  credits = [CONFIG.SHOP_YIELDS_X3_ID];
+  const restoresBeforeOverlap = restoreCalls;
+  holdNextRestore = true;
+  const restoreFirst = Shop.restore();
+  const restoreSecond = Shop.restore();
+  await Promise.resolve();
+  ok("Shop: overlapping Restore taps call Google Play once", restoreCalls === restoresBeforeOverlap + 1 && !!heldRestore);
+  const busyRestore = await restoreSecond;
+  ok("Shop: an overlapping Restore tap is blocked as busy", busyRestore && busyRestore.ok === false && busyRestore.reason === "busy" && Shop.active() === false && Sys.yieldMult() === 1);
+  if (heldRestore) heldRestore.resolve();
+  const restoreResult = await restoreFirst;
+  const untilOverlap = Shop.until();
+  ok("Shop: the first Restore completes once and grants 24 hours", restoreResult && restoreResult.ok === true && restoreResult.credits === 1 && Shop.active() === true && Sys.yieldMult() === 3 && untilOverlap > Date.now() + 23.9 * HOUR);
+  heldRestore = null;
+  const restoreAfter = await Shop.restore();
+  ok("Shop: Restore works again after the first one finishes", restoreAfter && restoreAfter.ok === true && restoreAfter.credits === 0 && Math.abs(Shop.until() - untilOverlap) < 1 && restoreCalls === restoresBeforeOverlap + 2);
+
+  // Buy and Restore cannot overlap in either direction
+  State.wipe();
+  Sys.init(State.defaults());
+  credits = [];
+  const restoresBeforeBuyBlock = restoreCalls;
+  const heldBuyResult = await Shop.buy();
+  ok("Shop: buy opens when no Restore runs", heldBuyResult && heldBuyResult.ok === true && Shop.status() === "buying");
+  const restoreDuringBuy = await Shop.restore();
+  const syncDuringBuy = await Shop.sync({ loud: false });
+  ok("Shop: Restore and sync are blocked while a purchase is in progress", restoreDuringBuy && restoreDuringBuy.ok === false && restoreDuringBuy.reason === "busy" && syncDuringBuy && syncDuringBuy.ok === false && syncDuringBuy.reason === "busy" && restoreCalls === restoresBeforeBuyBlock && Shop.active() === false);
+  listeners.purchaseUpdate({ status: "cancelled", productId: CONFIG.SHOP_YIELDS_X3_ID });
+  const restoresBeforeHoldBuy = restoreCalls;
+  credits = [CONFIG.SHOP_YIELDS_X3_ID];
+  holdNextRestore = true;
+  const restoreHolding = Shop.restore();
+  const buyDuringRestore = await Shop.buy();
+  ok("Shop: buy is blocked while Restore runs", buyDuringRestore && buyDuringRestore.ok === false && buyDuringRestore.reason === "busy" && Shop.active() === false && restoreCalls === restoresBeforeHoldBuy + 1 && !!heldRestore);
+  if (heldRestore) heldRestore.resolve();
+  const restoreHoldingResult = await restoreHolding;
+  heldRestore = null;
+  ok("Shop: a held Restore still grants 24h after a blocked buy", restoreHoldingResult && restoreHoldingResult.ok === true && restoreHoldingResult.credits === 1 && Shop.active() === true && Sys.yieldMult() === 3);
 
   // Pending payment reported by Google Play
   State.wipe();
@@ -1770,12 +1901,39 @@ async function runShopFlowChecks() {
   ok("Shop: a failed check keeps the running boost for offline play", sync3.ok === false && Shop.active() === true && Math.abs(Shop.until() - beforeFail) < 1 && Sys.yieldMult() === 3);
   failRestore = false;
 
+  // A failed launch Restore keeps Retry visible after the price loads
+  State.wipe();
+  Sys.init(State.defaults());
+  credits = [];
+  const restoresBeforeRetry = restoreCalls;
+  failRestore = true;
+  const syncFailed = await Shop.sync({ loud: false });
+  ok("Shop: a failed Restore while inactive records a retry error", syncFailed.ok === false && Shop.active() === false && Shop.restoreError() === "offline" && Shop.status() === "error");
+  const priceAfterRestoreFail = await Shop.refreshProduct();
+  ok("Shop: a price refresh keeps the Restore retry error", priceAfterRestoreFail && priceAfterRestoreFail.ok === true && Shop.priceLabel() === "$1.19" && Shop.restoreError() === "offline" && Shop.status() === "error");
+  failRestore = false;
+  credits = [CONFIG.SHOP_YIELDS_X3_ID];
+  const retried = await Shop.retry();
+  ok("Shop: Retry checks Play again and restores the waiting purchase", retried && retried.ok === true && retried.credits === 1 && Shop.active() === true && Shop.restoreError() === "" && Shop.status() === "active" && Sys.yieldMult() === 3 && restoreCalls === restoresBeforeRetry + 2);
+
   // Cancelled purchase gives no boost
   State.wipe();
   Sys.init(State.defaults());
   const buy3 = await Shop.buy();
   listeners.purchaseUpdate({ status: "cancelled", productId: CONFIG.SHOP_YIELDS_X3_ID });
   ok("Shop: cancelling the sheet leaves the game unboosted", buy3.ok === true && Shop.active() === false && Shop.status() === "available" && Sys.yieldMult() === 1);
+
+  // A checkout that fails to start clears busy and allows another try
+  buyMode = "fail";
+  const buyFail = await Shop.buy();
+  ok("Shop: a rejected checkout start clears busy and shows an error", buyFail && buyFail.ok === false && buyFail.message === "Store setup error." && Shop.status() === "error" && Shop.message() === "Store setup error." && Shop.active() === false);
+  buyMode = "throw";
+  const buyThrow = await Shop.buy();
+  ok("Shop: a thrown checkout start is caught and clears busy", buyThrow && buyThrow.ok === false && buyThrow.message === "bridge crashed" && Shop.status() === "error" && Shop.message() === "bridge crashed" && Shop.active() === false);
+  buyMode = "ok";
+  const buyAgain = await Shop.buy();
+  ok("Shop: buying works again after a failed checkout start", buyAgain && buyAgain.ok === true && Shop.status() === "buying");
+  listeners.purchaseUpdate({ status: "cancelled", productId: CONFIG.SHOP_YIELDS_X3_ID });
 
   // Expiry: 24h boost ends and yields return to x1
   G.state.purchases.yieldsX3Until = Date.now() - 1;

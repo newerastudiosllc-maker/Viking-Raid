@@ -1111,6 +1111,17 @@ body.text-large .toast { font-size: 13px !important; }
 .wn-body b { display: block; font-family: "Pixelify Sans", sans-serif; font-weight: 700; font-size: 14px; color: var(--pal-gold); }
 .wn-body span { display: block; font-family: "Silkscreen", monospace; font-size: 10.5px; line-height: 1.45; color: #ffffff; margin-top: 2px; }
 
+/* Settings Help links + Icon Legend modal */
+.help-link { width: 100%; margin: 0 0 8px; padding: 12px; text-align: left; border-radius: 10px; }
+.legend-list { display: flex; flex-direction: column; gap: 6px; margin: 10px 0 12px; }
+.modal-card h3.legend-group { margin: 12px 2px 2px; }
+.legend-row { display: flex; align-items: flex-start; gap: 9px; background: rgba(0,0,0,0.28); border: 2px solid var(--pal-panel-hi); border-radius: 10px; padding: 7px 9px; }
+.legend-ico { flex: 0 0 30px; width: 30px; height: 26px; display: flex; align-items: center; justify-content: center; font-size: 17px; line-height: 1; white-space: nowrap; }
+.legend-ico img { width: 22px; height: 22px; object-fit: contain; image-rendering: pixelated; }
+.legend-body { min-width: 0; }
+.legend-body b { display: block; font-family: "Pixelify Sans", sans-serif; font-weight: 700; font-size: 13px; color: var(--pal-gold); }
+.legend-body span { display: block; font-family: "Silkscreen", monospace; font-size: 10.5px; line-height: 1.45; color: #ffffff; margin-top: 2px; }
+
 /* ===================== SAGA SUMMARY ===================== */
 .tab-emoji { font-style: normal; font-size: 21px; line-height: 24px; opacity: 0.6; filter: grayscale(1); }
 .tab.active .tab-emoji { opacity: 1; filter: none; }
@@ -1322,6 +1333,8 @@ body.text-large .toast { font-size: 13px !important; }
 .shop-perks b { color: var(--pal-gold); }
 .shop-buy { width: 100%; margin-top: 2px; }
 .shop-buy:disabled { opacity: 0.65; filter: grayscale(0.3); }
+.shop-retry { width: 100%; min-height: 40px; margin-top: 8px; }
+.shop-retry[hidden] { display: none; }
 .shop-restore { width: 100%; min-height: 40px; margin-top: 8px; }
 .shrine-rules-list { list-style: none; margin: 0 0 8px; padding: 0; display: flex; flex-direction: column; gap: 5px; }
 .shrine-rules-list li {

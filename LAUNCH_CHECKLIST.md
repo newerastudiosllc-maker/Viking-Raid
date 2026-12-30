@@ -49,7 +49,10 @@ Legend: ✅ already done in this repo · 🔲 your action · 💰 may cost money
 | Recurring rival Jarl, Saga Chronicle, earned ship skins (5) and titles (6) | ✅ |
 | Optimized WebP runtime art (~1.6 MB vs ~27 MB PNG) | ✅ |
 | Automated balance bot (`npm run balance`) — plays to region 12 using abilities, enchanting, prestige, and Valhalla | ✅ |
-| Tests (`npm test` → 435 checks: 351 logic + 84 DOM, 0 errors) | ✅ |
+| Odin's Shrine purchase safety (repeat purchase IDs ignored, missing ID refused, one Play action at a time, Restore Retry, Play price with Retry, automatic Restore) | ✅ |
+| Tests (`npm test` → 646 checks: 532 logic + 114 DOM, 0 errors) | ✅ |
+| Fake Play browser check (`npm run browser:check`) — Odin's Shrine web checks and fake Google Play purchase outcomes (buy, repeat, ID fallbacks, missing ID, checkout failure, error, cancel, pending, blocked overlap, Restore Retry, auto Restore, price error); 28 screenshots; runs in CI | ✅ |
+| Android purchase ID unit tests (3 JUnit tests in `PlayBillingPluginTest`; see 5.11a) | ✅ |
 | Balance gate in CI (`npm run balance -- --strict`) | ✅ |
 
 ---
@@ -124,7 +127,45 @@ npx cap open android             # opens the project in Android Studio
 | 5.8 | 🔲 Select "Default app" for store | Store settings | Confirm | — |
 | 5.9 | 💰 **Payments profile** | Play Console → Setup → Payments profile | Merchant + bank details for New Era Studios LLC | Needed before you can sell in-app products. |
 | 5.10 | ⚡ **Create in-app product `yields_x3`** | Play Console → Monetize → Products → In-app products → Create product | Product ID `yields_x3` (exact), name "Odin's Favor — 24h ×3 Yields", short description ("24 hours of ×3 gold, XP and runes"), price $0.99 USD, then **Activate** | A normal in-app product (consumable: the app consumes each purchase so it can be bought again; each purchase adds 24 hours). The code reads `CONFIG.SHOP_YIELDS_X3_ID` (`yields_x3`). The product must be active, and the app installed from Play, for the purchase sheet to open. |
-| 5.11 | 🧪 **Test the purchase** | Play Console → Setup → License testing + Internal testing | Add your Google account as a license tester; install from the internal testing link; tap ⚡ → Start 24h ×3 Blessing (test card, free); check the ×3 badge and the timer; buy a second time to confirm it adds another 24h; reinstall and tap Restore Purchase | A sideloaded debug APK cannot use Play Billing. Name the product "Odin's Favor"; the game shows the local price from Google Play. |
+| 5.11 | 🧪 **Test the purchase** | Play Console → Setup → License testing + Internal testing | Add your Google account as a license tester; install from the internal testing link; tap ⚡ → Start 24h ×3 Blessing (test card, free); check the ×3 badge and the timer; buy a second time to confirm it adds another 24h; reinstall and tap Restore Purchase to claim a purchase that was not consumed yet | A sideloaded debug APK cannot use Play Billing. Name the product "Odin's Favor"; the game shows the local price from Google Play. If the price cannot load, the game shows Retry and tries again when Shrine opens. |
+
+### 5.11a — Manual Play sandbox purchase test (device)
+
+Run this pass on a build installed from the Internal testing link with a license tester account. Test purchases use a test card and cost nothing. The full checklist, expected text, run record, and the debugging test build for the repeat-callback and pending page checks are in [PLAY_BILLING_DEVICE_TEST.md](PLAY_BILLING_DEVICE_TEST.md).
+
+Before the device pass, run the local checks: `npm test`, `npm run browser:check`, and `cd android && ./gradlew :app:testDebugUnitTest` (JDK 17 + Android SDK).
+
+**What the app does now** (message table and details: [README.md](README.md) → 💳 In-app purchase setup → Purchase safety in the app)
+
+- **Repeat purchase safety:** granted purchase IDs are saved with the game (newest 100). A repeat `purchased` notice with the same ID is ignored. A notice with no ID is refused with "Purchase failed: Google Play did not return a purchase ID." The order ID, or the purchase token when the order ID is missing, is the purchase ID. Saved IDs survive reloads, save merges, cloud sync, and Erase All Progress.
+- **Blocked overlap:** Buy, Restore Purchase, and the automatic check block each other. While the other action runs, buttons show `Opening Google Play…` or `Checking Google Play…` and are disabled.
+- **Restore Retry:** a failed check while the blessing is off shows "Could not check Google Play purchases: … Tap Retry to try again.", Retry, and a disabled buy button. A failed check never ends a running blessing.
+- **Fake Play checks:** `npm run browser:check` uses a fake Play plugin. It covers the Play price load and Retry, buy and buy again, Restore, repeat purchase IDs before and after reload, token and order ID fallbacks, missing ID refusal, checkout start failure, purchase error, cancel, pending, pending confirmation, Restore-returned pending, blocked overlap, automatic Restore, Restore failure and Retry, and price failure. It writes 28 screenshots.
+
+**Setup**
+
+- [ ] Signed release AAB uploaded to **Testing → Internal testing** and installed from the Play opt-in link. The build must come from Google Play, not a sideloaded APK.
+- [ ] Payments profile complete. In-app product `yields_x3` is **Active** (5.9–5.10).
+- [ ] Tester Google account added to **Setup → License testing** and to the Internal testing tester list. The Play Store app on the device uses that account.
+- [ ] **Play Console → Order management** is open to record test order IDs.
+- [ ] Start with the blessing **off**: the Shrine shows `Shrine ready` and `24 hours per offering`. To reset, clear the app storage (Android Settings → Apps → Viking Raid → Storage → Clear storage). Erase All Progress keeps Odin's Favor time and redeemed IDs, so it is not a reset.
+- [ ] Optional for the repeat-callback and pending page steps: the debugging test build with WebView tools on (see [PLAY_BILLING_DEVICE_TEST.md](PLAY_BILLING_DEVICE_TEST.md)). Use it on Internal testing only and never ship it.
+
+**Checklist** (run in this order; each line starts from the state it names)
+
+- [ ] **Price (blessing off):** open Odin's Shrine (⚡). The Play price shows, the buy button reads `Start 24h ×3 Blessing — <price>`, Restore Purchase is enabled, and Retry is hidden. If the price fails, the page shows "Could not load the Google Play price: … Tap Retry to try again." with Retry and no fallback price; Retry loads the price.
+- [ ] **Failed checkout start (blessing off, price loaded):** turn on Airplane Mode without leaving the app and tap Buy → toast "Purchase could not start: <reason>", status "Google Play could not complete this: <reason>", no Play sheet, and the buy button is enabled again. Go online, tap Buy → the sheet opens; press Back to cancel it. (If you left the app to turn on Airplane Mode and the page shows "Could not check Google Play purchases…", turn the network on and tap Retry first.)
+- [ ] **Restore Retry (blessing off):** force-stop the app, turn on Airplane Mode, and open the app and Odin's Shrine → "Could not check Google Play purchases: … Tap Retry to try again.", Retry visible, buy disabled. Go online and tap Retry → toast "No purchase found for this Google account.", the check passes, the price loads, buy is enabled, Retry hides.
+- [ ] **Pending (blessing off, price loaded):** use a delayed payment method if the test sheet offers one, or the page simulation on the debugging test build (plan T2b). The page shows "Payment pending — Google will confirm it soon. The 24 hours start when it does.", the buy button reads `Payment pending…` and is disabled, and no ×3 badge shows. When Google confirms (or a tapped Restore finds it), 24h is granted once.
+- [ ] **Buy (blessing off):** tap the buy button and pay with the test card. While the sheet is open, the buy button shows `Opening Google Play…` and Restore Purchase is disabled. After approval: 24h timer, ×3 badge, "⚡ Odin's Favor active…" toast, and the buy button becomes `Add another 24h — <price>`.
+- [ ] **Buy again and cancel (blessing on):** buy a second time → +24h and the "extended" toast. Open the sheet again and press Back → no toast, no error, no time change.
+- [ ] **Repeat callback (blessing on, same save):** a test card cannot send the same callback twice. On the debugging test build, send the same `purchaseUpdate` twice with the first order ID (plan T4) → the timer does not grow, status stays active, and no toast shows. Without the test build, rely on the fake Play browser check.
+- [ ] **Restore with nothing new (blessing on, purchases consumed):** tap Restore Purchase. While the check runs, Restore shows `Checking Google Play…` and the buy button is disabled with `Checking Google Play…`. When it ends: "No new purchase found. Your boost has <time> left." and the timer does not grow.
+- [ ] **Reset:** clear the app storage so the blessing is off. Erase All Progress is not a reset.
+- [ ] **Restore an unconsumed purchase (blessing off):** approve a test purchase and cut the network before the app consumes it (plan T3b). Back online, tap Restore Purchase → "⚡ Purchase restored — ×3 yields for 24 hours!" once. Tap Restore again → no extra time.
+- [ ] **Record the results** in the run record in [PLAY_BILLING_DEVICE_TEST.md](PLAY_BILLING_DEVICE_TEST.md).
+
+**Not testable with a test card on a device:** a purchase notice with no purchase ID (covered by the logic test "Shop: a purchased update without a purchase ID is refused" and the fake Play browser check) and a real pending purchase when the sheet has no delayed payment option (covered by plan T2a/T2b).
 
 ---
 
@@ -141,12 +182,12 @@ npx cap open android             # opens the project in Android Studio
 
 ## Phase 7 — Optional: Cloud save & leaderboards
 
-> The game currently saves locally (localStorage) + manual export/import codes. Cloud sync and leaderboards require an external service you set up. None of this is required to publish.
+> The game currently saves locally (localStorage) + manual export/import codes. **There is no online or worldwide leaderboard in the game.** The in-game leaderboard is the Weekly Saga Challenge race, labeled **Weekly Leaderboard** (Settings → Help → Weekly Leaderboard on any save, or the Saga tab card once the Saga Path cache chapter unlocks it; the Saga Chart shows the race): your personal best for the week plus one friend score code at a time (a new code replaces the rival), with no server. Cloud sync and Play Games global leaderboards require an external service you set up. None of this is required to publish.
 
 | # | Feature | Where | What you need | Notes |
 |---|---|---|---|---|
 | 7.1 | ☁️ **Cloud save** | Firebase project → Firestore + Auth | A free **Firebase** project; copy `js/cloud-config.example.js` → `js/cloud-config.js` with your web config; enable Anonymous auth; add Firestore rules from README | **Code is already included** (`js/cloud.js`, Settings → Cloud Save). Sync codes let two devices share a save without email. Update **Data safety** (5.4) if enabled. |
-| 7.2 | 🏆 **Achievements & leaderboards** | Google Play Console → Play Games Services → set up | Link your app; define achievements (e.g. "First Boss", "Reach Region 5", "Mythic drop") + a "Deepest Region" leaderboard | Integrates via the `@capacitor-community/gameservices`-style plugin or a Cordova bridge; call from `systems.js` event hooks (`clear`, `newRegion`, `prestige`, `drop`). **In-game rival codes already ship without a backend** (paste a friend's `VRWC-…` code in the Weekly Challenge); Play Games leaderboards are the optional next step. |
+| 7.2 | 🏆 **Achievements & leaderboards** | Google Play Console → Play Games Services → set up | Link your app; define achievements (e.g. "First Boss", "Reach Region 5", "Mythic drop") + a "Deepest Region" leaderboard | Integrates via the `@capacitor-community/gameservices`-style plugin or a Cordova bridge; call from `systems.js` event hooks (`clear`, `newRegion`, `prestige`, `drop`). **In-game Weekly Leaderboard already ships without a backend** (Settings → Help → Weekly Leaderboard, or the Saga tab card once the Saga Path cache chapter unlocks it; paste a friend's `VRWC-…` code there, one rival at a time); Play Games global leaderboards are the optional next step. |
 | 7.3 | 🔔 **Remote push notifications** (optional) | Firebase Cloud Messaging | FCM setup + a Capacitor push plugin | **Not needed for reminders:** local daily-quest, Rune Storm, and Away Report reminders already ship via `@capacitor/local-notifications` (Android 13 asks for notification permission on first enable). Remote push is only for messages sent from a server. |
 
 Cloud save code (`js/cloud.js` + Settings UI) and local reminders (`js/notify.js`) are already wired in. Play Games achievements (7.2) and remote push (7.3) still need their projects/plugins if you want them.
@@ -181,7 +222,8 @@ npm run build:web && npx cap sync android && npx cap open android
 - 📸 Capture real-device screenshots (4.2)
 - 📄 Write/host the Privacy Policy (5.5)
 - ☁️ Create the Firebase / Play Games Services projects and paste their keys (Phase 7)
-- 💳 Complete the payments profile and create the `yields_x3` in-app product (5.9–5.11)
+- 💳 Complete the payments profile and create the `yields_x3` in-app product (5.9–5.10)
+- 🧪 Run the manual Play sandbox purchase test on a device (5.11a)
 - 🚀 Upload the AAB and submit for review (5.2, 6.3)
 
 Everything else is already wired up in this repository.

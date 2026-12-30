@@ -278,7 +278,7 @@
 
     // --- Shop (Google Play in-app purchase) ------------------------------
     SHOP_YIELDS_X3_ID: "yields_x3",   // Play Console in-app product id (consumable)
-    SHOP_YIELDS_X3_PRICE: "$0.99",    // shown until Google Play returns the local price
+    SHOP_YIELDS_X3_PRICE_TIMEOUT_MS: 10000, // max wait for the Play price before Retry appears
     SHOP_YIELDS_X3_MULT: 3,           // gold, XP and rune yields while the boost runs
     SHOP_YIELDS_X3_HOURS: 24,         // each purchase adds 24 hours of x3 yields
     SHOP_YIELDS_X3_MS: 24 * 3600 * 1000,

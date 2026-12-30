@@ -62,6 +62,8 @@
       levelBadge: $("levelBadge"), xpFill: $("xpFill"), xpText: $("xpText"),
       tapVal: $("tapVal"), crewVal: $("crewVal"), repairBtn: $("repairBtn"),
       menuBtn: $("menuBtn"),
+      legendOpen: $("legendOpen"), leaderboardOpen: $("leaderboardOpen"),
+      modalLegend: $("modalLegend"), legendList: $("legendList"), legendClose: $("legendClose"),
       stage: $("stage"),
       abilities: $("abilities"),
       nextGoal: $("nextGoal"), ngIcon: $("ngIcon"), ngKind: $("ngKind"),
@@ -150,6 +152,12 @@
 
     // menu
     el.menuBtn.addEventListener("click", function () { UI.openModal("modalSettings"); UI.refreshSettings(); });
+    if (el.legendOpen) el.legendOpen.addEventListener("click", function () { UI.showLegend(); });
+    if (el.legendClose) el.legendClose.addEventListener("click", function () { UI.closeModal("modalLegend"); });
+    if (el.leaderboardOpen) el.leaderboardOpen.addEventListener("click", function () {
+      UI.closeModal("modalSettings");
+      UI.openChallenge();
+    });
     el.repairBtn.addEventListener("click", function () {
       if (Sys.repair()) { SFX.upgrade(); UI.toast("Longship repaired!"); }
       else { SFX.error(); UI.toast("Not enough gold."); }
@@ -1138,7 +1146,7 @@
     { icon: "🧔", title: "Level Up & Loot", text: "Earn XP, then spend stat points in the Hero tab. Villages and Bosses drop gear: equip it, salvage the rest for runes, and Enchant your favourites." },
     { icon: "🧭", title: "Routes, Oaths & Storms", text: "Each new region asks you to pick a route and an oath. Routes trade safety for gold; oaths change a rule. On weekends a Rune Storm adds a bonus." },
     { icon: "🌀", title: "Endless Saga", text: "Each region ends at a Jarl's fortress, and each land is harder than the last. Reach Region 3 to Set Sail and earn permanent Saga Shards. Much later, Ascend to Valhalla for boons that never reset." },
-    { icon: "🏁", title: "Weekly Challenge", text: "The Saga tab holds the Weekly Challenge: the same start for everyone. Finish a run, then paste a friend's score code to race them." },
+    { icon: "🥇", title: "Weekly Leaderboard", text: "The Weekly Leaderboard (the Weekly Saga Challenge) gives everyone the same start. Open it from Settings → Help → Weekly Leaderboard, or from the Saga tab once the Saga Path reveals that card. Finish a run, then paste a friend's score code to race them." },
     { icon: "📖", title: "Your Summary", text: "Tap Summary any time for a plain view of what the game is about, how your saga is going, and your next goal." },
   ];
   OB.show = function () {
@@ -1521,7 +1529,7 @@
       const week = State.weekKey();
       const best = State.challengeBest(week);
       const rival = State.challengeRival ? State.challengeRival(week) : null;
-      el.mapRace.innerHTML = '<div class="map-race-title">⚔ Weekly Challenge race</div>' +
+      el.mapRace.innerHTML = '<div class="map-race-title">🥇 Weekly Leaderboard race</div>' +
         ((best || rival) ? UI.raceTrackHtml(best, rival) : '<div class="map-race-empty">No score yet this week. Your best run shows here as a faint flag.</div>');
     }
     let html = "";
@@ -1907,7 +1915,7 @@
       ["Achievements", d.achievements + ' / ' + d.achTotal],
       ["Saga Path", d.pathDone + ' / ' + d.pathTotal + ' chapters'],
       ["Daily streak", d.streak + ' day' + (d.streak === 1 ? '' : 's')],
-      ["Weekly Challenge", weekly],
+      ["Weekly leaderboard", weekly],
       ["Play time", fmtPlayTime(d.playMin)],
     ];
     h += '<div class="sum-grid">';
@@ -2017,6 +2025,23 @@
     });
     el.statsList.innerHTML = h;
     UI.openModal("modalStats");
+  };
+
+  // Icon Legend: the key icons on the screen and what they mean.
+  UI.showLegend = function () {
+    if (!el.modalLegend || !el.legendList) return;
+    const groups = (window.DATA && DATA.ICON_LEGEND) || [];
+    let h = "";
+    groups.forEach(function (g) {
+      h += '<h3 class="legend-group">' + g.title + '</h3>';
+      g.rows.forEach(function (r) {
+        const ico = r.img ? '<img src="assets/icons/' + r.img + '.webp" alt="" />' : r.ico;
+        h += '<div class="legend-row"><span class="legend-ico" aria-hidden="true">' + ico + '</span>' +
+          '<div class="legend-body"><b>' + r.name + '</b><span>' + r.text + '</span></div></div>';
+      });
+    });
+    el.legendList.innerHTML = h;
+    UI.openModal("modalLegend");
   };
 
   UI.exportSave = function () {
@@ -2213,7 +2238,7 @@
     const week = State.weekKey();
     const saved = State.loadChallenge(week);
     const best = State.challengeBest(week);
-    el.challengeSummary.innerHTML = "Week of <b>" + State.weekLabel(week) + "</b>. Everyone gets the same starting gold and the same seeded world. Reach the deepest region by Sunday night (UTC). No offline progress and no prestige.";
+    el.challengeSummary.innerHTML = "Weekly Saga Challenge: <b>Week of " + State.weekLabel(week) + "</b>. Everyone gets the same starting gold and the same seeded world. Reach the deepest region by Sunday night (UTC). No offline progress and no prestige. Your best run and one friend's score code make up your leaderboard; there is no worldwide leaderboard.";
     if (G.challengeActive) {
       const cur = Sys.challengeResult(G.state);
       el.challengeSummary.innerHTML += " <b>Your run: Region " + (cur.highestRegion + 1) + ", Village " + (cur.villageIndex + 1) + ", Level " + cur.level + ".</b>";
@@ -2227,7 +2252,7 @@
     const you = (live && (!best || State.challengeScoreOf(live) >= State.challengeScoreOf(best))) ? live : best;
     if (el.challengeRace) el.challengeRace.innerHTML = UI.raceTrackHtml(you, rival);
     if (el.rivalNote) {
-      let note = "Paste a friend's score code to race their run. No server needed.";
+      let note = "Paste a friend's score code to add them to your leaderboard. A new code replaces your rival. No server needed.";
       if (rival) {
         const mine = you ? State.challengeScoreOf(you) : null;
         const theirs = State.challengeScoreOf(rival);
@@ -2518,14 +2543,19 @@
   };
   UI.confirmWipe = function () {
     if (confirm("Erase ALL progress? This cannot be undone. This device will also be disconnected from its cloud sync code.")) {
-      // Paid time on Odin's Favor is not progress: keep the remaining hours.
-      const keepUntil = (G.state && G.state.purchases && Number(G.state.purchases.yieldsX3Until)) || 0;
+      // Paid time on Odin's Favor is not progress: keep the remaining hours
+      // and the already-granted purchase IDs.
+      const keepPurchases = (G.state && G.state.purchases) || {};
+      const keepUntil = Number(keepPurchases.yieldsX3Until) || 0;
+      const keepRedeemed = Array.isArray(keepPurchases.yieldsX3Redeemed)
+        ? keepPurchases.yieldsX3Redeemed.slice() : [];
       State.wipe();
       if (window.Cloud) Cloud.clearCode();
       UI.cloudNewer = false;
-      if (keepUntil > Date.now()) {
+      if (keepUntil > Date.now() || keepRedeemed.length) {
         const fresh = State.defaults();
-        fresh.purchases.yieldsX3Until = keepUntil;
+        fresh.purchases.yieldsX3Until = keepUntil > Date.now() ? keepUntil : 0;
+        fresh.purchases.yieldsX3Redeemed = keepRedeemed;
         State.save(fresh);
       }
       UI.reload();
