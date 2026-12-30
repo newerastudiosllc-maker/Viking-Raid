@@ -546,6 +546,19 @@ async function runUiChecks(browser, targetUrl) {
     // 7c. Report a Problem copies build, device and play details.
     await page.click("#menuBtn");
     await page.waitForSelector("#modalSettings.show");
+    const privacyRow = await page.evaluate(() => {
+      const a = document.getElementById("privacyLink");
+      if (!a) return null;
+      const r = a.getBoundingClientRect();
+      return {
+        tag: a.tagName, href: a.getAttribute("href"), target: a.getAttribute("target"),
+        rel: a.getAttribute("rel") || "", text: a.textContent.trim(),
+        fits: r.width > 0 && r.height > 0 && r.left >= -1 && r.right <= innerWidth + 1
+      };
+    });
+    assert(privacyRow && privacyRow.tag === "A" && privacyRow.href === "https://viking-raid-9aeiik.freebuff.site/privacy" &&
+      privacyRow.target === "_blank" && privacyRow.rel.indexOf("noopener") >= 0 && privacyRow.text.indexOf("Privacy Policy") >= 0 && privacyRow.fits,
+      "Privacy Policy row missing, wrong link, or off screen: " + JSON.stringify(privacyRow));
     await page.click("#reportProblem");
     await page.waitForFunction(() => document.getElementById("toast").textContent.indexOf("Problem report copied") >= 0, null, { timeout: 4000 });
     let reportTxt = "";

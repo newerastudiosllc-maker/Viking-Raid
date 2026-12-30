@@ -1139,6 +1139,8 @@ body.text-large .toast { font-size: 13px !important; }
 
 /* Settings Help links + Icon Legend modal */
 .help-link { width: 100%; margin: 0 0 8px; padding: 12px; text-align: left; border-radius: 10px; }
+a.help-link { display: block; text-decoration: none; }
+a.help-link:focus-visible { outline: 2px solid var(--pal-gold); outline-offset: 2px; }
 .legend-list { display: flex; flex-direction: column; gap: 6px; margin: 10px 0 12px; }
 .modal-card h3.legend-group { margin: 12px 2px 2px; }
 .legend-row { display: flex; align-items: flex-start; gap: 9px; background: rgba(0,0,0,0.28); border: 2px solid var(--pal-panel-hi); border-radius: 10px; padding: 7px 9px; }

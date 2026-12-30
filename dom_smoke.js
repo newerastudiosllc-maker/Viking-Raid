@@ -1183,6 +1183,8 @@ check("invite links, result cards and problem reports build clean text", () => {
   const report = window.UI.reportText();
   if (report.indexOf("Viking Raid problem report") !== 0 || report.indexOf("Version: v") < 0 || report.indexOf("Platform: ") < 0 || report.indexOf("Play state: ") < 0 || report.indexOf("What happened:") < 0 || report.indexOf("Steps to repeat:") < 0) throw new Error("report text incomplete: " + report);
   if (!doc.getElementById("reportProblem")) throw new Error("Settings lacks the Report a Problem button");
+  const privacyLink = doc.getElementById("privacyLink");
+  if (!privacyLink || privacyLink.tagName !== "A" || privacyLink.getAttribute("href") !== "https://viking-raid-9aeiik.freebuff.site/privacy" || privacyLink.getAttribute("target") !== "_blank" || (privacyLink.getAttribute("rel") || "").indexOf("noopener") < 0) throw new Error("Settings lacks the Privacy Policy link to the hosted page");
 });
 
 check("Summary, Saga Chart and ? buttons open the leaderboard and legend, and Escape closes one at a time", () => {

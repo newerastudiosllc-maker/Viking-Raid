@@ -79,6 +79,11 @@ scripts.forEach(function (src) {
 });
 if (html.indexOf('id="guideOpen"') < 0) errors.push("index.html: missing Saga Guide button");
 if (html.indexOf('id="valhallaBox"') < 0) errors.push("index.html: missing Valhalla box");
+const privacyUrl = "https://viking-raid-9aeiik.freebuff.site/privacy";
+if (html.indexOf('id="privacyLink"') < 0) errors.push("index.html: missing Privacy Policy link");
+else if (html.indexOf('href="' + privacyUrl + '"') < 0) errors.push("index.html: Privacy Policy link must point to " + privacyUrl);
+if (!fs.existsSync(path.join(root, "privacy.html"))) errors.push("privacy.html: missing privacy policy page");
+if (read("scripts/build-web.js").indexOf('"privacy.html"') < 0) errors.push("scripts/build-web.js: INCLUDE must list privacy.html");
 
 // Device QA doc must state the current version and build.
 const qa = read("LAUNCH_DEVICE_QA.md");

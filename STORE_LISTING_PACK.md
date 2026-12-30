@@ -15,8 +15,10 @@ Verified facts in this repo (check them again before upload):
   (Firebase anonymous auth + Firestore).
 - Leaderboards: local Weekly Leaderboard with friend score codes. No worldwide
   board and no game server. Play Games is a plan only, not shipped.
-- Privacy policy: **not found in the repo and no hosted URL is set up.** This is
-  a release blocker. Write and host one before publish.
+- Privacy policy: hosted at `https://viking-raid-9aeiik.freebuff.site/privacy`
+  (source `privacy.html`; the host serves it at `/privacy`). The app links to
+  it from Settings → Help → Privacy Policy. Paste this URL in Play Console →
+  App content → Privacy policy.
 
 ## 1. Store listing text
 
@@ -109,8 +111,8 @@ features ship later.
 
 - Category: **Game → Role Playing** (or Game → Strategy, if you prefer)
 - Tags: idle, RPG, viking, clicker, incremental, fantasy
-- Contact email and website: use the New Era Studios LLC support address and
-  site. A privacy policy URL is required.
+- Contact email: `newerastudiosllc@gmail.com` (New Era Studios LLC)
+- Privacy policy URL: `https://viking-raid-9aeiik.freebuff.site/privacy`
 
 ## 2. Content rating and declarations
 
@@ -197,9 +199,10 @@ a Problem, larger tap targets, clearer copy feedback, and smaller fixes.
 - [ ] Store listing text pasted and character limits validated.
 - [ ] App name, icon, feature graphic, and at least 2 fresh phone screenshots
       uploaded. No 320px browser-check shots used as store screenshots.
-- [ ] Privacy policy written and hosted at a public URL. It covers local save,
-      optional Firebase cloud save, Google Play purchases, local reminders, no
-      ads/analytics, children's privacy, and a contact method.
+- [x] Privacy policy written and hosted at
+      `https://viking-raid-9aeiik.freebuff.site/privacy`. It covers local
+      saves, optional Firebase cloud sync, Google Play purchases, local
+      reminders, no ads/analytics, children's privacy, and a contact method.
 - [ ] Data safety form matches the release build (Case A or Case B).
 - [ ] Content rating questionnaire completed.
 - [ ] Ads declaration: no ads.

@@ -126,7 +126,7 @@ npx cap open android             # opens the project in Android Studio
 | 5.2 | 🔲 Upload first **AAB** | Play Console → app → Production → Create release | The `.aab` from 3.2 + signing | Enable **Play App Signing** when prompted (recommended). |
 | 5.3 | 🔲 **Content rating** questionnaire | Play Console → App content → Content rating | Answer ~10 questions (violence = cartoon/fantasy, no gambling/real money) | Yields an ESRB/PEGI/etc. rating. Required to publish. |
 | 5.4 | 🔲 **Data safety** form | Play Console → App content → Data safety | Default setup: **no data collected** (local saves; no ads SDK; no analytics). If you enable the optional cloud save (Firebase anonymous auth + Firestore), declare the saved game data and anonymous ID. | If you later add Firebase/analytics/ads, you MUST update this. |
-| 5.5 | 🔲 **Privacy Policy** URL 🔲 | Play Console → App content → Privacy Policy | A hosted privacy policy page (even a simple one) | Required. Host on your studio site / GitHub Pages. State: local-only saves, no account, no tracking (unless you add services). |
+| 5.5 | ✅ **Privacy Policy** hosted | Play Console → App content → Privacy Policy | Paste `https://viking-raid-9aeiik.freebuff.site/privacy` (source `privacy.html`; the host serves it at `/privacy`) | Required. The page covers local saves, optional cloud sync, no ads, no analytics, purchases, reminders, and contact. The app opens it from Settings → Help → Privacy Policy. Paste the URL in Play Console. |
 | 5.6 | 🔲 Target audience & content | Play Console → App content | 13+ typically | Declared ads/no-ads, app category. |
 | 5.7 | 🔲 Government / news app declarations | App content | "No" for both | Standard for a game. |
 | 5.8 | 🔲 Select "Default app" for store | Store settings | Confirm | — |
@@ -225,7 +225,7 @@ npm run build:web && npx cap sync android && npx cap open android
 - 💰 Pay the $25 Play developer fee & verify New Era Studios LLC (1.1–1.2)
 - 🔐 Create and safeguard the signing keystore (2.1–2.2)
 - 📸 Capture real-device screenshots (4.2)
-- 📄 Write/host the Privacy Policy (5.5)
+- 📄 Paste the hosted Privacy Policy URL in Play Console (5.5)
 - ☁️ Create the Firebase / Play Games Services projects and paste their keys (Phase 7)
 - 💳 Complete the payments profile and create the `yields_x3` in-app product (5.9–5.10)
 - 🧪 Run the manual Play sandbox purchase test on a device (5.11a)
