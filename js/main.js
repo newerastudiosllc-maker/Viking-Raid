@@ -13,7 +13,10 @@
   let lastRenderAt = 0;
   let autoTapAcc = 0;
 
+  let booted = false;
   function boot() {
+    if (booted) return;
+    booted = true;
     canvas = document.getElementById("stage");
     Render.init(canvas);
     UI.init();
@@ -36,6 +39,7 @@
     wireEvents();
     Sys.dailyLogin();
     UI.setTab("raid");
+    if (UI.prepareInvite) UI.prepareInvite();
     UI.refreshHero();
     UI.refreshSaga();
     UI.applyComfort();
@@ -169,6 +173,16 @@
     G.on("rivalDuelWon", function (d) {
       if (!d || !d.rival) return;
       UI.toast("🏆 Duel won! +🔮" + d.runes + " runes · " + d.rival.name + ': "' + d.line + '"', 3800);
+    });
+    G.on("eventBoss", function (d) {
+      if (!d || !d.def) return;
+      UI.toast("🐉 Weekly event boss: " + d.def.name + " — " + d.def.ruleName + ": " + d.def.ruleDesc, 4000);
+    });
+    G.on("eventBossWon", function (d) {
+      if (!d) return;
+      UI.toast("🏆 " + (d.def ? d.def.name : "Weekly event boss") + " felled! +" + Render.formatNum(d.gold) + " 🪙 · +" + d.runes + " 🔮" +
+        (d.item ? " · " + d.item.name : ""), 4400);
+      if (G.state.settings.haptics && navigator.vibrate) navigator.vibrate([40, 30, 60]);
     });
     G.on("bossBlocked", function (d) {
       if (window.Render && Render.swingEnemy) Render.swingEnemy();

@@ -31,7 +31,7 @@ Legend: ✅ already done in this repo · 🔲 your action · 💰 may cost money
 | Valhalla Ascension meta-prestige (Marks + 5 permanent godly boons) | ✅ |
 | Rolling save backup + recovery + export reminder | ✅ |
 | Optional cloud save sync (sync codes; needs your Firebase project) | ✅ |
-| Local reminders (daily quests, Rune Storm, Away Report) via Capacitor Local Notifications | ✅ |
+| Local reminders (daily quests, Rune Storm, Weekly Challenge final day, Away Report) via Capacitor Local Notifications | ✅ |
 | Reminder note | ℹ️ Android repeats while the app is closed. Web reminders only fire while the page or installed app stays open. |
 | Cloud safety note | ℹ️ Codes link only after a confirmed download or successful upload. Auto-upload pauses when a newer cloud save exists. Erase All Progress unlinks this device but keeps the cloud copy. |
 | Accessibility: Reduce Motion, Battery Saver, haptics toggle, rarity glyphs | ✅ |
@@ -41,7 +41,9 @@ Legend: ✅ already done in this repo · 🔲 your action · 💰 may cost money
 | "New version ready" reload notice when the offline cache updates | ✅ |
 | Returning-player catch-up (welcome-back boost, Mimir's Vigil offline cap boon, weekly streak repair) | ✅ |
 | Weekly Saga Challenge (deterministic seed, shareable score code) | ✅ |
-| Weekly Leaderboard (named board of up to 10 friend rivals, names, past weeks, all-time best, copy code, live rival target, Summary/Saga Chart links, locked Saga card hint; no server) | ✅ |
+| Weekly Leaderboard (named board of up to 10 friend rivals, 3 weekly House rivals, last week recap, past weeks, all-time best, copy code, share card PNG, invite link and invite QR, live rival target, Summary/Saga Chart links, locked Saga card hint; no server; Android uses invite text and a score-code QR when `CONFIG.INVITE_BASE_URL` is empty) | ✅ |
+| Weekly event boss (Saga Chart, Region 2+, 4 rotating bosses, weekly rule, boss mechanics, one reward per UTC week, retry after retreat) + QR invite and cloud sync code QR | ✅ |
+| Report a Problem (copies version, device and play details from Settings → Help) | ✅ |
 | Guided first-week Saga Path (8 chapters, rewards, staged reveals) | ✅ |
 | Real offline raids + Away Goals (Gold/Depth/Loot) with report timeline | ✅ |
 | Boss heavy-strike tell + tap-to-brace / Shield Wall block + stagger | ✅ |
@@ -50,8 +52,9 @@ Legend: ✅ already done in this repo · 🔲 your action · 💰 may cost money
 | Optimized WebP runtime art (~1.6 MB vs ~27 MB PNG) | ✅ |
 | Automated balance bot (`npm run balance`) — plays to region 12 using abilities, enchanting, prestige, and Valhalla | ✅ |
 | Odin's Shrine purchase safety (repeat purchase IDs ignored, missing ID refused, one Play action at a time, Restore Retry, Play price with Retry, automatic Restore) | ✅ |
-| Tests (`npm test` → 664 checks: 545 logic + 119 DOM, 0 errors) | ✅ |
-| Browser check (`npm run browser:check`) — Weekly Leaderboard and Icon Legend in a real browser, Escape/focus, large text, 412px phone, offline reload, page error/console/404 watch, Odin's Shrine web checks and fake Google Play purchase outcomes; 32 screenshots; CI builds `www` and runs it with `--root www` | ✅ |
+| Tests (`npm test` → 713 checks: 588 logic + 125 DOM, 0 errors) | ✅ |
+| Browser check (`npm run browser:check`) — Weekly Leaderboard (house rivals, recap, share card, invite link, invite QR, live bar), weekly event boss card, Icon Legend, Report a Problem, Escape/focus, large text, 412px phone, offline reload, page error/console/404 watch, Odin's Shrine web checks and fake Google Play purchase outcomes; 34 screenshots; CI builds `www` and runs it with `--root www` | ✅ |
+| Launch docs: `LAUNCH_DEVICE_QA.md`, `STORE_LISTING_PACK.md`, `LOCALIZATION_PLAN.md`, `PLAY_GAMES_LEADERBOARD_PLAN.md` | ✅ |
 | Android purchase ID unit tests (3 JUnit tests in `PlayBillingPluginTest`; see 5.11a) | ✅ |
 | Balance gate in CI (`npm run balance -- --strict`) | ✅ |
 
@@ -140,7 +143,7 @@ Before the device pass, run the local checks: `npm test`, `npm run browser:check
 - **Repeat purchase safety:** granted purchase IDs are saved with the game (newest 100). A repeat `purchased` notice with the same ID is ignored. A notice with no ID is refused with "Purchase failed: Google Play did not return a purchase ID." The order ID, or the purchase token when the order ID is missing, is the purchase ID. Saved IDs survive reloads, save merges, cloud sync, and Erase All Progress.
 - **Blocked overlap:** Buy, Restore Purchase, and the automatic check block each other. While the other action runs, buttons show `Opening Google Play…` or `Checking Google Play…` and are disabled.
 - **Restore Retry:** a failed check while the blessing is off shows "Could not check Google Play purchases: … Tap Retry to try again.", Retry, and a disabled buy button. A failed check never ends a running blessing.
-- **Browser and fake Play checks:** `npm run browser:check` covers the Weekly Leaderboard, Icon Legend, Escape/focus, large text, a 412px phone, offline reload, page errors and failed requests, plus Odin's Shrine with a fake Play plugin (Play price load and Retry, buy and buy again, Restore, repeat purchase IDs before and after reload, token and order ID fallbacks, missing ID refusal, checkout start failure, purchase error, cancel, pending, pending confirmation, Restore-returned pending, blocked overlap, automatic Restore, Restore failure and Retry, and price failure). It writes 32 screenshots. CI runs the same check on the built `www` copy.
+- **Browser and fake Play checks:** `npm run browser:check` covers the Weekly Leaderboard (including the invite QR), the weekly event boss card on the Saga Chart, Icon Legend, Escape/focus, large text, a 412px phone, offline reload, page errors and failed requests, plus Odin's Shrine with a fake Play plugin (Play price load and Retry, buy and buy again, Restore, repeat purchase IDs before and after reload, token and order ID fallbacks, missing ID refusal, checkout start failure, purchase error, cancel, pending, pending confirmation, Restore-returned pending, blocked overlap, automatic Restore, Restore failure and Retry, and price failure). It writes 34 screenshots. CI runs the same check on the built `www` copy.
 
 **Setup**
 

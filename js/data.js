@@ -489,6 +489,23 @@
     ],
     RIVAL_BY_ID: {},
 
+    // --- Weekly event bosses: one returns each UTC week ----------------
+    EVENT_BOSSES: [
+      { id: "ymir", name: "Ymir the Frostbound", icon: "❄️", ruleName: "Frozen Hide",
+        ruleDesc: "40% more health than a normal event boss.", hpMult: 1.4, dpsMult: 1.0, goldMult: 1.0,
+        blurb: "A giant of ancient ice. His frozen hide shrugs off axes." },
+      { id: "jormun", name: "Jörmun the Tide-Wyrm", icon: "🐍", ruleName: "Tidal Fury",
+        ruleDesc: "Strikes 30% harder than a normal event boss.", hpMult: 1.0, dpsMult: 1.3, goldMult: 1.0,
+        blurb: "He rises with the spring tide and crushes hulls for sport." },
+      { id: "logi", name: "Logi the Ember-Jarl", icon: "🔥", ruleName: "Ember Hoard",
+        ruleDesc: "Pays 50% more gold. Hits 15% harder.", hpMult: 0.9, dpsMult: 1.15, goldMult: 1.5,
+        blurb: "His hall burns gold. His axe burns hotter." },
+      { id: "skadi", name: "Skadi of the Long Winter", icon: "🏹", ruleName: "Winter's Mark",
+        ruleDesc: "Tougher, stronger, and a richer prize.", hpMult: 1.15, dpsMult: 1.2, goldMult: 1.2,
+        blurb: "She hunts by moonlight. No longship escapes her arrow." },
+    ],
+    EVENT_BOSS_BY_ID: {},
+
     // --- Unique relics: rare named drops with one special rule -------
     UNIQUE_RELICS: [
       { id: "fenrir_fang",  name: "Fenrir's Fang",      icon: "🐺", power: "bossDmg",      powerText: "Deals +15% damage to Boss Lairs.",            minRegion: 0 },
@@ -653,6 +670,8 @@
 
     // --- What's New: shown once to returning players after an update ---
     WHATS_NEW: [
+      { icon: "🐉", title: "Weekly event boss and QR codes", text: "From Region 2, the Saga Chart offers a weekly event boss: Ymir, Jörmun, Logi or Skadi, with a new rule each UTC week. Win once a week for bonus gold, runes and a rare item. A retreat lets you try again. The Weekly Leaderboard now has a QR button (invite link on web, score code on Android when no public game URL is set), and Cloud Save has a Show Sync QR button." },
+      { icon: "🏠", title: "House rivals, recap and share card", text: "Three House rivals now race every week, even with no friend codes. The Weekly Leaderboard shows last week's rank and passed rivals, a Share card PNG button and a Copy invite link button. Settings → Help has Report a Problem. Reminders now include a Sunday weekly challenge notice." },
       { icon: "🥇", title: "Weekly Leaderboard", text: "The Saga tab card is now labeled Weekly Leaderboard. It shows your best Weekly Challenge run, past weeks and a ranked board of friend rivals (names and up to 10 codes). Copy your score code, or open it from Summary and Settings → Help. There is no worldwide leaderboard." },
       { icon: "❓", title: "Icon Legend", text: "Settings → Help → Icon Legend explains the key icons: top bar, HUD row, buttons, Saga Chart, village modifiers, Rune Storms, routes, specialists and battle abilities. Open it from Summary, Odin's Shrine and the Weekly Leaderboard too." },
       { icon: "⚡", title: "Odin's Favor — 24h ×3 Yields", text: "Tap ⚡ in the top bar to open Odin's Shrine. $0.99 gives 24 hours of ×3 gold, XP and runes from raids, caches, chests, duels and offline hauls. Buy again to add 24 more hours. Weekly Challenge runs stay ×1." },
@@ -734,6 +753,7 @@
   DATA.OATHS.forEach((o) => (DATA.OATH_BY_ID[o.id] = o));
   DATA.AWAY_GOALS.forEach((g) => (DATA.AWAY_GOAL_BY_ID[g.id] = g));
   DATA.RIVALS.forEach((r) => (DATA.RIVAL_BY_ID[r.id] = r));
+  DATA.EVENT_BOSSES.forEach((b) => (DATA.EVENT_BOSS_BY_ID[b.id] = b));
   DATA.UNIQUE_RELICS.forEach((u) => (DATA.UNIQUE_BY_ID[u.id] = u));
   DATA.GEAR_SETS.forEach((g) => (DATA.GEAR_SET_BY_ID[g.id] = g));
   DATA.SKINS.forEach((k) => (DATA.SKIN_BY_ID[k.id] = k));

@@ -174,7 +174,7 @@
     const s = G.state;
     if (!s || G.challengeActive) return false;
     const v = G.village;
-    if (!v || v.isBoss || v.isDuel) return false;
+    if (!v || v.isBoss || v.isDuel || v.isEvent) return false;
     if ((s.region || 0) < 1) return false;
     return !s.rival || s.rival.duelRegion !== s.region;
   };
@@ -198,6 +198,76 @@
     G.village = v;
     if (global.Render && global.Render.resetCombat) global.Render.resetCombat();
     G.emit("rivalDuel", { rival: r, rule: rule, region: s.region });
+    return true;
+  };
+  // --- Weekly event boss: one limited-time fight per UTC week ---------
+  function eventWeekNumber(week) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(week || ""));
+    if (!m) return null;
+    const t = Date.UTC(+m[1], +m[2] - 1, +m[3]);
+    return isFinite(t) ? Math.floor(t / 604800000) : null;
+  }
+  Sys.eventBossDef = function (week) {
+    const list = DATA.EVENT_BOSSES || [];
+    if (!list.length) return null;
+    const wk = week || State.weekKey();
+    const n = eventWeekNumber(wk);
+    let idx;
+    if (n != null) {
+      idx = ((n % list.length) + list.length) % list.length;
+    } else {
+      idx = ((State.weekSeed ? State.weekSeed(wk) : 0) >>> 0) % list.length;
+    }
+    return list[idx];
+  };
+  Sys.eventBossDefeated = function (state, week) {
+    const s = state || G.state;
+    if (!s) return false;
+    const wk = week || State.weekKey();
+    return !!(s.eventBoss && s.eventBoss.week === wk && s.eventBoss.defeated);
+  };
+  Sys.eventBossActive = function () {
+    return !!(G.village && G.village.isEvent);
+  };
+  Sys.eventBossReady = function () {
+    const s = G.state;
+    if (!s || G.challengeActive) return false;
+    const v = G.village;
+    if (!v || v.isBoss || v.isDuel || v.isEvent) return false;
+    if ((s.region || 0) < (CONFIG.EVENT_BOSS_UNLOCK_REGION || 0)) return false;
+    return !Sys.eventBossDefeated(s);
+  };
+  Sys.startEventBoss = function () {
+    if (!Sys.eventBossReady()) return false;
+    const s = G.state;
+    const def = Sys.eventBossDef();
+    if (!def) return false;
+    // Neutral event-boss stats: no hidden village modifier and no route multiplier.
+    const region = s.region;
+    const week = State.weekKey();
+    const maxHp = Math.round(F.villageHp(region, CONFIG.BOSS_INDEX) * CONFIG.EVENT_BOSS_HP_MULT * (def.hpMult || 1));
+    const v = {
+      region: region,
+      index: s.villageIndex,
+      name: def.name,
+      isBoss: true,
+      isEvent: true,
+      type: { name: "Event", word: "Lair", hp: 1, gold: 1 },
+      mod: { id: "event", name: def.ruleName, gold: 1, xp: 1, dps: 1 },
+      route: "calm",
+      maxHp: maxHp,
+      hp: maxHp,
+      gold: F.villageGold(region, CONFIG.BOSS_INDEX) * (def.goldMult || 1),
+      xp: Math.ceil(F.villageXp(region, CONFIG.BOSS_INDEX) * CONFIG.EVENT_BOSS_XP_MULT),
+      dps: F.villageDps(region, CONFIG.BOSS_INDEX) * CONFIG.EVENT_BOSS_DPS_MULT * (def.dpsMult || 1),
+      stagger: 0, staggered: false, fury: false, hitFlash: 0, wobble: 0,
+      tell: 0, tellCd: CONFIG.BOSS_TELL_INTERVAL_S, braced: false,
+      eventDef: def, eventWeek: week,
+    };
+    G.village = v;
+    if (global.Render && global.Render.resetCombat) global.Render.resetCombat();
+    if (G.runtime) G.runtime.bossBanner = 1.5;
+    G.emit("eventBoss", { def: def, region: region, week: week });
     return true;
   };
   Sys.addChronicle = function (text, now) {
@@ -366,6 +436,7 @@
       if (rng() < chance) tier++; else break;
     }
     tier = Math.min(DATA.RARITY.length - 1, tier + Math.floor(opts.rarityBonus || 0));
+    if (typeof opts.minRarity === "number") tier = Math.max(tier, Math.min(DATA.RARITY.length - 1, Math.floor(opts.minRarity)));
     const R = DATA.RARITY[tier];
     // distinct affixes
     const pool = DATA.AFFIXES.slice();
@@ -1242,6 +1313,44 @@
     return true;
   }
 
+  function clearEventBoss(v, goldGain, xpGain) {
+    const s = G.state;
+    const rt = G.runtime;
+    // Use the boss that was on screen at the start, even if the UTC week rolled over.
+    const def = v.eventDef || Sys.eventBossDef(v.eventWeek) || { name: v.name, ruleName: "Event Boss" };
+    const week = v.eventWeek || State.weekKey();
+    let bonusGold = 0, runes = 0, item = null;
+    const firstWin = !Sys.eventBossDefeated(s, week);
+    if (firstWin) {
+      const ym = Sys.yieldMult();
+      const wb = Sys.welcomeBoostMult();
+      const storm = Sys.activeStorm();
+      const fx = oathFx();
+      const baseGold = F.villageGold(v.region, CONFIG.BOSS_INDEX);
+      bonusGold = Math.ceil(baseGold * CONFIG.EVENT_BOSS_GOLD_FACTOR * G.derived.goldMult * (fx.goldMult || 1) * (storm ? storm.gold : 1) * wb * ym * (def.goldMult || 1));
+      runes = Math.ceil((CONFIG.EVENT_BOSS_RUNES_BASE + Math.min(20, v.region) * CONFIG.EVENT_BOSS_RUNES_REGION) * ym);
+      s.gold += bonusGold;
+      s.totals.goldEarned += bonusGold;
+      s.loot.runes += runes;
+      s.loot.totalRunes += runes;
+      s.eventBoss = { week: week, defeated: true };
+      s.totals.eventBosses = (s.totals.eventBosses || 0) + 1;
+      item = Sys.genItem ? Sys.genItem(v.region, { rarityBonus: CONFIG.LOOT_BOSS_RARITY_BONUS, minRarity: CONFIG.EVENT_BOSS_MIN_RARITY }) : null;
+      if (item) { Sys._addItem(item); G.emit("drop", item); }
+      Sys.addChronicle("Felled the weekly event boss " + def.name + " (Region " + (v.region + 1) + ")");
+    }
+    if (rt) {
+      rt.hitstop = Math.max(rt.hitstop, CONFIG.HITSTOP_BOSS_MS / 1000);
+      rt.flash = 0.55;
+    }
+    Sys.daily("gold", goldGain + bonusGold);
+    G.emit("clear", { gold: goldGain + bonusGold, xp: xpGain, boss: false, name: v.name });
+    G.emit("eventBossWon", { def: def, first: firstWin, gold: bonusGold, runes: runes, item: item, region: v.region, week: week });
+    Sys.checkLevel();
+    Sys.setVillage(v.region, v.index);
+    return true;
+  }
+
   Sys.clearVillage = function () {
     const s = G.state;
     const v = G.village;
@@ -1265,6 +1374,8 @@
 
     // Rival Jarl duel: pays a duel bounty and returns to the same village.
     if (v.isDuel) return clearRivalDuel(v, goldGain, xpGain);
+    // Weekly event boss: one reward per week, then returns to the same village.
+    if (v.isEvent) return clearEventBoss(v, goldGain, xpGain);
 
     if (wasBoss) s.totals.bosses++;
 
@@ -1562,6 +1673,12 @@
     // A retreat costs the warband a share of its specialists.
     const lostUnits = Sys.loseUnitsFraction(CONFIG.UNIT_LOSS_PER_RETREAT);
     const dv = G.village;
+    if (dv && dv.isEvent) {
+      // The weekly boss keeps its post until the week ends. You can try again.
+      Sys.setVillage(dv.region, dv.index);
+      G.emit("retreat", { lost: lostUnits.length });
+      return;
+    }
     if (dv && dv.isDuel) {
       // The ambush is spent for this region; the village you left waits again.
       if (!s.rival) s.rival = { id: "hrafn", defeats: 0, duelWins: 0, duelRegion: -1 };

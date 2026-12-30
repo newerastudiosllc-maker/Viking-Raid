@@ -250,6 +250,7 @@
       <div class="map-legend">
         <span>⚔ village</span><span>💰 treasure cache</span><span>☠ boss lair</span><span>🌫 uncharted</span>
       </div>
+      <button id="mapEvent" class="btn-ghost duel-btn event-btn" style="display:none"></button>
       <button id="mapDuel" class="btn-ghost duel-btn" style="display:none"></button>
       <button id="mapClose" class="btn-primary">Back to the Raid</button>
     </div>
@@ -378,6 +379,7 @@
       <h3>Help</h3>
       <button id="leaderboardOpen" class="btn-ghost help-link">🥇 Weekly Leaderboard</button>
       <button id="legendOpen" class="btn-ghost help-link">❓ Icon Legend</button>
+      <button id="reportProblem" class="btn-ghost help-link">🛠 Report a Problem</button>
       <h3>Display &amp; Feel</h3>
       <button id="setSfx" class="toggle">🔊 Sound</button>
       <button id="setMusic" class="toggle">🎵 Music</button>
@@ -417,6 +419,10 @@
         <button id="cloudDownload" class="btn-ghost">⬇ Download</button>
         <button id="cloudNewCode" class="btn-ghost">✨ New Code</button>
       </div>
+      <div class="set-row">
+        <button id="cloudQr" class="btn-ghost">🔳 Show Sync QR</button>
+      </div>
+      <div id="cloudQrBox" class="qr-panel" style="display:none"></div>
       <div class="cloud-note">Optional. Use the same code on two devices to sync progress. Needs internet and your Firebase setup.</div>
       </div>
       <h3>Updates</h3>
@@ -451,6 +457,7 @@
       <h3 class="sub-head">This week's best</h3>
       <div id="challengeStats" class="saga-stats challenge-stats"></div>
       <div id="challengeAllTime" class="challenge-alltime"></div>
+      <div id="challengeRecap" class="challenge-recap" style="display:none"></div>
       <h3 class="sub-head">Your board</h3>
       <div id="challengeBoard" class="challenge-board"></div>
       <div id="challengeRace" class="challenge-race"></div>
@@ -466,6 +473,7 @@
       </div>
       <div id="rivalNote" class="rival-note"></div>
       <div id="challengeCodeBox" class="challenge-code" style="display:none"></div>
+      <div id="challengeQrBox" class="qr-panel" style="display:none"></div>
       <button id="challengeGo" class="btn-primary">Start This Week's Challenge</button>
       <button id="challengeShare" class="btn-ghost challenge-share" style="display:none">📤 Share Score Code</button>
       <button id="challengeClose" class="btn-primary">Close</button>
@@ -500,6 +508,7 @@
   <script src="js/audio.js"></script>
   <script src="js/notify.js"></script>
   <script src="js/cloud.js"></script>
+  <script src="js/qr.js"></script>
   <script src="js/ui.js"></script>
   <script src="js/back.js"></script>
   <script src="js/update.js"></script>

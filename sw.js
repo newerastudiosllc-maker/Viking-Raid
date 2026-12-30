@@ -2,7 +2,7 @@
    VIKING RAID — service worker (offline app shell)
    New Era Studios LLC
    ============================================================ */
-const CACHE = "viking-raid-v34";
+const CACHE = "viking-raid-v36";
 const SHELL = [
   "./",
   "./index.html",
@@ -17,6 +17,7 @@ const SHELL = [
   "./js/audio.js",
   "./js/notify.js",
   "./js/cloud.js",
+  "./js/qr.js",
   "./js/ui.js",
   "./js/back.js",
   "./js/update.js",

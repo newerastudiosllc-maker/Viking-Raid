@@ -8,6 +8,8 @@
      screenshots/icon_legend_world.png
      screenshots/weekly_leaderboard.png
      screenshots/weekly_leaderboard_history.png
+     screenshots/weekly_leaderboard_qr.png
+     screenshots/weekly_event_boss.png
 
    Every page is watched for page errors, console errors, failed requests and
    HTTP 4xx/5xx responses. The offline reload check pauses its watch while the
@@ -17,6 +19,7 @@
 */
 "use strict";
 
+const fs = require("fs");
 const {
   VIEWPORT,
   SHOTS,
@@ -160,6 +163,7 @@ async function runUiChecks(browser, targetUrl) {
       const wk = State.weekKey();
       State.clearChallengeRival(wk);
       State.recordChallengeBest("2020-01-06", { highestRegion: 0, villageIndex: 3, level: 4, raids: 2 });
+      State.recordChallengeBest(State.prevWeek(wk), { highestRegion: 1, villageIndex: 0, level: 6, raids: 3 });
       State.recordChallengeBest(wk, { highestRegion: 2, villageIndex: 4, level: 12, raids: 6, bosses: 1 });
       State.setChallengeRival(wk, State.challengeCode({ highestRegion: 3, villageIndex: 0, level: 8 }, wk), "");
       State.setChallengeRival(wk, State.challengeCode({ highestRegion: 1, villageIndex: 2, level: 5 }, wk), "Astrid");
@@ -240,15 +244,22 @@ async function runUiChecks(browser, targetUrl) {
     await nextPaint(page);
     const board = await page.evaluate(BOARD_INFO_EXPR);
     assert(board.shown, "Weekly Leaderboard did not open from Settings");
-    assert(board.rows.length === 3, "board should hold 3 rows, got " + board.rows.length);
-    assert(board.rows[0].name === "Friend" && board.rows[0].text.indexOf("Region 4") >= 0, "top rival row wrong: " + JSON.stringify(board.rows[0]));
-    assert(board.rows[1].you && board.rows[1].name === "You" && board.rows[1].text.indexOf("Region 3") >= 0, "You row wrong: " + JSON.stringify(board.rows[1]));
-    assert(board.rows[2].name === "Astrid" && board.rows[2].text.indexOf("Region 2") >= 0, "Astrid row wrong: " + JSON.stringify(board.rows[2]));
+    assert(board.rows.length === 6, "board should hold 6 rows (You, 2 friends, 3 house), got " + board.rows.length);
+    const friendRows = board.rows.filter(function (r) { return !r.you && r.name.indexOf("House ") !== 0; });
+    const houseRows = board.rows.filter(function (r) { return r.name.indexOf("House ") === 0; });
+    const youRow = board.rows.filter(function (r) { return r.you; })[0];
+    assert(friendRows.length === 2, "board should hold 2 friend rows, got " + friendRows.length);
+    assert(friendRows[0].name === "Friend" && friendRows[0].text.indexOf("Region 4") >= 0, "top rival row wrong: " + JSON.stringify(friendRows[0]));
+    assert(youRow && youRow.name === "You" && youRow.text.indexOf("Region 3") >= 0, "You row wrong: " + JSON.stringify(youRow));
+    assert(friendRows[1].name === "Astrid" && friendRows[1].text.indexOf("Region 2") >= 0, "Astrid row wrong: " + JSON.stringify(friendRows[1]));
+    assert(houseRows.length === 3 && houseRows.every(function (r) { return r.code.indexOf("House rival") >= 0; }), "house rival rows wrong: " + JSON.stringify(houseRows));
     assert(board.summary.indexOf("no worldwide leaderboard") >= 0, "summary lacks the no worldwide leaderboard note");
     assert(board.summary.indexOf("friend rivals") >= 0, "summary lacks friend rivals");
     assert(board.allTime.indexOf("All-time best") >= 0 && board.allTime.indexOf("Region 3") >= 0, "all-time best missing: " + board.allTime);
     assert(board.history.indexOf("Past weeks") >= 0 && board.history.indexOf("Jan 6, 2020") >= 0, "past weeks missing: " + board.history);
-    assert(board.codeBox.indexOf("Copy code") >= 0, "copy code button missing");
+    const recapText = await page.textContent("#challengeRecap");
+    assert(recapText.indexOf("Last week") >= 0 && recapText.indexOf("rank #") >= 0 && recapText.indexOf("passed") >= 0, "last week recap missing: " + recapText);
+    assert(board.codeBox.indexOf("Copy code") >= 0 && board.codeBox.indexOf("Share card") >= 0 && board.codeBox.indexOf("Copy invite link") >= 0 && board.codeBox.indexOf("QR") >= 0, "code box buttons missing: " + board.codeBox);
     assert(board.legendBtn, "leaderboard legend button missing");
     assert(board.focusInside, "focus did not move into the leaderboard");
     assert(!board.hOverflow && board.cardFits, "leaderboard overflows the 320px screen");
@@ -286,6 +297,82 @@ async function runUiChecks(browser, targetUrl) {
       assert(toastNow.indexOf(bestCode) >= 0,
         "copy code button copied " + JSON.stringify(copied) + " and the toast says " + JSON.stringify(toastNow));
     }
+    // Invite link copies a URL with the score code.
+    await page.click("#challengeInvite");
+    let inviteCopied = "";
+    for (let i = 0; i < 12; i++) {
+      inviteCopied = await page.evaluate(() => (navigator.clipboard && navigator.clipboard.readText)
+        ? navigator.clipboard.readText().catch(() => "") : "");
+      if (inviteCopied.indexOf("rival=" + encodeURIComponent(bestCode)) >= 0) break;
+      await page.waitForTimeout(100);
+    }
+    if (inviteCopied.indexOf("rival=" + encodeURIComponent(bestCode)) < 0) {
+      const inviteToast = await page.textContent("#toast");
+      assert(inviteToast.indexOf("rival=" + encodeURIComponent(bestCode)) >= 0,
+        "invite link button copied " + JSON.stringify(inviteCopied) + " and the toast says " + JSON.stringify(inviteToast));
+    }
+    // Invite QR opens an offline SVG code that fits the 320px screen, then closes again.
+    await page.click("#challengeQr");
+    await page.waitForSelector("#challengeQrBox svg", { timeout: 3000 });
+    await nextPaint(page);
+    const qrInfo = await page.evaluate(() => {
+      const box = document.getElementById("challengeQrBox");
+      const svg = box ? box.querySelector("svg") : null;
+      const card = document.querySelector("#modalChallenge .modal-card");
+      const br = box ? box.getBoundingClientRect() : null;
+      const sr = svg ? svg.getBoundingClientRect() : null;
+      return {
+        shown: !!(box && getComputedStyle(box).display !== "none"),
+        caption: box ? box.textContent : "",
+        viewBox: svg ? svg.getAttribute("viewBox") : "",
+        svgW: sr ? Math.round(sr.width) : 0,
+        svgH: sr ? Math.round(sr.height) : 0,
+        fits: !!(br && br.left >= -1 && br.right <= innerWidth + 1),
+        overflow: !!(card && card.scrollWidth > card.clientWidth + 1),
+      };
+    });
+    assert(qrInfo.shown && qrInfo.svgW >= 120 && qrInfo.svgH >= 120, "invite QR did not render at a readable size: " + JSON.stringify(qrInfo));
+    assert(qrInfo.viewBox.indexOf("0 0 ") === 0 && qrInfo.caption.indexOf("Scan to open Viking Raid") >= 0,
+      "invite QR lacks its viewBox or caption: " + JSON.stringify(qrInfo));
+    assert(qrInfo.fits && !qrInfo.overflow, "invite QR overflows the 320px screen: " + JSON.stringify(qrInfo));
+    await page.waitForTimeout(200);
+    await takeScreenshot(page, SHOTS.ui.leaderboardQr);
+    await page.click("#challengeQr");
+    const qrHidden = await page.evaluate(() => {
+      const box = document.getElementById("challengeQrBox");
+      return !!box && box.style.display === "none" && !box.querySelector("svg");
+    });
+    assert(qrHidden, "invite QR panel did not close on second tap");
+    // Result card downloads a PNG picture.
+    const downloadPromise = page.waitForEvent("download", { timeout: 6000 }).catch(() => null);
+    await page.click("#challengeCard");
+    const cardDownload = await downloadPromise;
+    assert(cardDownload && cardDownload.suggestedFilename() === "viking-raid-weekly.png",
+      "result card did not download a PNG: " + (cardDownload && cardDownload.suggestedFilename()));
+    if (cardDownload) {
+      const cardPath = await cardDownload.path();
+      assert(cardPath && fs.statSync(cardPath).size > 1000, "result card PNG is empty");
+    }
+    // On the Android app with no file share, Share card falls back to the score code, not a silent blob download.
+    await page.evaluate(() => {
+      window.__origCap = window.Capacitor;
+      window.Capacitor = { isNativePlatform: function () { return true; } };
+      window.__anchorClicks = 0;
+      window.__origAnchorClick = HTMLAnchorElement.prototype.click;
+      HTMLAnchorElement.prototype.click = function () { window.__anchorClicks++; return window.__origAnchorClick.apply(this, arguments); };
+    });
+    await page.click("#challengeCard");
+    await page.waitForFunction(() => document.getElementById("toast").textContent.indexOf("Score code") >= 0, null, { timeout: 4000 });
+    const nativeCard = await page.evaluate(() => ({ clicks: window.__anchorClicks, toast: document.getElementById("toast").textContent }));
+    assert(nativeCard.clicks === 0, "Android card fallback tried a blob download: " + JSON.stringify(nativeCard));
+    assert(nativeCard.toast.indexOf("Score code") >= 0 && nativeCard.toast.indexOf("saved as a PNG") < 0, "Android card fallback toast wrong: " + nativeCard.toast);
+    await page.evaluate(() => {
+      if (window.__origCap === undefined) { try { delete window.Capacitor; } catch (e) {} } else window.Capacitor = window.__origCap;
+      delete window.__origCap;
+      HTMLAnchorElement.prototype.click = window.__origAnchorClick;
+      delete window.__origAnchorClick;
+      delete window.__anchorClicks;
+    });
     // A rejected clipboard write must not report success.
     await page.evaluate(() => {
       Object.defineProperty(navigator.clipboard, "writeText", {
@@ -309,23 +396,24 @@ async function runUiChecks(browser, targetUrl) {
     await page.fill("#rivalName", "Bjorn");
     await page.fill("#rivalCode", newCode);
     await page.click("#rivalSet");
-    await page.waitForFunction(() => document.querySelectorAll("#challengeBoard .board-row").length === 4);
+    await page.waitForFunction(() => document.querySelectorAll("#challengeBoard .board-row").length === 7);
     const board2 = await page.evaluate(BOARD_INFO_EXPR);
-    assert(board2.rows[3].name === "Bjorn" && board2.rows[3].text.indexOf("Region 1") >= 0, "new rival row wrong: " + JSON.stringify(board2.rows));
+    const bjornRow = board2.rows.filter(function (r) { return r.name === "Bjorn"; })[0];
+    assert(bjornRow && bjornRow.text.indexOf("Region 1") >= 0, "new rival row wrong: " + JSON.stringify(board2.rows));
     assert((await page.inputValue("#rivalName")) === "", "name input not cleared after adding a rival");
     await page.evaluate(() => {
       const row = Array.prototype.slice.call(document.querySelectorAll("#challengeBoard .board-row"))
         .find(function (r) { return r.textContent.indexOf("Astrid") >= 0; });
       if (row) row.querySelector("[data-rival-remove]").click();
     });
-    await page.waitForFunction(() => document.querySelectorAll("#challengeBoard .board-row").length === 3);
+    await page.waitForFunction(() => document.querySelectorAll("#challengeBoard .board-row").length === 6);
     await page.evaluate(() => {
       const hist = document.getElementById("challengeHistory");
       if (hist) hist.scrollIntoView({ block: "center" });
     });
     await page.waitForTimeout(300);
     await takeScreenshot(page, SHOTS.ui.leaderboardHistory);
-    console.log("PASS Weekly Leaderboard in browser (ranked board, names, past weeks, all-time, copy, add, remove) -> " + SHOTS.ui.leaderboard + ", " + SHOTS.ui.leaderboardHistory);
+    console.log("PASS Weekly Leaderboard in browser (house rivals, recap, ranked board, names, past weeks, all-time, copy, share card, invite link, add, remove) -> " + SHOTS.ui.leaderboard + ", " + SHOTS.ui.leaderboardHistory);
 
     await page.keyboard.press("Escape");
     await page.waitForFunction(() => !document.getElementById("modalChallenge").classList.contains("show"));
@@ -445,6 +533,23 @@ async function runUiChecks(browser, targetUrl) {
     await nextPaint(page);
     console.log("PASS Active challenge (compact rival bar, Passed mark, live row code at 320px)");
 
+    // 7c. Report a Problem copies build, device and play details.
+    await page.click("#menuBtn");
+    await page.waitForSelector("#modalSettings.show");
+    await page.click("#reportProblem");
+    await page.waitForFunction(() => document.getElementById("toast").textContent.indexOf("Problem report copied") >= 0, null, { timeout: 4000 });
+    let reportTxt = "";
+    for (let i = 0; i < 10; i++) {
+      reportTxt = await page.evaluate(() => (navigator.clipboard && navigator.clipboard.readText) ? navigator.clipboard.readText().catch(() => "") : "");
+      if (reportTxt.indexOf("Viking Raid problem report") >= 0) break;
+      await page.waitForTimeout(100);
+    }
+    assert(reportTxt.indexOf("Viking Raid problem report") === 0 && reportTxt.indexOf("Version: v") >= 0 && reportTxt.indexOf("What happened:") >= 0,
+      "problem report clipboard text wrong: " + reportTxt);
+    await page.keyboard.press("Escape");
+    await page.waitForFunction(() => !document.getElementById("modalSettings").classList.contains("show"));
+    console.log("PASS Report a Problem copies build, device and play details");
+
     // 8. Large text at 320px: both windows fit and Close stays on screen.
     await page.click("#menuBtn");
     await page.waitForSelector("#modalSettings.show");
@@ -515,6 +620,62 @@ async function runUiChecks(browser, targetUrl) {
     await page.reload();
     await enterGame(page);
     console.log("PASS Offline reload (cached app boots with the Weekly Leaderboard and Icon Legend)");
+
+    // 9b. Invite link: ?rival=CODE opens the leaderboard with the code filled in.
+    const inviteCode = await page.evaluate(() => State.challengeBest(State.weekKey()).code);
+    await page.goto(targetUrl + (targetUrl.indexOf("?") >= 0 ? "&" : "?") + "rival=" + encodeURIComponent(inviteCode));
+    await enterGame(page);
+    await page.waitForSelector("#modalChallenge.show", { timeout: 4000 });
+    const inviteState = await page.evaluate(() => ({
+      value: document.getElementById("rivalCode").value,
+      search: location.search,
+    }));
+    assert(inviteState.value === inviteCode, "invite link did not fill the rival code: " + JSON.stringify(inviteState));
+    assert(inviteState.search === "", "invite parameter stayed in the URL: " + inviteState.search);
+    await page.keyboard.press("Escape");
+    await page.waitForFunction(() => !document.getElementById("modalChallenge").classList.contains("show"));
+    console.log("PASS Invite link fills the rival code and cleans the URL");
+
+    // 9c. Weekly event boss card on the Saga Chart at 320px.
+    await page.evaluate(() => {
+      const s = G.state;
+      s.region = 1; s.villageIndex = 2;
+      if (!(s.highestRegion >= 1)) s.highestRegion = 1;
+      s.eventBoss = { week: State.weekKey(), defeated: false };
+      State.save(s);
+      Sys.init(s);
+      Sys.recompute();
+      UI.refreshSaga();
+    });
+    await page.click("#mapBtn");
+    await page.waitForSelector("#modalMap.show");
+    await nextPaint(page);
+    const evInfo = await page.evaluate(() => {
+      const btn = document.getElementById("mapEvent");
+      const card = document.querySelector("#modalMap .modal-card");
+      const def = Sys.eventBossDef();
+      const cr = card ? card.getBoundingClientRect() : null;
+      const br = btn ? btn.getBoundingClientRect() : null;
+      return {
+        shown: !!btn && getComputedStyle(btn).display !== "none",
+        disabled: !!(btn && btn.disabled),
+        text: btn ? btn.textContent : "",
+        def: def ? def.name : "",
+        rule: def ? def.ruleName : "",
+        fits: !!(br && br.left >= -1 && br.right <= innerWidth + 1),
+        cardFits: !!(cr && cr.left >= -1 && cr.right <= innerWidth + 1),
+        overflow: !!(card && card.scrollWidth > card.clientWidth + 1),
+      };
+    });
+    assert(evInfo.shown && !evInfo.disabled, "event boss card hidden or disabled on Saga Chart: " + JSON.stringify(evInfo));
+    assert(evInfo.text.indexOf("Weekly event boss") >= 0 && evInfo.text.indexOf(evInfo.def) >= 0 && evInfo.text.indexOf(evInfo.rule) >= 0,
+      "event boss card text wrong: " + evInfo.text);
+    assert(evInfo.fits && evInfo.cardFits && !evInfo.overflow, "event boss card overflows the 320px screen: " + JSON.stringify(evInfo));
+    await page.waitForTimeout(200);
+    await takeScreenshot(page, SHOTS.ui.eventBoss);
+    await page.keyboard.press("Escape");
+    await page.waitForFunction(() => !document.getElementById("modalMap").classList.contains("show"));
+    console.log("PASS Weekly event boss card on the Saga Chart (320px, weekly rule, fits screen) -> " + SHOTS.ui.eventBoss);
   } finally {
     await first.context.close().catch(() => {});
   }

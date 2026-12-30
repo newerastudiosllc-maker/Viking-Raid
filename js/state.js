@@ -184,6 +184,7 @@
         caches: 0,
         maxFrenzy: 0,
         challenges: 0,
+        eventBosses: 0,
       },
       loot: {
         inventory: [],
@@ -199,6 +200,7 @@
       collection: { jarls: {}, rarity: [0, 0, 0, 0, 0, 0], mods: {}, uniques: {} }, // Hall of Legends
       sagaPath: { claimed: [] }, // Saga Path chapters, in order
       rival: { id: defaultRivalId(Date.now()), defeats: 0, duelWins: 0, duelRegion: -1 }, // recurring rival Jarl
+      eventBoss: { week: "", defeated: false }, // weekly event boss (one reward per UTC week)
       chronicle: [], // Saga Chronicle lines { t, text }
       cosmetics: { skin: "default", title: "none", palette: "gold" },
       purchases: { yieldsX3Until: 0, yieldsX3Redeemed: [] }, // paid boost: Odin's Favor (x3 yields until this time)
@@ -250,6 +252,9 @@
     if (typeof out.rival.defeats !== "number" || out.rival.defeats < 0) out.rival.defeats = 0;
     if (typeof out.rival.duelWins !== "number" || out.rival.duelWins < 0) out.rival.duelWins = 0;
     if (typeof out.rival.duelRegion !== "number") out.rival.duelRegion = -1;
+    out.eventBoss = Object.assign({ week: "", defeated: false }, s.eventBoss || {});
+    if (typeof out.eventBoss.week !== "string") out.eventBoss.week = "";
+    out.eventBoss.defeated = !!out.eventBoss.defeated;
     out.chronicle = Array.isArray(s.chronicle)
       ? s.chronicle.filter(function (e) { return e && typeof e.text === "string"; }).slice(-80)
       : [];
@@ -547,6 +552,61 @@
   function challengeRival(week) {
     return challengeRivalsFor(week)[0] || null;
   }
+  // Weekly house rivals give every player a target, even with no friends added.
+  // They are derived from the week seed (same for all players) and never saved.
+  function houseRivals(week) {
+    if (!week) return [];
+    const seed = weekSeed(week);
+    const names = ["Ivar", "Astrid", "Bjorn"];
+    const start = seed % names.length;
+    const targets = [
+      { highestRegion: 0, villageIndex: 3 + (seed % 3), level: 4 + ((seed >>> 3) % 4) },
+      { highestRegion: 1 + ((seed >>> 5) % 2), villageIndex: (seed >>> 7) % 6, level: 8 + ((seed >>> 10) % 5) },
+      { highestRegion: 2 + ((seed >>> 12) % 2), villageIndex: (seed >>> 14) % 5, level: 12 + ((seed >>> 17) % 6) },
+    ];
+    return targets.map(function (t, i) {
+      const r = {
+        week: week, highestRegion: t.highestRegion, villageIndex: t.villageIndex,
+        level: t.level, label: "House " + names[(start + i) % names.length], house: true,
+      };
+      r.code = challengeCode(r, week);
+      return r;
+    });
+  }
+  // Saved friend rivals plus weekly house rivals, sorted best first, no code repeats.
+  function allRivalsFor(week) {
+    const saved = challengeRivalsFor(week);
+    const seen = {};
+    saved.forEach(function (r) { seen[r.code] = true; });
+    const extra = houseRivals(week).filter(function (r) { return !seen[r.code]; });
+    return sortRivals(saved.concat(extra));
+  }
+  function prevWeek(week) {
+    const parts = String(week || "").split("-").map(Number);
+    if (parts.length !== 3) return "";
+    const d = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2] - 7));
+    const m = String(d.getUTCMonth() + 1).padStart(2, "0");
+    const dd = String(d.getUTCDate()).padStart(2, "0");
+    return d.getUTCFullYear() + "-" + m + "-" + dd;
+  }
+  // Last week's result against last week's rivals, for the Monday recap card.
+  function challengeRecap(week) {
+    const prev = prevWeek(week);
+    if (!prev) return null;
+    const best = challengeBest(prev);
+    const saved = challengeRivalsFor(prev);
+    if (!best && !saved.length) return null;
+    const rivals = allRivalsFor(prev);
+    const mine = best ? challengeScoreOf(best) : -1;
+    let passed = 0, ahead = 0, ties = 0;
+    rivals.forEach(function (r) {
+      const s = challengeScoreOf(r);
+      if (mine > s) passed++;
+      else if (s > mine) ahead++;
+      else if (best) ties++;
+    });
+    return { week: prev, best: best, passed: passed, ties: ties, rank: best ? ahead + 1 : 0, total: rivals.length + (best ? 1 : 0) };
+  }
   function setChallengeRival(week, code, label) {
     const parsed = typeof code === "string" ? parseChallengeCode(code) : code;
     if (!week || !parsed || parsed.week !== week) return null;
@@ -668,7 +728,8 @@
     loadChallenge, weekKey, weekLabel, weekSeed, challengeCode,
     challengeBest, recordChallengeBest, storageKeyFor,
     parseChallengeCode, challengeScoreOf,
-    challengeRival, challengeRivalsFor, setChallengeRival, removeChallengeRival,
+    challengeRival, challengeRivalsFor, allRivalsFor, houseRivals, prevWeek, challengeRecap,
+    setChallengeRival, removeChallengeRival,
     clearChallengeRival, checkRivalBeaten, challengeHistory, challengeAllTime,
     MAX_CHALLENGE_RIVALS,
     KEYS: { KEY: KEY, BACKUP_KEY: BACKUP_KEY, CHALLENGE_KEY: CHALLENGE_KEY, CHALLENGE_BEST_KEY: CHALLENGE_BEST_KEY, CHALLENGE_RIVAL_KEY: CHALLENGE_RIVAL_KEY },

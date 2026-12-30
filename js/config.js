@@ -250,6 +250,17 @@
     RIVAL_DUEL_XP_MULT: 4,          // XP over a normal village
     RIVAL_DUEL_RUNES_BASE: 4,       // runes for winning a duel
     RIVAL_DUEL_RUNES_REGION: 2,     // extra duel runes per region
+
+    // Weekly event boss: a limited-time fight on the Saga Chart
+    EVENT_BOSS_UNLOCK_REGION: 1,    // opens once the player reaches Region 2
+    EVENT_BOSS_HP_MULT: 1.5,        // health over a normal region boss
+    EVENT_BOSS_DPS_MULT: 1.1,       // damage over a normal region boss
+    EVENT_BOSS_XP_MULT: 2,          // XP over a normal region boss
+    EVENT_BOSS_GOLD_FACTOR: 4,      // first-win bonus gold over a normal boss village
+    EVENT_BOSS_RUNES_BASE: 6,       // first-win runes
+    EVENT_BOSS_RUNES_REGION: 1.5,   // extra runes per region (capped at 20 regions)
+    EVENT_BOSS_MIN_RARITY: 2,       // event-boss item is at least Rare
+    INVITE_BASE_URL: "",            // optional public web URL for invite links/QR; empty = Android uses score text and a score QR
     BOSS_HEAVY_DPS_MULT: 4,         // unblocked heavy blow = N seconds of boss defense DPS
 
     // --- Unique relics & gear sets -----------------------------------

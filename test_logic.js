@@ -11,7 +11,7 @@ global.localStorage = {
 const fs = require("fs");
 const vm = require("vm");
 function load(f) { vm.runInThisContext(fs.readFileSync(f, "utf8"), { filename: f }); }
-["js/config.js", "js/roster.js", "js/data.js", "js/state.js", "js/systems.js", "js/build-info.js", "js/app-update.js", "js/cloud.js", "js/shop.js"].forEach(load);
+["js/config.js", "js/roster.js", "js/data.js", "js/state.js", "js/systems.js", "js/build-info.js", "js/app-update.js", "js/cloud.js", "js/qr.js", "js/shop.js"].forEach(load);
 
 let pass = 0, fail = 0;
 function ok(name, cond) { if (cond) { pass++; console.log("  ✓ " + name); } else { fail++; console.log("  ✗ FAIL: " + name); } }
@@ -1142,6 +1142,31 @@ console.log("\n== Weekly Saga Challenge ==");
   ok("history is empty for a fresh save", (State.wipe(), State.challengeHistory("2026-12-28").length === 0 && State.challengeAllTime() === null));
   State.wipe();
 
+  // House rivals and the Monday recap
+  const hrA = State.houseRivals("2026-12-28");
+  const hrB = State.houseRivals("2026-12-28");
+  const hrC = State.houseRivals("2027-01-04");
+  ok("three named house rivals race every week", hrA.length === 3 && hrA.every((r) => r.house && /^House /.test(r.label)));
+  ok("house rivals stay the same all week and change next week", hrA.map((r) => r.code).join() === hrB.map((r) => r.code).join() && hrA.map((r) => r.code).join() !== hrC.map((r) => r.code).join());
+  ok("house rival codes parse for that week", hrA.every((r) => { const p = State.parseChallengeCode(r.code); return p && p.week === "2026-12-28" && p.highestRegion === r.highestRegion && p.villageIndex === r.villageIndex && p.level === r.level; }));
+  ok("house targets start in region 1 and reach region 3 or 4", hrA[0].highestRegion === 0 && hrA[2].highestRegion >= 2);
+  ok("house rivals never fill saved friend slots", State.challengeRivalsFor("2026-12-28").length === 0 && State.allRivalsFor("2026-12-28").length === 3);
+  State.setChallengeRival("2026-12-28", "VRWC-261228-R6-V3-L5", "Friend");
+  ok("friend rivals join house rivals on the combined board", State.allRivalsFor("2026-12-28").length === 4 && State.allRivalsFor("2026-12-28")[0].label === "Friend");
+  State.clearChallengeRival("2026-12-28");
+  State.wipe();
+  ok("previous week steps back 7 days across a month", State.prevWeek("2027-01-04") === "2026-12-28" && State.prevWeek("2026-03-02") === "2026-02-23");
+  ok("no recap on a fresh save", State.challengeRecap("2027-01-04") === null);
+  State.recordChallengeBest("2026-12-28", { highestRegion: 3, villageIndex: 2, level: 9 });
+  const recap = State.challengeRecap("2027-01-04");
+  ok("recap ranks last week against the house rivals", !!recap && recap.week === "2026-12-28" && recap.best.highestRegion === 3 && recap.total === 4 && recap.rank >= 1 && recap.rank <= 4);
+  ok("recap counts every rival ahead or passed", !!recap && recap.passed + (recap.rank - 1) === 3);
+  ok("recap starts with no ties", recap.ties === 0);
+  State.setChallengeRival("2026-12-28", State.challengeCode({ highestRegion: 3, villageIndex: 2, level: 9 }, "2026-12-28"), "Tie");
+  const tied = State.challengeRecap("2027-01-04");
+  ok("recap notes a tie with a rival", !!tied && tied.ties === 1 && tied.total === 5 && tied.passed + (tied.rank - 1) === 3);
+  State.wipe();
+
   console.log("\n== Unique relics & gear sets ==");
   State.wipe();
   s = State.defaults();
@@ -1504,6 +1529,110 @@ console.log("\n== Weekly Saga Challenge ==");
   Sys.doPrestige();
   ok("prestige clears the rival duel record for the new saga", ds.rival.duelRegion === -1);
   State.wipe();
+})();
+
+console.log("\n== Weekly event boss ==");
+(function () {
+  State.wipe();
+  const s = State.defaults();
+  s.level = 40; s.stats.vit = 80; s.stats.str = 40;
+  Sys.init(s);
+  ok("no event boss is offered in region 1", s.region === 0 && Sys.eventBossReady() === false && Sys.startEventBoss() === false);
+  s.region = 1; s.villageIndex = 2;
+  Sys.init(s);
+  Sys.recompute();
+  const week = State.weekKey();
+  const def = Sys.eventBossDef();
+  ok("event boss exists for the current week", !!def && DATA.EVENT_BOSS_BY_ID[def.id] === def);
+  ok("event boss is stable within the same week", Sys.eventBossDef(week).id === def.id && Sys.eventBossDef(week).id === Sys.eventBossDef(week).id);
+  const seq = [];
+  for (let i = 0; i < 5; i++) {
+    const w = new Date(Date.UTC(2099, 0, 5 + i * 7)).toISOString().slice(0, 10);
+    seq.push(Sys.eventBossDef(w).id);
+  }
+  ok("event boss changes every week and cycles after four weeks", seq[0] !== seq[1] && seq[1] !== seq[2] && seq[2] !== seq[3] && seq[3] !== seq[4] && seq[4] === seq[0]);
+  ok("event boss is offered in region 2", Sys.eventBossReady() === true);
+  ok("event boss starts with the boss mechanics and weekly rule", Sys.startEventBoss() === true && G.village.isEvent === true &&
+    G.village.isBoss === true && G.village.name === def.name && G.village.mod.name === def.ruleName && G.village.mod.id === "event");
+  ok("event boss scales from clean region-boss stats with weekly multipliers",
+    Math.abs(G.village.maxHp - Math.round(F.villageHp(1, CONFIG.BOSS_INDEX) * CONFIG.EVENT_BOSS_HP_MULT * def.hpMult)) <= 1 &&
+    Math.abs(G.village.dps - F.villageDps(1, CONFIG.BOSS_INDEX) * CONFIG.EVENT_BOSS_DPS_MULT * def.dpsMult) < 1e-6);
+  ok("event boss cannot start twice and blocks the rival duel", Sys.eventBossReady() === false && Sys.startEventBoss() === false && Sys.rivalDuelReady() === false);
+  const idx0 = s.villageIndex, reg0 = s.region;
+  s.shipHp = -1e6;
+  Sys.tick(0.1);
+  ok("a retreat keeps the event boss open for a retry", Sys.eventBossActive() === false && Sys.eventBossDefeated(s) === false &&
+    Sys.eventBossReady() === true && G.village.isEvent !== true && G.village.index === idx0 && s.region === reg0);
+  const goldB = s.gold, runesB = s.loot.runes, ebB = s.totals.eventBosses || 0, uidB = s.loot.uid;
+  ok("event boss restarts after a retreat", Sys.startEventBoss() === true);
+  G.village.hp = 0;
+  Sys.tick(0.01);
+  const wonItems = s.loot.inventory.filter(function (it) { return it.uid >= uidB; });
+  ok("event boss win marks this week defeated", Sys.eventBossDefeated(s) === true && s.eventBoss.week === week && s.totals.eventBosses === ebB + 1);
+  ok("event boss win pays gold, runes and a guaranteed item", s.gold > goldB && s.loot.runes > runesB && wonItems.length >= 1);
+  ok("event boss item is always Rare or better", wonItems.length >= 1 && wonItems.every(function (it) { return it.rarity >= 2; }));
+  ok("event boss win writes a Saga Chronicle line", s.chronicle.some(function (e) { return e.text.indexOf("weekly event boss " + def.name) >= 0; }));
+  ok("event boss win returns to the same village without advancing progress", s.region === reg0 && s.villageIndex === idx0 &&
+    G.village.isEvent !== true && G.village.isBoss !== true && G.village.index === idx0);
+  ok("event boss reward is once per week", Sys.eventBossReady() === false && Sys.startEventBoss() === false);
+  s.eventBoss.week = "2000-01-03";
+  Sys.init(s);
+  Sys.recompute();
+  ok("a new week offers the event boss again", Sys.eventBossReady() === true && s.totals.eventBosses === ebB + 1);
+  G.challengeActive = true;
+  ok("Weekly Challenge runs never offer the event boss", Sys.eventBossReady() === false && Sys.startEventBoss() === false);
+  G.challengeActive = false;
+  // A region with a hidden modifier must not change the event boss stats, and
+  // a UTC rollover during the fight must credit the boss that was started.
+  const origWeekKey = State.weekKey;
+  try {
+    const hidden = State.defaults();
+    hidden.level = 40; hidden.stats.vit = 80; hidden.stats.str = 40;
+    hidden.region = 5; hidden.villageIndex = 0;
+    Sys.init(hidden); Sys.recompute();
+    const d5 = Sys.eventBossDef("2027-01-04");
+    let fakeWeek = "2027-01-04";
+    State.weekKey = function () { return fakeWeek; };
+    Sys.init(hidden); Sys.recompute();
+    ok("event boss starts in a region with a hidden modifier", Sys.startEventBoss() === true && G.village.eventDef.id === d5.id);
+    ok("event boss ignores hidden village modifiers",
+      Math.abs(G.village.maxHp - Math.round(F.villageHp(5, CONFIG.BOSS_INDEX) * CONFIG.EVENT_BOSS_HP_MULT * d5.hpMult)) <= 1 &&
+      Math.abs(G.village.dps - F.villageDps(5, CONFIG.BOSS_INDEX) * CONFIG.EVENT_BOSS_DPS_MULT * d5.dpsMult) < 1e-6 &&
+      G.village.mod.id === "event");
+    fakeWeek = "2027-01-11";
+    const nextDef = Sys.eventBossDef();
+    G.village.hp = 0;
+    Sys.tick(0.01);
+    ok("win after UTC rollover credits the boss that was started", nextDef.id !== d5.id && hidden.eventBoss.week === "2027-01-04" &&
+      hidden.eventBoss.defeated === true && hidden.chronicle.some(function (e) { return e.text.indexOf("weekly event boss " + d5.name) >= 0; }) &&
+      Sys.eventBossDefeated(hidden, "2027-01-11") === false && Sys.eventBossReady() === true);
+  } finally {
+    State.weekKey = origWeekKey;
+  }
+  const healed = State.heal({ meta: { saveVersion: 4 }, gold: 10 });
+  ok("old saves get a clean event boss record", !!healed.eventBoss && healed.eventBoss.week === "" && healed.eventBoss.defeated === false);
+  const healedBad = State.heal({ eventBoss: { week: 5, defeated: "yes" } });
+  ok("broken event boss records are repaired", healedBad.eventBoss.week === "" && healedBad.eventBoss.defeated === true);
+  State.wipe();
+})();
+
+console.log("\n== QR codes ==");
+(function () {
+  ok("short invite links fit a small QR version", QR.versionFor("VRWC-261228-R3-V5-L12") === 2);
+  ok("byte mode caps version 1 at 17 bytes", QR.versionFor("A".repeat(17)) === 1 && QR.versionFor("A".repeat(18)) === 2);
+  ok("a typical invite URL fits under version 9", QR.versionFor("https://example.com/?rival=VRWC-261228-R3-V5-L12") >= 3);
+  ok("too much text is refused instead of cut", QR.versionFor("x".repeat(250)) === 0 && QR.toSvg("x".repeat(250)) === "" && QR.matrix("x".repeat(250)) === null);
+  const text = "VRWC-261228-R3-V5-L12";
+  const m = QR.matrix(text);
+  const n = m.length;
+  ok("QR matrix is square with finder corners and separators", n >= 25 && n % 4 === 1 && m.every(function (row) { return row.length === n; }) &&
+    m[0][0] && m[0][n - 1] && m[n - 1][0] && m[0][n - 8] === false && m[n - 8][0] === false && m[8][n - 8] === true);
+  const darkShare = m.reduce(function (sum, row) { return sum + row.filter(Boolean).length; }, 0) / (n * n);
+  ok("QR matrix has a balanced mix of dark and light modules", darkShare > 0.35 && darkShare < 0.65);
+  const svg = QR.toSvg(text);
+  ok("QR SVG has the quiet-zone viewBox and dark path", svg.indexOf("<svg") === 0 && svg.indexOf('viewBox="0 0 ' + (n + 8) + " " + (n + 8) + '"') >= 0 &&
+    svg.indexOf("<rect") > 0 && svg.indexOf('<path d="M') > 0);
+  ok("QR SVG is deterministic", QR.toSvg(text) === svg);
 })();
 
 

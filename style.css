@@ -1101,6 +1101,8 @@ body.text-large .panel-pane { zoom: 1.14; }
 body.text-large .modal-card { zoom: 1.12; max-height: 76vh; }
 body.text-large .toast { font-size: 13px !important; }
 .duel-btn { width: 100%; margin: 8px 0; }
+.event-btn { border: 1px solid var(--pal-gold); color: var(--pal-gold); }
+.event-btn.done { opacity: 0.8; border-color: var(--pal-edge); color: var(--pal-pale); }
 
 /* Statistics modal */
 /* ===================== WHAT'S NEW ===================== */
@@ -1415,3 +1417,27 @@ button.storm-banner { width: 100%; font-family: inherit; cursor: pointer; }
 .rival-row + .rival-row { margin-top: 5px; }
 .rival-row .rival-name { flex: 1 1 auto; }
 .rival-input::placeholder { letter-spacing: 0.3px; }
+
+/* House rivals, weekly recap, invite and result card. */
+.board-row.board-house { border-style: dashed; opacity: 0.94; }
+.board-house .board-who b { color: var(--pal-pale); }
+.challenge-recap {
+  margin: 4px 0 6px; padding: 7px 9px; border-radius: 8px;
+  background: rgba(0,0,0,0.28); border: 1px solid var(--pal-edge);
+  font-family: "Silkscreen", monospace; font-size: 9px; line-height: 1.5; color: var(--pal-pale);
+}
+.challenge-recap b { color: var(--pal-gold); }
+.challenge-code .card-code { display: inline-block; width: auto; margin: 6px 4px 0; padding: 7px 10px; font-size: 11px; }
+@media (max-width: 360px) {
+  .challenge-code .card-code { margin: 6px 2px 0; padding: 7px 8px; font-size: 10px; }
+}
+
+/* QR panels for invite links and cloud sync codes. */
+.qr-panel {
+  margin: 8px auto 2px; padding: 10px; max-width: 230px;
+  border: 1px solid var(--pal-edge); border-radius: 10px; background: rgba(0,0,0,0.35);
+  text-align: center;
+}
+.qr-panel .qr-frame { padding: 6px; background: #ffffff; border-radius: 6px; border: 2px solid var(--pal-gold); }
+.qr-panel svg { display: block; width: 100%; max-width: 190px; height: auto; margin: 0 auto; }
+.qr-panel .qr-caption { margin-top: 7px; font-family: "Silkscreen", monospace; font-size: 9px; line-height: 1.45; color: var(--pal-pale); overflow-wrap: anywhere; }

@@ -39,6 +39,8 @@ const SHOTS = {
     legendWorld: "screenshots/icon_legend_world.png",
     leaderboard: "screenshots/weekly_leaderboard.png",
     leaderboardHistory: "screenshots/weekly_leaderboard_history.png",
+    leaderboardQr: "screenshots/weekly_leaderboard_qr.png",
+    eventBoss: "screenshots/weekly_event_boss.png",
   },
   shrine: {
     ready: "screenshots/shrine_ready_web.png",

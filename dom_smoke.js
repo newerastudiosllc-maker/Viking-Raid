@@ -39,7 +39,7 @@ let errors = [];
 window.addEventListener("error", (e) => errors.push("window.error: " + (e.error ? e.error.stack : e.message)));
 
 // ---- inject scripts in order ----
-const files = ["js/config.js", "js/roster.js", "js/data.js", "js/state.js", "js/systems.js", "js/render.js", "js/audio.js", "js/notify.js", "js/cloud.js", "js/ui.js", "js/back.js", "js/update.js", "js/build-info.js", "js/app-update.js", "js/shop.js", "js/main.js"];
+const files = ["js/config.js", "js/roster.js", "js/data.js", "js/state.js", "js/systems.js", "js/render.js", "js/audio.js", "js/notify.js", "js/cloud.js", "js/qr.js", "js/ui.js", "js/back.js", "js/update.js", "js/build-info.js", "js/app-update.js", "js/shop.js", "js/main.js"];
 for (const f of files) {
   const s = window.document.createElement("script");
   s.textContent = fs.readFileSync(f, "utf8");
@@ -571,18 +571,22 @@ check("cloud doc ids are stable and sync codes use the full alphabet", () => {
   if (seen.size < 19) throw new Error("codes repeat too often");
 });
 
-check("reminder plan lays out recurring daily + storm slots", () => {
+check("reminder plan lays out recurring daily, storm and weekly slots", () => {
   const t = Date.UTC(2026, 11, 27, 12, 0, 0); // Sunday
   const plan = window.Notify._plan(t);
-  if (plan.length !== 22) throw new Error("plan size " + plan.length);
+  if (plan.length !== 30) throw new Error("plan size " + plan.length);
   const daily = plan.filter((p) => p.kind === "daily");
   const storm = plan.filter((p) => p.kind === "storm");
-  if (daily.length !== 14 || storm.length !== 8) throw new Error("daily=" + daily.length + " storm=" + storm.length);
+  const weekly = plan.filter((p) => p.kind === "weekly");
+  if (daily.length !== 14 || storm.length !== 8 || weekly.length !== 8) throw new Error("daily=" + daily.length + " storm=" + storm.length + " weekly=" + weekly.length);
   if (daily[0].at.getTime() !== Date.UTC(2026, 11, 28, 0, 1, 0)) throw new Error("first daily time wrong: " + daily[0].at.toISOString());
   if (daily[13].at.getTime() !== daily[0].at.getTime() + 13 * 86400000) throw new Error("daily spacing wrong");
   if (storm[0].at.getTime() !== Date.UTC(2027, 0, 1, 0, 5, 0)) throw new Error("first storm time wrong: " + storm[0].at.toISOString());
   if (storm[7].at.getTime() !== storm[0].at.getTime() + 49 * 86400000) throw new Error("storm spacing wrong");
-  if (new Set(plan.map((p) => p.id)).size !== 22) throw new Error("reminder ids are not unique");
+  if (weekly[0].at.getTime() !== Date.UTC(2027, 0, 3, 0, 5, 0)) throw new Error("first weekly reminder time wrong: " + weekly[0].at.toISOString());
+  if (weekly[7].at.getTime() !== weekly[0].at.getTime() + 49 * 86400000) throw new Error("weekly reminder spacing wrong");
+  if (weekly[0].body.indexOf("24 hours left") < 0) throw new Error("weekly reminder body wrong: " + weekly[0].body);
+  if (new Set(plan.map((p) => p.id)).size !== 30) throw new Error("reminder ids are not unique");
   const off = window.Notify._offlineAt(t);
   if (off.getTime() - t !== window.CONFIG.NOTIFY_OFFLINE_READY_MIN * 60000) throw new Error("offline reminder delay wrong");
 });
@@ -940,17 +944,20 @@ check("weekly challenge rival code adds race markers, note and map flag", () => 
   const real = G().state;
   const st = window.State.defaults();
   window.Sys.init(st);
+  const prevBestRaw = window.localStorage.getItem(window.State.KEYS.CHALLENGE_BEST_KEY);
+  window.localStorage.removeItem(window.State.KEYS.CHALLENGE_BEST_KEY);
   try {
     const week = window.State.weekKey();
-    window.State.recordChallengeBest(week, { highestRegion: 1, villageIndex: 4, level: 12 });
+    window.State.recordChallengeBest(week, { highestRegion: 5, villageIndex: 0, level: 12 });
     const bestCode = window.State.challengeBest(week).code;
     window.UI.openModal("modalChallenge");
     window.UI.refreshChallenge();
     const input = doc.getElementById("rivalCode");
     const note = () => doc.getElementById("rivalNote").textContent;
     if (!doc.querySelector("#challengeRace .race-mark.best")) throw new Error("personal best marker missing");
-    if (doc.querySelector("#challengeRace .race-mark.rival")) throw new Error("rival marker shown before a code is set");
-    if (note().indexOf("Paste a friend") < 0) throw new Error("empty rival note wrong: " + note());
+    if (!doc.querySelector("#challengeRace .race-mark.rival")) throw new Error("house rival marker missing with no friend codes");
+    if (doc.querySelector("#challengeRace .rl-rival").textContent.indexOf("House") < 0) throw new Error("house rival race label missing: " + doc.querySelector("#challengeRace .rl-rival").textContent);
+    if (note().indexOf("Top rival") < 0 || note().indexOf("House") < 0 || note().indexOf("board") < 0) throw new Error("house rival note wrong: " + note());
     // set a valid rival code (same score as the best => dead even)
     input.value = bestCode;
     click("#rivalSet");
@@ -973,19 +980,22 @@ check("weekly challenge rival code adds race markers, note and map flag", () => 
     // Saga chart shows the race too
     click("#mapBtn");
     if (!doc.querySelector("#mapRace .race-mark.rival") || !doc.querySelector("#mapRace .race-mark.best")) throw new Error("map race flags missing");
-    if (doc.querySelector("#mapRace .rl-rival").textContent.indexOf("Region 2") < 0) throw new Error("map rival label wrong: " + doc.querySelector("#mapRace .rl-rival").textContent);
+    if (doc.querySelector("#mapRace .rl-rival").textContent.indexOf("Region 6") < 0) throw new Error("map rival label wrong: " + doc.querySelector("#mapRace .rl-rival").textContent);
     click("#mapClose");
-    // clearing removes the rival and its marker
+    // clearing removes the friend rival; the house rival becomes the target again
     click("#rivalClear");
     if (window.State.challengeRival(week) !== null) throw new Error("rival not cleared");
     if (doc.getElementById("rivalClear").style.display !== "none") throw new Error("clear button still shown");
-    if (doc.querySelector("#challengeRace .race-mark.rival")) throw new Error("rival marker still shown after clear");
+    if (!doc.querySelector("#challengeRace .race-mark.rival")) throw new Error("house rival marker lost after clear");
+    if (doc.querySelector("#challengeRace .rl-rival").textContent.indexOf("House") < 0) throw new Error("house rival did not come back after clear");
     if (!doc.querySelector("#challengeRace .race-mark.best")) throw new Error("best marker lost after clear");
+    window.localStorage.setItem(window.State.KEYS.CHALLENGE_BEST_KEY, prevBestRaw || "{}");
   } finally {
     window.UI.closeModal("modalChallenge");
     window.UI.closeModal("modalMap");
     const wk = window.State.weekKey();
     if (window.State.challengeRival(wk)) window.State.clearChallengeRival(wk);
+    if (prevBestRaw == null) window.localStorage.removeItem(window.State.KEYS.CHALLENGE_BEST_KEY);
     G().state = real;
     window.Sys.init(real);
     window.UI.setTab("raid");
@@ -997,6 +1007,8 @@ check("Weekly Leaderboard board shows named rivals, past weeks and all-time best
   const real = G().state;
   const st = window.State.defaults();
   window.Sys.init(st);
+  const prevBestRaw = window.localStorage.getItem(window.State.KEYS.CHALLENGE_BEST_KEY);
+  window.localStorage.removeItem(window.State.KEYS.CHALLENGE_BEST_KEY);
   try {
     click('#tabs .tab[data-tab="saga"]');
     const week = window.State.weekKey();
@@ -1012,25 +1024,34 @@ check("Weekly Leaderboard board shows named rivals, past weeks and all-time best
     click("#rivalSet");
     if (doc.getElementById("rivalName").value !== "") throw new Error("name input not cleared");
     const rows = doc.querySelectorAll("#challengeBoard .board-row");
-    if (rows.length !== 3) throw new Error("expected 3 board rows, got " + rows.length);
-    if (rows[0].textContent.indexOf("Friend") < 0) throw new Error("top unnamed rival is not first: " + rows[0].textContent);
-    if (rows[1].textContent.indexOf("You") < 0 || rows[1].textContent.indexOf("Region 3") < 0) throw new Error("You row wrong: " + rows[1].textContent);
-    if (rows[2].textContent.indexOf("Astrid") < 0 || rows[2].textContent.indexOf("Region 1") < 0) throw new Error("Astrid row wrong: " + rows[2].textContent);
+    if (rows.length !== 6) throw new Error("expected 6 board rows (You, 2 friends, 3 house), got " + rows.length);
+    const friendRows = doc.querySelectorAll('#challengeBoard .board-row[data-board-row="rival"]');
+    if (friendRows.length !== 2) throw new Error("expected 2 friend rows, got " + friendRows.length);
+    if (friendRows[0].textContent.indexOf("Friend") < 0 || friendRows[0].textContent.indexOf("Region 5") < 0) throw new Error("top unnamed rival is not first: " + friendRows[0].textContent);
+    const youRow = doc.querySelector("#challengeBoard .board-row.board-you");
+    if (!youRow || youRow.textContent.indexOf("Region 3") < 0) throw new Error("You row wrong: " + (youRow && youRow.textContent));
+    if (friendRows[1].textContent.indexOf("Astrid") < 0 || friendRows[1].textContent.indexOf("Region 1") < 0) throw new Error("Astrid row wrong: " + friendRows[1].textContent);
+    const houseRows = doc.querySelectorAll('#challengeBoard .board-row[data-board-row="house"]');
+    if (houseRows.length !== 3) throw new Error("expected 3 house rows, got " + houseRows.length);
+    for (const hr of houseRows) {
+      if (hr.textContent.indexOf("House") < 0 || hr.textContent.indexOf("House rival") < 0) throw new Error("house row not labeled: " + hr.textContent);
+      if (hr.querySelector("[data-rival-remove]")) throw new Error("house rival has a remove button");
+    }
     const all = doc.getElementById("challengeAllTime").textContent;
     if (all.indexOf("All-time best") < 0 || all.indexOf("Region 3") < 0) throw new Error("all-time best missing: " + all);
     const hist = doc.getElementById("challengeHistory").textContent;
     if (hist.indexOf("Past weeks") < 0 || hist.indexOf("Jan 6, 2020") < 0) throw new Error("past weeks missing: " + hist);
     if (!doc.querySelector("#challengeRace .rl-rival") || doc.querySelector("#challengeRace .rl-rival").textContent.indexOf("Rival") < 0) throw new Error("top rival race label missing");
     if (!doc.querySelector("#challengeCopy")) throw new Error("copy code button missing");
-    const removeBtn = doc.querySelector('#challengeBoard .board-row:last-child [data-rival-remove]');
+    const removeBtn = doc.querySelector('#challengeBoard [data-rival-remove="' + low + '"]');
     if (!removeBtn) throw new Error("Astrid remove button missing");
     removeBtn.dispatchEvent(new window.Event("click", { bubbles: true }));
     if (window.State.challengeRivalsFor(week).length !== 1) throw new Error("remove did not leave one rival");
-    if (doc.querySelectorAll("#challengeBoard .board-row").length !== 2) throw new Error("board did not redraw after remove");
+    if (doc.querySelectorAll("#challengeBoard .board-row").length !== 5) throw new Error("board did not redraw after remove");
     click("#rivalClear");
     if (window.State.challengeRivalsFor(week).length !== 0) throw new Error("clear did not empty the board");
     const rowsAfter = doc.querySelectorAll("#challengeBoard .board-row");
-    if (rowsAfter.length !== 1 || rowsAfter[0].textContent.indexOf("You") < 0) throw new Error("board after clear wrong");
+    if (rowsAfter.length !== 4 || !doc.querySelector("#challengeBoard .board-row.board-you") || doc.querySelectorAll('#challengeBoard .board-row[data-board-row="house"]').length !== 3) throw new Error("board after clear should hold You and 3 house rivals");
     const codeInput = doc.getElementById("rivalCode");
     for (let i = 0; i < window.State.MAX_CHALLENGE_RIVALS + 1; i++) {
       codeInput.value = window.State.challengeCode({ highestRegion: i, villageIndex: 0, level: 1 }, week);
@@ -1042,6 +1063,8 @@ check("Weekly Leaderboard board shows named rivals, past weeks and all-time best
   } finally {
     const week = window.State.weekKey();
     window.State.clearChallengeRival(week);
+    if (prevBestRaw == null) window.localStorage.removeItem(window.State.KEYS.CHALLENGE_BEST_KEY);
+    else window.localStorage.setItem(window.State.KEYS.CHALLENGE_BEST_KEY, prevBestRaw);
     window.UI.closeModal("modalChallenge");
     G().state = real;
     window.Sys.init(real);
@@ -1055,6 +1078,8 @@ check("active challenge shows the live row code and a compact rival target", () 
   const st = window.State.defaults();
   window.Sys.init(st);
   window.confirm = () => true;
+  const prevBestRaw = window.localStorage.getItem(window.State.KEYS.CHALLENGE_BEST_KEY);
+  window.localStorage.removeItem(window.State.KEYS.CHALLENGE_BEST_KEY);
   try {
     const week = window.State.weekKey();
     window.State.clearChallengeRival(week);
@@ -1091,6 +1116,8 @@ check("active challenge shows the live row code and a compact rival target", () 
     window.confirm = () => false;
     const week = window.State.weekKey();
     window.State.clearChallengeRival(week);
+    if (prevBestRaw == null) window.localStorage.removeItem(window.State.KEYS.CHALLENGE_BEST_KEY);
+    else window.localStorage.setItem(window.State.KEYS.CHALLENGE_BEST_KEY, prevBestRaw);
     window.UI.closeModal("modalChallenge");
     G().state = real;
     window.Sys.init(real);
@@ -1098,6 +1125,58 @@ check("active challenge shows the live row code and a compact rival target", () 
     window.UI.setTab("raid");
     window.UI.update();
   }
+});
+
+check("Weekly Leaderboard shows last week's recap and three house rivals with no friends", () => {
+  const real = G().state;
+  const st = window.State.defaults();
+  window.Sys.init(st);
+  const prevBestRaw = window.localStorage.getItem(window.State.KEYS.CHALLENGE_BEST_KEY);
+  const prevRivalsRaw = window.localStorage.getItem(window.State.KEYS.CHALLENGE_RIVAL_KEY);
+  window.localStorage.removeItem(window.State.KEYS.CHALLENGE_BEST_KEY);
+  window.localStorage.removeItem(window.State.KEYS.CHALLENGE_RIVAL_KEY);
+  try {
+    const week = window.State.weekKey();
+    const prev = window.State.prevWeek(week);
+    window.State.recordChallengeBest(prev, { highestRegion: 2, villageIndex: 1, level: 8, raids: 4 });
+    click('#tabs .tab[data-tab="saga"]');
+    click("#challengeOpen");
+    const recap = doc.getElementById("challengeRecap");
+    if (!recap || recap.style.display === "none") throw new Error("recap card is hidden");
+    if (recap.textContent.indexOf("Last week") < 0 || recap.textContent.indexOf("rank #") < 0 || recap.textContent.indexOf("passed") < 0) throw new Error("recap text wrong: " + recap.textContent);
+    if (recap.textContent.indexOf("Region 3") < 0) throw new Error("recap lacks last week's depth: " + recap.textContent);
+    const house = doc.querySelectorAll('#challengeBoard .board-row[data-board-row="house"]');
+    if (house.length !== 3) throw new Error("expected 3 house rivals, got " + house.length);
+    if (doc.querySelector('#challengeBoard [data-rival-remove]')) throw new Error("house rival has a remove button");
+    if (!doc.querySelector("#challengeBoard .board-row.board-you")) throw new Error("You row missing beside house rivals");
+    if (!doc.querySelector("#challengeRace .race-mark.rival")) throw new Error("house rival race flag missing");
+  } finally {
+    window.UI.closeModal("modalChallenge");
+    if (prevBestRaw == null) window.localStorage.removeItem(window.State.KEYS.CHALLENGE_BEST_KEY);
+    else window.localStorage.setItem(window.State.KEYS.CHALLENGE_BEST_KEY, prevBestRaw);
+    if (prevRivalsRaw == null) window.localStorage.removeItem(window.State.KEYS.CHALLENGE_RIVAL_KEY);
+    else window.localStorage.setItem(window.State.KEYS.CHALLENGE_RIVAL_KEY, prevRivalsRaw);
+    G().state = real;
+    window.Sys.init(real);
+    window.UI.setTab("raid");
+    window.UI.update();
+  }
+});
+
+check("invite links, result cards and problem reports build clean text", () => {
+  const week = window.State.weekKey();
+  const code = window.State.challengeCode({ highestRegion: 1, villageIndex: 0, level: 4 }, week);
+  if (window.UI.inviteFromSearch("?rival=" + encodeURIComponent(code), week) !== code) throw new Error("current-week invite code not accepted");
+  if (window.UI.inviteFromSearch("?foo=1&rival=" + encodeURIComponent(code), week) !== code) throw new Error("invite code not found after another parameter");
+  if (window.UI.inviteFromSearch("?rival=VRWC-200101-R1-V1-L1", week) !== "") throw new Error("old-week invite code accepted");
+  if (window.UI.inviteFromSearch("?rival=nope", week) !== "") throw new Error("bad invite code accepted");
+  if (window.UI.inviteLink(code).indexOf("?rival=" + encodeURIComponent(code)) < 0) throw new Error("invite link wrong: " + window.UI.inviteLink(code));
+  const card = window.UI.resultCardLines(week, { highestRegion: 2, villageIndex: 1, level: 9, code: code });
+  if (!card || card.title !== "VIKING RAID" || card.subtitle !== "WEEKLY SAGA" || card.code !== code || card.score.indexOf("Region 3") < 0 || card.score.indexOf("Village 2") < 0) throw new Error("result card lines wrong: " + JSON.stringify(card));
+  if (window.UI.resultCardLines(week, null) !== null) throw new Error("result card lines should be empty without a best");
+  const report = window.UI.reportText();
+  if (report.indexOf("Viking Raid problem report") !== 0 || report.indexOf("Version: v") < 0 || report.indexOf("Platform: ") < 0 || report.indexOf("Play state: ") < 0 || report.indexOf("What happened:") < 0 || report.indexOf("Steps to repeat:") < 0) throw new Error("report text incomplete: " + report);
+  if (!doc.getElementById("reportProblem")) throw new Error("Settings lacks the Report a Problem button");
 });
 
 check("Summary, Saga Chart and ? buttons open the leaderboard and legend, and Escape closes one at a time", () => {
@@ -1389,6 +1468,138 @@ check("saga chart duel button shows when a duel is offered", () => {
     doc.getElementById("mapClose").dispatchEvent(new window.Event("click", { bubbles: true }));
     if (doc.getElementById("modalMap").classList.contains("show")) throw new Error("map did not close");
   } finally {
+    G().state = real;
+    window.Sys.init(real);
+    window.UI.setTab("raid");
+    window.UI.update();
+  }
+});
+
+check("saga chart shows the weekly event boss and starts it after confirm", () => {
+  const real = G().state;
+  const oldConfirm = window.confirm;
+  const st = window.State.defaults();
+  st.level = 40; st.stats.vit = 80; st.stats.str = 40;
+  st.region = 1; st.villageIndex = 2;
+  st.eventBoss = { week: window.State.weekKey(), defeated: false };
+  window.Sys.init(st);
+  window.Sys.recompute();
+  try {
+    const week = window.State.weekKey();
+    const def = window.Sys.eventBossDef();
+    const savedIdx = st.villageIndex;
+    window.confirm = () => true;
+    click("#mapBtn");
+    const btn = doc.getElementById("mapEvent");
+    if (!btn) throw new Error("no mapEvent button");
+    if (btn.style.display !== "block") throw new Error("event boss button not shown: " + btn.style.display);
+    if (btn.disabled) throw new Error("event boss button disabled while ready");
+    if (btn.textContent.indexOf("Weekly event boss") < 0 || btn.textContent.indexOf(def.name) < 0) throw new Error("event boss button text wrong: " + btn.textContent);
+    btn.dispatchEvent(new window.Event("click", { bubbles: true }));
+    if (!G().village || G().village.isEvent !== true) throw new Error("event boss did not start");
+    if (doc.getElementById("modalMap").classList.contains("show")) throw new Error("map did not close after starting the event boss");
+    click("#mapBtn");
+    if (!btn.disabled || btn.textContent.indexOf("in progress") < 0) throw new Error("active event boss button wrong: " + btn.textContent);
+    click("#mapClose");
+    G().village.hp = 0;
+    window.Sys.tick(0.01);
+    if (!window.Sys.eventBossDefeated(st, week)) throw new Error("event boss win was not recorded");
+    if (st.villageIndex !== savedIdx || G().village.isEvent) throw new Error("event boss changed village progress");
+    click("#mapBtn");
+    if (btn.style.display !== "block" || !btn.disabled || btn.textContent.indexOf("defeated") < 0) throw new Error("defeated event boss button wrong: " + btn.textContent);
+    click("#mapClose");
+  } finally {
+    window.confirm = oldConfirm;
+    window.UI.closeModal("modalMap");
+    G().state = real;
+    window.Sys.init(real);
+    window.UI.setTab("raid");
+    window.UI.update();
+  }
+});
+
+check("invite QR and cloud QR buttons render offline SVG codes", () => {
+  const real = G().state;
+  const st = window.State.defaults();
+  window.Sys.init(st);
+  const prevBestRaw = window.localStorage.getItem(window.State.KEYS.CHALLENGE_BEST_KEY);
+  window.localStorage.removeItem(window.State.KEYS.CHALLENGE_BEST_KEY);
+  const ci = doc.getElementById("cloudCode");
+  const cloudBefore = ci ? ci.value : "";
+  try {
+    const week = window.State.weekKey();
+    window.State.recordChallengeBest(week, { highestRegion: 4, villageIndex: 2, level: 9 });
+    window.UI.openModal("modalChallenge");
+    window.UI.refreshChallenge();
+    if (!doc.getElementById("challengeQr")) throw new Error("QR button missing in the leaderboard code box");
+    click("#challengeQr");
+    const box = doc.getElementById("challengeQrBox");
+    if (box.style.display === "none") throw new Error("invite QR panel stayed hidden");
+    if (!box.querySelector("svg")) throw new Error("invite QR has no SVG code");
+    if (box.querySelector("svg").getAttribute("viewBox").indexOf("0 0 ") !== 0) throw new Error("invite QR viewBox wrong");
+    if (box.textContent.indexOf("Scan to open Viking Raid") < 0) throw new Error("invite QR caption missing: " + box.textContent);
+    click("#challengeQr");
+    if (box.style.display !== "none" || box.innerHTML !== "") throw new Error("invite QR panel did not close");
+    ci.value = "ABCD-EFGH-IJKL-MNOP";
+    click("#cloudQr");
+    const cbox = doc.getElementById("cloudQrBox");
+    if (cbox.style.display === "none" || !cbox.querySelector("svg")) throw new Error("cloud QR panel did not render");
+    if (cbox.textContent.indexOf("ABCD-EFGH-IJKL-MNOP") < 0) throw new Error("cloud QR caption missing the code: " + cbox.textContent);
+    click("#cloudQr");
+    if (cbox.style.display !== "none") throw new Error("cloud QR panel did not close");
+  } finally {
+    if (ci) ci.value = cloudBefore;
+    window.UI.closeModal("modalChallenge");
+    if (prevBestRaw == null) window.localStorage.removeItem(window.State.KEYS.CHALLENGE_BEST_KEY);
+    else window.localStorage.setItem(window.State.KEYS.CHALLENGE_BEST_KEY, prevBestRaw);
+    G().state = real;
+    window.Sys.init(real);
+    window.UI.setTab("raid");
+    window.UI.update();
+  }
+});
+
+check("native invites fall back to score text and a score QR, or use a public URL when set", () => {
+  const real = G().state;
+  const st = window.State.defaults();
+  window.Sys.init(st);
+  const prevBestRaw = window.localStorage.getItem(window.State.KEYS.CHALLENGE_BEST_KEY);
+  window.localStorage.removeItem(window.State.KEYS.CHALLENGE_BEST_KEY);
+  const hadCap = "Capacitor" in window;
+  const origCap = window.Capacitor;
+  const origBase = window.CONFIG.INVITE_BASE_URL;
+  try {
+    window.Capacitor = { isNativePlatform: () => true };
+    window.CONFIG.INVITE_BASE_URL = "";
+    const week = window.State.weekKey();
+    window.State.recordChallengeBest(week, { highestRegion: 3, villageIndex: 1, level: 7 });
+    const code = window.State.challengeBest(week).code;
+    window.UI.openModal("modalChallenge");
+    window.UI.refreshChallenge();
+    if (window.UI.inviteLink(code) !== "") throw new Error("native invite link should be empty without a public URL: " + window.UI.inviteLink(code));
+    const invBtn = doc.getElementById("challengeInvite");
+    if (!invBtn || invBtn.textContent.indexOf("Copy invite text") < 0) throw new Error("native invite button label wrong: " + (invBtn && invBtn.textContent));
+    if (invBtn.getAttribute("aria-label") !== "Copy an invite text with your score code") throw new Error("native invite aria label wrong: " + invBtn.getAttribute("aria-label"));
+    click("#challengeQr");
+    const box = doc.getElementById("challengeQrBox");
+    if (box.style.display === "none" || !box.querySelector("svg")) throw new Error("native score QR did not render: display=" + box.style.display + " svg=" + !!box.querySelector("svg") + " toast=" + doc.getElementById("toast").textContent);
+    if (box.textContent.indexOf("Scan to copy your score code") < 0) throw new Error("native score QR caption wrong: " + box.textContent);
+    click("#challengeQr");
+    if (box.style.display !== "none") throw new Error("native score QR did not close");
+    const inviteText = window.UI.inviteText(code, week);
+    if (inviteText.indexOf(code) < 0 || inviteText.indexOf("Weekly Challenge") < 0 || inviteText.indexOf("Weekly Leaderboard") < 0) throw new Error("native invite text wrong: " + inviteText);
+    window.CONFIG.INVITE_BASE_URL = "https://play.example.com/viking/";
+    window.UI.refreshChallenge();
+    const want = "https://play.example.com/viking/?rival=" + encodeURIComponent(code);
+    if (window.UI.inviteLink(code) !== want) throw new Error("configured native invite link wrong: " + window.UI.inviteLink(code));
+    const invBtn2 = doc.getElementById("challengeInvite");
+    if (!invBtn2 || invBtn2.textContent.indexOf("Copy invite link") < 0) throw new Error("public invite button label wrong: " + (invBtn2 && invBtn2.textContent));
+  } finally {
+    window.CONFIG.INVITE_BASE_URL = origBase;
+    if (hadCap) window.Capacitor = origCap; else { try { delete window.Capacitor; } catch (e) {} }
+    window.UI.closeModal("modalChallenge");
+    if (prevBestRaw == null) window.localStorage.removeItem(window.State.KEYS.CHALLENGE_BEST_KEY);
+    else window.localStorage.setItem(window.State.KEYS.CHALLENGE_BEST_KEY, prevBestRaw);
     G().state = real;
     window.Sys.init(real);
     window.UI.setTab("raid");
@@ -1700,6 +1911,40 @@ async function runAsyncChecks() {
     ensureConfig: C.ensureConfig, connect: C.connect, save: C.save, load: C.load,
     configured: C.configured, reload: U.reload,
   };
+  await acheck("report problem prompts when copy fails, and an invite fills the code during onboarding", async () => {
+    const origExec = doc.execCommand;
+    const origPrompt = window.prompt;
+    const inp = doc.getElementById("rivalCode");
+    const ob = doc.getElementById("onboarding");
+    try {
+      doc.execCommand = function () { return false; };
+      if (window.navigator.clipboard) {
+        Object.defineProperty(window.navigator.clipboard, "writeText", { value: function () { return Promise.reject(new Error("denied")); }, configurable: true });
+      }
+      let prompted = "";
+      window.prompt = function (msg, value) { prompted = value || ""; return null; };
+      const ok = await window.UI.reportProblem();
+      if (ok !== false) throw new Error("reportProblem reported success after a failed copy");
+      if (prompted.indexOf("Viking Raid problem report") < 0 || prompted.indexOf("What happened:") < 0) throw new Error("fallback prompt did not show the report: " + prompted.slice(0, 80));
+      const week = window.State.weekKey();
+      const code = window.State.challengeCode({ highestRegion: 1, villageIndex: 0, level: 4 }, week);
+      const hadOb = ob.classList.contains("show");
+      ob.classList.add("show");
+      window.UI.pendingInvite = code;
+      if (!window.UI.openPendingInvite()) throw new Error("pending invite not consumed");
+      if (window.UI.pendingInvite !== null) throw new Error("pending invite not cleared");
+      if (inp.value !== code) throw new Error("invite did not fill the rival code during onboarding");
+      if (doc.getElementById("toast").textContent.indexOf("Invite link ready") < 0) throw new Error("onboarding invite toast missing: " + doc.getElementById("toast").textContent);
+      if (!hadOb) ob.classList.remove("show");
+      inp.value = "";
+    } finally {
+      if (window.navigator.clipboard) { try { delete window.navigator.clipboard.writeText; } catch (e) {} }
+      doc.execCommand = origExec;
+      window.prompt = origPrompt;
+      window.UI.pendingInvite = null;
+      window.UI.closeModal("modalChallenge");
+    }
+  });
   await acheck("share score code copies when no share sheet, and a failed copy never says copied", async () => {
     const real = G().state;
     const st = window.State.defaults();
@@ -1949,7 +2194,7 @@ async function runAsyncChecks() {
       }
     });
 
-    await acheck("native reminders schedule 14 daily + 8 storm slots and offline", async () => {
+    await acheck("native reminders schedule 14 daily + 8 storm + 8 weekly slots and offline", async () => {
       const scheduled = [], cancelled = [];
       window.Capacitor = {
         isNativePlatform: () => true,
@@ -1964,7 +2209,8 @@ async function runAsyncChecks() {
       await window.Notify.sync(st);
       const daily = scheduled.filter((n) => n.id >= 1100 && n.id < 1200);
       const storm = scheduled.filter((n) => n.id >= 1200 && n.id < 1300);
-      if (daily.length !== 14 || storm.length !== 8) throw new Error("scheduled daily=" + daily.length + " storm=" + storm.length);
+      const weekly = scheduled.filter((n) => n.id >= 1300 && n.id < 1400);
+      if (daily.length !== 14 || storm.length !== 8 || weekly.length !== 8) throw new Error("scheduled daily=" + daily.length + " storm=" + storm.length + " weekly=" + weekly.length);
       if (!scheduled.every((n) => n.schedule && n.schedule.at.getTime() > Date.now() && n.channelId === "vikingraid_reminders")) throw new Error("bad reminder payload");
       scheduled.length = 0;
       await window.Notify.scheduleOffline(st);
@@ -1975,7 +2221,7 @@ async function runAsyncChecks() {
       if (scheduled.length !== 0) throw new Error("offline reminder scheduled during challenge");
       scheduled.length = 0;
       await window.Notify.sync({ settings: { notifications: false }, meta: {} });
-      if (scheduled.length !== 0 || !cancelled.includes(1100) || !cancelled.includes(1200) || !cancelled.includes(1003)) throw new Error("disable did not cancel all ids");
+      if (scheduled.length !== 0 || !cancelled.includes(1100) || !cancelled.includes(1200) || !cancelled.includes(1300) || !cancelled.includes(1003)) throw new Error("disable did not cancel all ids");
       delete window.Capacitor;
     });
 
