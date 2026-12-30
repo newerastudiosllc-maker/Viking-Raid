@@ -804,7 +804,12 @@ check("saga path modal lists chapters and gates weekly & storms", () => {
     if (!wb.classList.contains("locked")) throw new Error("weekly banner not marked locked before cache chapter");
     if (doc.getElementById("challengeBannerText").textContent.indexOf("Unlocks after: Treasure Cache chapter") < 0) throw new Error("locked weekly banner lacks the unlock hint: " + doc.getElementById("challengeBannerText").textContent);
     if (doc.getElementById("challengeBannerText").textContent.indexOf("Settings") < 0) throw new Error("locked weekly banner lacks the Settings path");
-    if (!doc.getElementById("valhallaBox").classList.contains("path-locked")) throw new Error("Valhalla shown before it is revealed");
+    const vBefore = doc.getElementById("valhallaBox");
+    if (vBefore.classList.contains("path-locked")) throw new Error("Valhalla hidden before it is revealed");
+    if (vBefore.style.display === "none") throw new Error("Valhalla box display none before reveal");
+    if (!doc.getElementById("valhallaStatus").classList.contains("locked") || doc.getElementById("valhallaStatus").textContent.indexOf("Locked") < 0) throw new Error("Valhalla lacks its locked explanation before reveal");
+    if (doc.getElementById("valhallaStatus").textContent.indexOf("SET SAIL") < 0) throw new Error("Valhalla locked text lacks the Set Sail step");
+    if (doc.getElementById("valhallaLock").textContent !== "LOCKED") throw new Error("Valhalla badge should read LOCKED before reveal");
     // storm banner stays hidden until the route chapter is claimed
     window.Sys.activeStorm = function () { return window.DATA.STORMS[0]; };
     window.UI.update();
@@ -821,7 +826,8 @@ check("saga path modal lists chapters and gates weekly & storms", () => {
     window.UI.refreshSaga();
     if (wb.style.display === "none" || wb.classList.contains("locked")) throw new Error("weekly banner still locked after cache chapter");
     if (doc.getElementById("challengeBannerText").textContent.indexOf("Unlocks after") >= 0) throw new Error("weekly banner still shows the unlock hint after cache chapter");
-    if (!doc.getElementById("valhallaBox").classList.contains("path-locked")) throw new Error("Valhalla shown before sail chapter");
+    if (doc.getElementById("valhallaBox").classList.contains("path-locked")) throw new Error("Valhalla hidden before sail chapter");
+    if (!doc.getElementById("valhallaStatus").classList.contains("locked")) throw new Error("Valhalla should stay locked before Set Sail");
     // modal
     st.sagaPath.claimed = [];
     click("#pathBtn");
@@ -1537,7 +1543,8 @@ check("invite QR and cloud QR buttons render offline SVG codes", () => {
     if (box.style.display === "none") throw new Error("invite QR panel stayed hidden");
     if (!box.querySelector("svg")) throw new Error("invite QR has no SVG code");
     if (box.querySelector("svg").getAttribute("viewBox").indexOf("0 0 ") !== 0) throw new Error("invite QR viewBox wrong");
-    if (box.textContent.indexOf("Scan to open Viking Raid") < 0) throw new Error("invite QR caption missing: " + box.textContent);
+    if (box.textContent.indexOf("Invite link QR. Scan to open Viking Raid") < 0) throw new Error("invite QR caption missing: " + box.textContent);
+    if (!doc.getElementById("challengeQrPng")) throw new Error("Share QR PNG button missing from the invite QR panel");
     click("#challengeQr");
     if (box.style.display !== "none" || box.innerHTML !== "") throw new Error("invite QR panel did not close");
     ci.value = "ABCD-EFGH-IJKL-MNOP";
@@ -1583,7 +1590,8 @@ check("native invites fall back to score text and a score QR, or use a public UR
     click("#challengeQr");
     const box = doc.getElementById("challengeQrBox");
     if (box.style.display === "none" || !box.querySelector("svg")) throw new Error("native score QR did not render: display=" + box.style.display + " svg=" + !!box.querySelector("svg") + " toast=" + doc.getElementById("toast").textContent);
-    if (box.textContent.indexOf("Scan to copy your score code") < 0) throw new Error("native score QR caption wrong: " + box.textContent);
+    if (box.textContent.indexOf("Score code QR. Scan to copy your score code") < 0) throw new Error("native score QR caption wrong: " + box.textContent);
+    if (!doc.getElementById("challengeQrPng")) throw new Error("Share QR PNG button missing from the native score QR panel");
     click("#challengeQr");
     if (box.style.display !== "none") throw new Error("native score QR did not close");
     const inviteText = window.UI.inviteText(code, week);
@@ -1789,6 +1797,219 @@ check("daily login reward grants gold on a new day", () => {
   }
 });
 
+check("Valhalla box shows LOCKED, OPEN and READY states in place", () => {
+  const real = G().state;
+  const st = window.State.defaults();
+  window.Sys.init(st);
+  try {
+    window.UI.setTab("saga");
+    window.UI.refreshSaga();
+    const box = doc.getElementById("valhallaBox");
+    const status = doc.getElementById("valhallaStatus");
+    if (box.classList.contains("path-locked") || box.style.display === "none") throw new Error("Valhalla box is hidden before unlock");
+    if (status.textContent.indexOf("Locked") < 0 || status.textContent.indexOf("SET SAIL") < 0) throw new Error("locked Valhalla text missing steps: " + status.textContent);
+    if (doc.getElementById("valhallaLock").textContent !== "LOCKED") throw new Error("locked badge wrong");
+    if (doc.getElementById("boonList").style.display !== "none") throw new Error("boons shown while Valhalla is locked");
+    if (!doc.getElementById("valAscend").classList.contains("disabled")) throw new Error("ascend button enabled while locked");
+    st.saga.totalEarned = 10;
+    window.UI.refreshSaga();
+    if (status.classList.contains("locked") || status.textContent.indexOf("10 of 25") < 0 || status.textContent.indexOf("Need 15 more") < 0) throw new Error("open Valhalla progress wrong: " + status.textContent);
+    if (doc.getElementById("valhallaLock").textContent !== "OPEN") throw new Error("open badge wrong: " + doc.getElementById("valhallaLock").textContent);
+    if (!doc.getElementById("valAscend").classList.contains("disabled")) throw new Error("ascend enabled below 25 shards");
+    if (doc.getElementById("boonList").style.display === "none") throw new Error("boons hidden after Valhalla opens");
+    st.saga.totalEarned = 30;
+    window.UI.refreshSaga();
+    if (status.textContent.indexOf("Ready to ascend") < 0 || !status.classList.contains("ready")) throw new Error("ready Valhalla text wrong: " + status.textContent);
+    if (doc.getElementById("valhallaLock").textContent !== "READY") throw new Error("ready badge wrong");
+    if (doc.getElementById("valAscend").classList.contains("disabled") || doc.getElementById("valAscend").textContent.indexOf("+⚡1") < 0) throw new Error("ascend button not ready: " + doc.getElementById("valAscend").textContent);
+  } finally {
+    window.UI.closeModal("modalGuide");
+    window.UI.closeModal("modalTip");
+    G().state = real;
+    window.Sys.init(real);
+    window.UI.setTab("raid");
+    window.UI.update();
+  }
+});
+
+check("Saga Guide opens from Settings and Summary and shows all topics plus Valhalla status", () => {
+  const real = G().state;
+  const st = window.State.defaults();
+  window.Sys.init(st);
+  try {
+    window.UI.openModal("modalSettings");
+    click("#guideOpen");
+    if (!doc.getElementById("modalGuide").classList.contains("show")) throw new Error("guide did not open from Settings");
+    const gz = Number(doc.getElementById("modalGuide").style.zIndex || 0), sz = Number(doc.getElementById("modalSettings").style.zIndex || 0);
+    if (!(gz > sz)) throw new Error("guide z-index is not above Settings: guide=" + gz + " settings=" + sz);
+    const cards = doc.querySelectorAll("#guideList .guide-card");
+    if (cards.length !== window.DATA.GUIDE_TOPICS.length) throw new Error("guide topic count wrong: " + cards.length);
+    const txt = doc.getElementById("guideList").textContent;
+    if (txt.indexOf("Valhalla ascension") < 0 || txt.indexOf("Locked: clear Region 3") < 0) throw new Error("guide Valhalla locked text missing: " + txt.slice(0, 160));
+    if (txt.indexOf("Daily quests") < 0 || txt.indexOf("Weekly event boss") < 0) throw new Error("guide missing feature topics");
+    click("#guideClose");
+    if (doc.getElementById("modalGuide").classList.contains("show")) throw new Error("guide did not close");
+    st.saga.totalEarned = 30;
+    window.UI.showGuide("valhalla");
+    if (doc.getElementById("guideList").textContent.indexOf("Ready: 1 ⚡ Mark") < 0) throw new Error("guide Valhalla ready text missing");
+    const focusCard = doc.querySelector('#guideList .guide-focus[data-guide="valhalla"]');
+    if (!focusCard) throw new Error("guide did not highlight the requested Valhalla topic");
+    window.UI.closeModal("modalGuide");
+    window.UI.setTab("summary");
+    window.UI.refreshSummary();
+    const btn = doc.querySelector('[data-sum-act="guide"]');
+    if (!btn) throw new Error("Summary has no Saga Guide button");
+    btn.dispatchEvent(new window.Event("click", { bubbles: true }));
+    if (!doc.getElementById("modalGuide").classList.contains("show")) throw new Error("guide did not open from Summary");
+  } finally {
+    window.UI.closeModal("modalGuide");
+    window.UI.closeModal("modalSettings");
+    G().state = real;
+    window.Sys.init(real);
+    window.UI.setTab("raid");
+    window.UI.update();
+  }
+});
+
+check("unlock tips show once per save and never replace another modal", () => {
+  const real = G().state;
+  const st = window.State.defaults();
+  window.Sys.init(st);
+  try {
+    st.tipsSeen = { storm: true, cache: true, weekly: true, duel: true, event: true };
+    if (window.UI.checkUnlockTips(true) !== "") throw new Error("tip shown while Valhalla is locked");
+    st.saga.totalEarned = 30;
+    G().village.isBoss = true;
+    if (window.UI.checkUnlockTips(true) !== "") throw new Error("tip shown during a boss fight");
+    G().village.isBoss = false;
+    if (window.UI.checkUnlockTips(true) !== "valhalla") throw new Error("Valhalla unlock tip did not show");
+    if (!doc.getElementById("modalTip").classList.contains("show")) throw new Error("tip modal not shown");
+    if (doc.getElementById("tipTitle").textContent !== "Valhalla is open") throw new Error("tip title wrong: " + doc.getElementById("tipTitle").textContent);
+    if (st.tipsSeen.valhalla !== true) throw new Error("tip not marked seen");
+    click("#tipGuide");
+    if (doc.getElementById("modalTip").classList.contains("show") || !doc.getElementById("modalGuide").classList.contains("show")) throw new Error("tip Guide button did not switch to the guide");
+    window.UI.closeModal("modalGuide");
+    if (window.UI.checkUnlockTips(true) !== "") throw new Error("same tip repeated");
+    st.tipsSeen.valhalla = false;
+    window.UI.openModal("modalHall");
+    if (window.UI.checkUnlockTips(true) !== "") throw new Error("tip showed over another modal");
+    window.UI.closeModal("modalHall");
+    window.UI.showTip("event");
+    if (!doc.getElementById("modalTip").classList.contains("show") || doc.getElementById("tipTitle").textContent !== "Weekly event boss") throw new Error("event tip did not show");
+    click("#tipClose");
+    if (doc.getElementById("modalTip").classList.contains("show")) throw new Error("tip close button failed");
+  } finally {
+    window.UI.closeModal("modalTip");
+    window.UI.closeModal("modalGuide");
+    window.UI.closeModal("modalHall");
+    G().state = real;
+    window.Sys.init(real);
+    window.UI.setTab("raid");
+    window.UI.update();
+  }
+});
+
+check("Report a Problem add the recent error buffer only when errors exist", () => {
+  const saved = window.UI.errorLog.slice();
+  try {
+    window.UI.errorLog.length = 0;
+    if (window.UI.reportText().indexOf("Recent errors:") >= 0) throw new Error("empty error buffer added to the report");
+    for (let i = 0; i < 7; i++) window.UI.noteError("boom " + i, "js/ui.js:10");
+    const list = window.UI.recentErrors();
+    if (list.length !== 5 || list[0].indexOf("boom 2") !== 0 || list[4].indexOf("boom 6") < 0) throw new Error("ring buffer wrong: " + JSON.stringify(list));
+    if (list[0].indexOf("@ ui.js:10") < 0) throw new Error("error location missing: " + list[0]);
+    const txt = window.UI.reportText();
+    if (txt.indexOf("Recent errors:") < 0 || txt.indexOf(" - boom 6 @ ui.js:10") < 0 || txt.indexOf("Version: v") < 0) throw new Error("report missing recent errors: " + txt);
+    window.UI.errorLog.length = 0;
+    window.UI.errorLog.push("a very long message " + "x".repeat(300));
+    if (window.UI.noteError("line one\nline two").indexOf("\n") >= 0) throw new Error("newlines kept in buffered errors");
+  } finally {
+    window.UI.errorLog.length = 0;
+    saved.forEach((e) => window.UI.errorLog.push(e));
+  }
+});
+
+check("Hall shows weekly event boss trophies and the Saga Chart shows event preview and milestone", () => {
+  const real = G().state;
+  const st = window.State.defaults();
+  st.level = 40; st.stats.vit = 80; st.region = 1; st.villageIndex = 2;
+  window.Sys.init(st);
+  window.Sys.recompute();
+  const origLeft = window.Sys.msUntilWeekEnd;
+  try {
+    st.collection.eventBosses = { ymir: 2 };
+    window.UI.showHall();
+    const eb = doc.getElementById("hallEventBosses");
+    if (eb.textContent.indexOf("Ymir the Frostbound") < 0 || eb.textContent.indexOf("×2") < 0) throw new Error("event boss trophy missing: " + eb.textContent);
+    if (doc.getElementById("hallEventBossCount").textContent !== "1/4 felled") throw new Error("event boss count wrong: " + doc.getElementById("hallEventBossCount").textContent);
+    window.UI.closeModal("modalHall");
+    window.Sys.msUntilWeekEnd = function () { return 2 * 3600000 + 30 * 60000; };
+    window.UI.showMap();
+    if (doc.getElementById("mapEvent").style.display === "none") throw new Error("event boss button hidden in Region 2");
+    const note = doc.getElementById("mapEventNote");
+    const nt = note.textContent;
+    if (note.style.display === "none" || nt.indexOf("First win: +") < 0 || nt.indexOf("gold") < 0 || nt.indexOf("runes") < 0 || nt.indexOf("Rare+ item") < 0 || nt.indexOf("Week resets in 2h 30m") < 0) throw new Error("event preview note wrong: " + nt);
+    if (doc.getElementById("mapProgress").textContent.indexOf("Next milestone: Region 5") < 0) throw new Error("map milestone hint missing: " + doc.getElementById("mapProgress").textContent);
+    st.milestones = [4];
+    window.UI.showMap();
+    if (doc.getElementById("mapProgress").textContent.indexOf("Next milestone: Region 10") < 0) throw new Error("next milestone should move to Region 10: " + doc.getElementById("mapProgress").textContent);
+  } finally {
+    window.Sys.msUntilWeekEnd = origLeft;
+    window.UI.closeModal("modalMap");
+    window.UI.closeModal("modalHall");
+    G().state = real;
+    window.Sys.init(real);
+    window.UI.setTab("raid");
+    window.UI.update();
+  }
+});
+
+check("tip and guide windows pause the fight until closed", () => {
+  const real = G().state;
+  const st = window.State.defaults();
+  st.level = 30; st.units = { berserker: 3 };
+  window.Sys.init(st);
+  window.Sys.recompute();
+  try {
+    const hp0 = G().village.hp, ship0 = st.shipHp;
+    window.UI.openModal("modalTip");
+    driveFrames(30);
+    if (G().village.hp !== hp0 || st.shipHp !== ship0) throw new Error("fight moved behind an open tip: hp " + hp0 + " -> " + G().village.hp + ", ship " + ship0 + " -> " + st.shipHp);
+    window.UI.closeModal("modalTip");
+    window.UI.openModal("modalGuide");
+    driveFrames(30);
+    if (G().village.hp !== hp0 || st.shipHp !== ship0) throw new Error("fight moved behind the open guide");
+    window.UI.closeModal("modalGuide");
+    driveFrames(30);
+    if (G().village.hp === hp0 && st.shipHp === ship0) throw new Error("fight did not resume after closing the guide");
+  } finally {
+    window.UI.closeModal("modalTip");
+    window.UI.closeModal("modalGuide");
+    G().state = real;
+    window.Sys.init(real);
+    window.UI.setTab("raid");
+    window.UI.update();
+  }
+});
+
+check("web invites use the current page URL even when CONFIG.INVITE_BASE_URL is set", () => {
+  const origBase = window.CONFIG.INVITE_BASE_URL;
+  const hadCap = "Capacitor" in window;
+  const origCap = window.Capacitor;
+  try {
+    window.CONFIG.INVITE_BASE_URL = "https://viking-raid.example/";
+    try { delete window.Capacitor; } catch (e) {}
+    const want = window.location.origin + window.location.pathname;
+    if (window.UI.inviteBase() !== want) throw new Error("web invite base should be the current page: " + window.UI.inviteBase());
+    if (window.UI.inviteLink("VRWC-1") !== want + "?rival=VRWC-1") throw new Error("web invite link wrong: " + window.UI.inviteLink("VRWC-1"));
+    window.Capacitor = { isNativePlatform: () => true };
+    if (window.UI.inviteBase() !== "https://viking-raid.example/") throw new Error("native invite base should use CONFIG: " + window.UI.inviteBase());
+  } finally {
+    window.CONFIG.INVITE_BASE_URL = origBase;
+    if (hadCap) window.Capacitor = origCap; else { try { delete window.Capacitor; } catch (e) {} }
+  }
+});
+
 driveFrames(10);
 
 function acheck(name, fn) {
@@ -1911,6 +2132,28 @@ async function runAsyncChecks() {
     ensureConfig: C.ensureConfig, connect: C.connect, save: C.save, load: C.load,
     configured: C.configured, reload: U.reload,
   };
+  await acheck("Paste button reads a friend code from the clipboard", async () => {
+    const inp = doc.getElementById("rivalCode");
+    const hadClip = Object.getOwnPropertyDescriptor(window.navigator, "clipboard");
+    const was = inp.value;
+    try {
+      Object.defineProperty(window.navigator, "clipboard", { value: { readText: function () { return Promise.resolve("  VRWC-261230-R3-V5-L12  "); } }, configurable: true });
+      inp.value = "";
+      click("#rivalPaste");
+      await new Promise(function (r) { setTimeout(r, 10); });
+      if (inp.value !== "VRWC-261230-R3-V5-L12") throw new Error("paste did not fill the code: " + inp.value);
+      inp.value = "";
+      const okFill = await window.UI.pasteRivalCode();
+      if (okFill !== true || inp.value !== "VRWC-261230-R3-V5-L12") throw new Error("paste function did not return true or fill the box");
+      Object.defineProperty(window.navigator, "clipboard", { value: { readText: function () { return Promise.reject(new Error("denied")); } }, configurable: true });
+      const ok = await window.UI.pasteRivalCode();
+      if (ok !== false) throw new Error("paste reported success when clipboard access failed");
+    } finally {
+      inp.value = was;
+      if (hadClip) Object.defineProperty(window.navigator, "clipboard", hadClip);
+      else { try { delete window.navigator.clipboard; } catch (e) {} }
+    }
+  });
   await acheck("report problem prompts when copy fails, and an invite fills the code during onboarding", async () => {
     const origExec = doc.execCommand;
     const origPrompt = window.prompt;

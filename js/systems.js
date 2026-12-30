@@ -28,6 +28,15 @@
   };
 
   const Sys = (global.Sys = {});
+  // Browsers block vibrate until the player taps. Skip it quietly in that case.
+  Sys.vibrate = function (pattern) {
+    try {
+      if (typeof navigator === "undefined" || !navigator.vibrate) return false;
+      if (navigator.userActivation && navigator.userActivation.hasBeenActive === false) return false;
+      navigator.vibrate(pattern);
+      return true;
+    } catch (e) { return false; }
+  };
 
   // --- Randomness (deterministic seeds in the Weekly Challenge) -----
   Sys.rand = function () {
@@ -229,6 +238,31 @@
   Sys.eventBossActive = function () {
     return !!(G.village && G.village.isEvent);
   };
+  Sys.msUntilWeekEnd = function (now) {
+    const t = now != null ? now : Date.now();
+    const d = new Date(t);
+    const day = d.getUTCDay() || 7; // Mon=1 .. Sun=7
+    const nextMon = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + (8 - day));
+    return Math.max(0, nextMon - t);
+  };
+  // Exact first-win reward preview (also used by the clear to keep both in step).
+  Sys.eventBossRewardPreview = function (region, def) {
+    const s = G.state;
+    if (!s) return null;
+    const r = typeof region === "number" ? region : (s.region || 0);
+    const b = def || Sys.eventBossDef();
+    if (!b) return null;
+    const ym = Sys.yieldMult();
+    const wb = Sys.welcomeBoostMult();
+    const storm = Sys.activeStorm();
+    const fx = oathFx() || {};
+    const goldMult = (G.derived && G.derived.goldMult) || 1;
+    const baseGold = F.villageGold(r, CONFIG.BOSS_INDEX);
+    const gold = Math.ceil(baseGold * CONFIG.EVENT_BOSS_GOLD_FACTOR * goldMult * (fx.goldMult || 1) * (storm ? storm.gold : 1) * wb * ym * (b.goldMult || 1));
+    const runes = Math.ceil((CONFIG.EVENT_BOSS_RUNES_BASE + Math.min(20, r) * CONFIG.EVENT_BOSS_RUNES_REGION) * ym);
+    const minRarity = Math.min(DATA.RARITY.length - 1, CONFIG.EVENT_BOSS_MIN_RARITY || 2);
+    return { region: r, def: b, gold: gold, runes: runes, minRarity: minRarity, rarityName: DATA.RARITY[minRarity].name, msLeft: Sys.msUntilWeekEnd() };
+  };
   Sys.eventBossReady = function () {
     const s = G.state;
     if (!s || G.challengeActive) return false;
@@ -253,7 +287,7 @@
       isBoss: true,
       isEvent: true,
       type: { name: "Event", word: "Lair", hp: 1, gold: 1 },
-      mod: { id: "event", name: def.ruleName, gold: 1, xp: 1, dps: 1 },
+      mod: { id: "event", name: def.ruleName, icon: def.icon || "🐉", gold: 1, xp: 1, dps: 1 },
       route: "calm",
       maxHp: maxHp,
       hp: maxHp,
@@ -704,7 +738,7 @@
   }
   Sys.genDailies = function (now) {
     const s = G.state;
-    const pool = DATA.DAILY_POOL.slice();
+    const pool = DATA.DAILY_POOL.filter(function (t) { return !t.minRegion || (s.region || 0) >= t.minRegion; });
     const quests = [];
     for (let i = 0; i < CONFIG.DAILY_QUEST_COUNT && pool.length; i++) {
       const idx = Math.floor(Sys.rand() * pool.length);
@@ -722,7 +756,7 @@
     const prevStreak = s.dailies ? s.dailies.streak : 0;
     return {
       date: Sys.todayKey(now),
-      counters: { raids: 0, bosses: 0, taps: 0, gold: 0, upgrades: 0, enchants: 0 },
+      counters: { raids: 0, bosses: 0, taps: 0, gold: 0, upgrades: 0, enchants: 0, caches: 0, duels: 0, eventBosses: 0 },
       quests: quests,
       streak: prevStreak,
       repair: null,
@@ -1090,9 +1124,7 @@
     Sys.daily("taps", 1);
 
     if (G.fx) G.fx.tapImpact(px, py, dmg, crit, rt.combo);
-    if (s.settings.haptics && navigator.vibrate) {
-      navigator.vibrate(crit ? 22 : 8);
-    }
+    if (s.settings.haptics) Sys.vibrate(crit ? 22 : 8);
     // combo milestone flourish
     if (rt.combo > 0 && rt.combo % CONFIG.COMBO_MILESTONE === 0 && G.fx) {
       G.fx.comboBurst(rt.combo);
@@ -1143,7 +1175,7 @@
     rt.ragBuff = CONFIG.RAGNAROK_BUFF_S;
     rt.flash = Math.max(rt.flash || 0, 0.85);
     if (G.fx) G.fx.ragnarok();
-    if (s.settings.haptics && navigator.vibrate) navigator.vibrate([20, 40, 30, 60]);
+    if (s.settings.haptics) Sys.vibrate([20, 40, 30, 60]);
     G.emit("ragnarok");
     if (v.hp <= 0) Sys.clearVillage();
     return true;
@@ -1303,11 +1335,13 @@
       rt.flash = 0.25;
     }
     Sys.daily("gold", goldGain);
+    Sys.daily("duels", 1);
     const drop = Sys.rollDrop(v.region, false);
     if (drop) { Sys._addItem(drop); G.emit("drop", drop); }
     Sys.addChronicle("Bestowed a duel on " + rival.name + " - " + rule.name + " (Region " + (v.region + 1) + ")");
     G.emit("clear", { gold: goldGain, xp: xpGain, boss: false, name: v.name });
     G.emit("rivalDuelWon", { rival: rival, rule: rule, line: line, runes: runes, region: v.region });
+    if (Sys.checkSagaPath) Sys.checkSagaPath();
     Sys.checkLevel();
     Sys.setVillage(v.region, v.index);
     return true;
@@ -1322,22 +1356,22 @@
     let bonusGold = 0, runes = 0, item = null;
     const firstWin = !Sys.eventBossDefeated(s, week);
     if (firstWin) {
-      const ym = Sys.yieldMult();
-      const wb = Sys.welcomeBoostMult();
-      const storm = Sys.activeStorm();
-      const fx = oathFx();
-      const baseGold = F.villageGold(v.region, CONFIG.BOSS_INDEX);
-      bonusGold = Math.ceil(baseGold * CONFIG.EVENT_BOSS_GOLD_FACTOR * G.derived.goldMult * (fx.goldMult || 1) * (storm ? storm.gold : 1) * wb * ym * (def.goldMult || 1));
-      runes = Math.ceil((CONFIG.EVENT_BOSS_RUNES_BASE + Math.min(20, v.region) * CONFIG.EVENT_BOSS_RUNES_REGION) * ym);
+      const preview = Sys.eventBossRewardPreview(v.region, def);
+      bonusGold = preview ? preview.gold : 0;
+      runes = preview ? preview.runes : 0;
       s.gold += bonusGold;
       s.totals.goldEarned += bonusGold;
       s.loot.runes += runes;
       s.loot.totalRunes += runes;
       s.eventBoss = { week: week, defeated: true };
       s.totals.eventBosses = (s.totals.eventBosses || 0) + 1;
-      item = Sys.genItem ? Sys.genItem(v.region, { rarityBonus: CONFIG.LOOT_BOSS_RARITY_BONUS, minRarity: CONFIG.EVENT_BOSS_MIN_RARITY }) : null;
+      if (!s.collection) s.collection = {};
+      if (!s.collection.eventBosses || typeof s.collection.eventBosses !== "object") s.collection.eventBosses = {};
+      s.collection.eventBosses[def.id] = (s.collection.eventBosses[def.id] || 0) + 1;
+      item = Sys.genItem ? Sys.genItem(v.region, { rarityBonus: CONFIG.LOOT_BOSS_RARITY_BONUS, minRarity: preview ? preview.minRarity : CONFIG.EVENT_BOSS_MIN_RARITY }) : null;
       if (item) { Sys._addItem(item); G.emit("drop", item); }
       Sys.addChronicle("Felled the weekly event boss " + def.name + " (Region " + (v.region + 1) + ")");
+      Sys.daily("eventBosses", 1);
     }
     if (rt) {
       rt.hitstop = Math.max(rt.hitstop, CONFIG.HITSTOP_BOSS_MS / 1000);
@@ -1346,6 +1380,7 @@
     Sys.daily("gold", goldGain + bonusGold);
     G.emit("clear", { gold: goldGain + bonusGold, xp: xpGain, boss: false, name: v.name });
     G.emit("eventBossWon", { def: def, first: firstWin, gold: bonusGold, runes: runes, item: item, region: v.region, week: week });
+    if (Sys.checkSagaPath) Sys.checkSagaPath();
     Sys.checkLevel();
     Sys.setVillage(v.region, v.index);
     return true;
@@ -1473,6 +1508,7 @@
     if (reg > s.highestRegion) {
       s.highestRegion = reg;
       G.emit("newRegion", reg);
+      if (Sys.claimRegionMilestone) Sys.claimRegionMilestone(reg);
     }
     // entering a new region: the old oath ends and a new route + oath is offered
     if (idx === 0 && reg >= CONFIG.ROUTE_UNLOCK_REGION) {
@@ -1545,9 +1581,28 @@
     const earnedSince = Math.max(0, s.saga.totalEarned - (s.valhalla.shardsAtAscend || 0));
     return Math.floor(earnedSince / CONFIG.ASCEND_SHARDS_PER_MARK);
   };
+  // Everything the Saga tab and Saga Guide need to explain Valhalla.
+  Sys.valhallaStatus = function () {
+    const s = G.state;
+    if (!s || !s.valhalla || !s.saga) return null;
+    const per = CONFIG.ASCEND_SHARDS_PER_MARK || 25;
+    const earnedSince = Math.max(0, (s.saga.totalEarned || 0) - (s.valhalla.shardsAtAscend || 0));
+    const marksAvailable = Math.floor(earnedSince / per);
+    const revealed = Sys.pathRevealed("valhalla");
+    const canAscend = revealed && !G.challengeActive && marksAvailable >= 1;
+    return {
+      revealed: revealed,
+      earnedSince: earnedSince,
+      marksAvailable: marksAvailable,
+      perMark: per,
+      intoMark: earnedSince % per,
+      needForNext: per - (earnedSince % per),
+      canAscend: canAscend,
+    };
+  };
   Sys.canAscend = function () {
-    if (G.challengeActive) return false;
-    return Sys.marksAvailable() >= 1;
+    const st = Sys.valhallaStatus();
+    return !!(st && st.canAscend);
   };
   // Ascension: sacrifice the ENTIRE saga (shards + boons tracks) for Marks.
   Sys.ascend = function () {
@@ -1620,6 +1675,50 @@
       // completion score: every trophy category weighs in
       score: jarlNames.length * 3 + raritiesFound * 2 + modsFaced,
     };
+  };
+
+  // --- Region milestone rewards (every 5th region) -------------------
+  Sys.regionMilestoneDue = function (region, state) {
+    const s = state || G.state;
+    if (!s || G.challengeActive) return false;
+    const every = CONFIG.REGION_MILESTONE_EVERY || 5;
+    if (every < 1) return false;
+    const display = (region || 0) + 1;
+    if (display % every !== 0) return false;
+    return (s.milestones || []).indexOf(region) < 0;
+  };
+  Sys.claimRegionMilestone = function (region) {
+    const s = G.state;
+    if (!s || !Sys.regionMilestoneDue(region, s)) return null;
+    const r = region || 0;
+    const ym = Sys.yieldMult();
+    const runes = Math.ceil((CONFIG.REGION_MILESTONE_RUNES_BASE + r * CONFIG.REGION_MILESTONE_RUNES_PER) * ym);
+    const gold = Math.ceil(F.villageGold(r, 0) * CONFIG.REGION_MILESTONE_GOLD_FACTOR * G.derived.goldMult * ym);
+    const minRarity = Math.min(DATA.RARITY.length - 1, CONFIG.REGION_MILESTONE_MIN_RARITY || 2);
+    if (!Array.isArray(s.milestones)) s.milestones = [];
+    s.milestones.push(r);
+    s.gold += gold;
+    s.totals.goldEarned += gold;
+    s.loot.runes += runes;
+    s.loot.totalRunes += runes;
+    s.totals.regionMilestones = (s.totals.regionMilestones || 0) + 1;
+    const item = Sys.genItem ? Sys.genItem(r, { rarityBonus: CONFIG.LOOT_BOSS_RARITY_BONUS, minRarity: minRarity }) : null;
+    if (item) { Sys._addItem(item); G.emit("drop", item); }
+    Sys.addChronicle("Reached the Region " + (r + 1) + " milestone and claimed its reward");
+    const reward = { region: r, displayRegion: r + 1, gold: gold, runes: runes, item: item };
+    G.emit("milestone", reward);
+    return reward;
+  };
+  Sys.claimRegionMilestonesUpTo = function (maxRegion) {
+    const s = G.state;
+    if (!s || G.challengeActive) return [];
+    const every = CONFIG.REGION_MILESTONE_EVERY || 5;
+    const got = [];
+    for (let r = every - 1; r <= (maxRegion || 0); r += every) {
+      const reward = Sys.claimRegionMilestone(r);
+      if (reward) got.push(reward);
+    }
+    return got;
   };
 
   // --- Saga Chart (region map) ---------------------------------------
@@ -1993,7 +2092,7 @@
     const a = s.abilities[id];
     a.activeLeft = def.durationS;
     a.cdLeft = Sys.abilityCooldown(id);
-    if (s.settings.haptics && navigator.vibrate) navigator.vibrate([10, 30, 20]);
+    if (s.settings.haptics) Sys.vibrate([10, 30, 20]);
 
     if (id === "horn") {
       // instant burst of crew damage + gold buff on next clear
@@ -2147,6 +2246,7 @@
     let simR = s.region, simI = s.villageIndex;
     let remaining = seconds, elapsed = 0;
     let cleared = 0, caches = 0, bosses = 0, runes = 0, steps = 0;
+    let offlineMilestones = [];
     const items = [];
     const timeline = [];
     let heldBoss = null;
@@ -2194,6 +2294,11 @@
       s.region = simR;
       s.villageIndex = simI;
       if (simR > (s.highestRegion || 0)) s.highestRegion = simR;
+      if (Sys.claimRegionMilestonesUpTo) {
+        offlineMilestones = Sys.claimRegionMilestonesUpTo(s.highestRegion || 0).map(function (m) {
+          return { region: m.region, displayRegion: m.displayRegion, gold: m.gold, runes: m.runes, item: m.item ? m.item.name : "" };
+        });
+      }
       s.totals.raids = (s.totals.raids || 0) + cleared;
       s.totals.caches = (s.totals.caches || 0) + caches;
       s.totals.bosses = (s.totals.bosses || 0) + bosses;
@@ -2250,6 +2355,7 @@
       timeline: timeline.slice(-12),
       heldBoss: heldBoss,
       routeChoice: routeChoice,
+      milestones: offlineMilestones,
     };
   };
 

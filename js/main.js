@@ -20,6 +20,17 @@
     canvas = document.getElementById("stage");
     Render.init(canvas);
     UI.init();
+    // Keep the last few script errors for Report a Problem.
+    window.addEventListener("error", function (ev) {
+      if (!UI.noteError) return;
+      const where = ev && ev.filename ? String(ev.filename).replace(/^.*\//, "") + ":" + (ev.lineno || 0) : "";
+      UI.noteError((ev && ev.message) || "Script error", where);
+    });
+    window.addEventListener("unhandledrejection", function (ev) {
+      if (!UI.noteError) return;
+      const r = ev && ev.reason;
+      UI.noteError((r && (r.message || r)) || "Promise rejected", "");
+    });
 
     // load or fresh
     const loaded = State.load();
@@ -37,6 +48,8 @@
     }
 
     wireEvents();
+    // Existing saves may have passed a milestone region before milestones existed.
+    if (Sys.claimRegionMilestonesUpTo) Sys.claimRegionMilestonesUpTo(G.state.highestRegion || 0);
     Sys.dailyLogin();
     UI.setTab("raid");
     if (UI.prepareInvite) UI.prepareInvite();
@@ -103,20 +116,20 @@
   function wireEvents() {
     G.on("clear", function (d) {
       if (G.fx) G.fx.clearBurst(d.boss);
-      if (d.boss) { SFX.boss(); UI.toast("☠ BOSS LAIR SACKED! +" + Render.formatNum(d.gold) + " 🪙", 2400); if (G.state.settings.haptics && navigator.vibrate) navigator.vibrate([40, 30, 60]); }
-      else { SFX.clear(); if (G.state.settings.haptics && navigator.vibrate) navigator.vibrate(12); }
+      if (d.boss) { SFX.boss(); UI.toast("☠ BOSS LAIR SACKED! +" + Render.formatNum(d.gold) + " 🪙", 2400); if (G.state.settings.haptics) Sys.vibrate([40, 30, 60]); }
+      else { SFX.clear(); if (G.state.settings.haptics) Sys.vibrate(12); }
     });
     G.on("cache", function (d) {
       if (G.fx) G.fx.clearBurst(true);
       SFX.upgrade();
       UI.toast("💰 TREASURE CACHE! +" + Render.formatNum(d.gold) + " 🪙 · +" + d.runes + " 🔮", 2600);
-      if (G.state.settings.haptics && navigator.vibrate) navigator.vibrate([15, 20, 15]);
+      if (G.state.settings.haptics) Sys.vibrate([15, 20, 15]);
     });
     G.on("regionChest", function (d) {
       if (G.fx) G.fx.levelUp();
       SFX.boss();
       UI.toast("🗝️ THE JARL'S CHEST! +" + Render.formatNum(d.gold) + " 🪙 + " + d.item.name, 3000);
-      if (G.state.settings.haptics && navigator.vibrate) navigator.vibrate([30, 40, 50]);
+      if (G.state.settings.haptics) Sys.vibrate([30, 40, 50]);
     });
     G.on("frenzy", function (stacks) {
       if (G.fx && G.fx.frenzyUp) G.fx.frenzyUp(stacks);
@@ -126,7 +139,7 @@
       if (G.fx) { G.fx.levelUp(); G.fx.ragnarok && G.fx.ragnarok(); }
       SFX.prestige();
       UI.toast("⚡ ASCENDED TO VALHALLA! +" + marks + " Marks — spend them on godly boons.", 3600);
-      if (G.state.settings.haptics && navigator.vibrate) navigator.vibrate([60, 40, 60, 40, 80]);
+      if (G.state.settings.haptics) Sys.vibrate([60, 40, 60, 40, 80]);
       UI.refreshAll && UI.refreshAll();
     });
     G.on("boon", function (d) {
@@ -137,7 +150,7 @@
       if (G.fx) G.fx.levelUp();
       SFX.level();
       UI.toast("⭐ Level " + lvl + "! +" + CONFIG.STAT_POINTS_PER_LEVEL + " stat points");
-      if (G.state.settings.haptics && navigator.vibrate) navigator.vibrate([20, 30, 40]);
+      if (G.state.settings.haptics) Sys.vibrate([20, 30, 40]);
       UI.refreshHero();
     });
     G.on("dailyLogin", function (d) {
@@ -152,18 +165,31 @@
     G.on("newRegion", function (reg) {
       UI.toast("🗺️ New region: " + DATA.regionName(reg));
       // the village is swapped in right after this event, so check on the next turn
+      const hasMilestone = !!(window.Sys && Sys.regionMilestoneDue && Sys.regionMilestoneDue(reg));
       setTimeout(function () {
         if (window.Sys && Sys.rivalDuelReady && Sys.rivalDuelReady()) {
           UI.toast("⚔ " + Sys.rival().name + " waits on the Saga Chart - tap the map to duel him.", 3600);
         }
-      }, 1600);
+      }, hasMilestone ? 6700 : 1600);
+    });
+    G.on("milestone", function (d) {
+      if (!d) return;
+      const msg = "🏅 Region " + d.displayRegion + " milestone! +" + Render.formatNum(d.gold) + " 🪙 · +" + d.runes + " 🔮" + (d.item ? " · " + d.item.name : "");
+      if (!UI.started) {
+        // Claimed on boot before the splash opens: show it after the player starts.
+        (UI.pendingMilestoneToasts = UI.pendingMilestoneToasts || []).push(msg);
+      } else {
+        // Let the New region toast finish first; the rival hint waits for this notice.
+        setTimeout(function () { UI.toast(msg, 4600); }, 1900);
+      }
+      if (G.state && G.state.settings && G.state.settings.haptics) Sys.vibrate([30, 40, 30]);
     });
     G.on("bossStagger", function () { SFX.ability(); UI.toast("💥 BOSS STAGGERED — burst it down!", 2200); });
     G.on("bossFury", function () { SFX.retreat(); UI.toast("😡 The Boss ENRAGES — raise shields!", 2400); });
     G.on("bossTell", function () { if (SFX.warn) SFX.warn(); });
     G.on("braceOpen", function () {
       if (SFX.brace) SFX.brace();
-      if (G.state && G.state.settings.haptics && navigator.vibrate) navigator.vibrate(18);
+      if (G.state && G.state.settings && G.state.settings.haptics) Sys.vibrate(18);
     });
     G.on("brace", function () { if (SFX.upgrade) SFX.upgrade(); });
     G.on("rivalDuel", function (d) {
@@ -182,7 +208,7 @@
       if (!d) return;
       UI.toast("🏆 " + (d.def ? d.def.name : "Weekly event boss") + " felled! +" + Render.formatNum(d.gold) + " 🪙 · +" + d.runes + " 🔮" +
         (d.item ? " · " + d.item.name : ""), 4400);
-      if (G.state.settings.haptics && navigator.vibrate) navigator.vibrate([40, 30, 60]);
+      if (G.state.settings.haptics) Sys.vibrate([40, 30, 60]);
     });
     G.on("bossBlocked", function (d) {
       if (window.Render && Render.swingEnemy) Render.swingEnemy();
@@ -282,7 +308,9 @@
     const saver = !!(G.state && G.state.settings && G.state.settings.batterySaver);
     const minFrameMs = 1000 / Math.max(1, CONFIG.BATTERY_SAVER_FPS || 30);
     const throttled = !!(saver && lastRenderAt && (now - lastRenderAt) < minFrameMs * 0.9);
-    if (!G.paused) {
+    // Tip and Saga Guide windows pause the fight so reading never costs ship HP.
+    const readingPause = !!(document.querySelector && document.querySelector("#modalTip.show, #modalGuide.show"));
+    if (!G.paused && !readingPause) {
       acc += dtMs;
       const step = 1000 / CONFIG.TICK_HZ;
       let guard = 0;

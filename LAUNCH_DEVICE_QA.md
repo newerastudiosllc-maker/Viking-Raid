@@ -7,7 +7,7 @@ It covers the app on real Android phones. Odin's Favor billing tests are in
 Facts for this pass:
 
 - App package: `com.newerastudios.vikingraid`
-- App version: `1.1.0`, build (`versionCode`) `2`
+- App version: `1.2.0`, build (`versionCode`) `3`
 - Install source: **Testing → Internal testing** opt-in link
 - Billing needs a build delivered by Google Play. Side-loaded builds cannot sell
   Odin's Favor. They are still useful for non-billing checks.
@@ -22,7 +22,7 @@ Write these down for every device you use:
 | Device model | |
 | Android version | |
 | WebView version (if you can see it) | |
-| App version and build | `1.1.0` / `2` |
+| App version and build | `1.2.0` / `3` |
 | Install source | Internal testing link |
 | Network for each part | Online / Airplane mode / Wi-Fi / Mobile data |
 
@@ -60,7 +60,7 @@ Save any crash text or screenshot with the bug.
 - [ ] Install a newer build over an older one from the same track. The save is
       kept and the game opens without a crash.
 - [ ] On a returning save, the What's New window appears once for the new build.
-- [ ] The Settings footer shows the right version (`1.1.0`).
+- [ ] The Settings footer shows the right version (`1.2.0`).
 - [ ] **Web/PWA only:** load the game in Chrome, let a new service worker
       install, and check the "New version ready — Reload" bar. Tap Reload. The
       save is kept and the page reloads once.
@@ -132,17 +132,25 @@ the channel exists in system settings.
 - [ ] Tap Share card. If the phone share sheet accepts files, it shares a PNG.
       Otherwise the app shares or copies the score code and says so. Never show
       a false "saved as PNG" message in the Android app.
-- [ ] Tap Copy invite link. With a public game URL set (`CONFIG.INVITE_BASE_URL`),
-      open the link on a device with the app. The game opens the leaderboard
+- [ ] Tap Copy invite link. The app uses `CONFIG.INVITE_BASE_URL`
+      (`https://viking-raid-9aeiik.freebuff.site` in this build). Open the link
+      on a device with the app or in a browser. The game opens the leaderboard
       with the rival code filled in, and the address has no `rival=` part left.
-      Check the same with onboarding still open. With no public URL set, the
+      Check the same with onboarding still open. If the base URL is empty, the
       button reads Copy invite text and copies your score code with a short
       invite message; paste that code into another device to check it.
-- [ ] Tap QR. An offline QR code shows on a white card and fits the screen.
-      With a public URL set, scan it from another phone: it opens the invite
-      link with the rival code filled in. With no public URL set, the QR holds
-      your score code; scan it to copy the code, then paste the code in the
-      Weekly Leaderboard. Tap QR again: the code closes.
+- [ ] Tap QR. An offline QR code shows on a white card with an Invite link QR
+      caption (or Score code QR when no base URL is set) and fits the screen.
+      Scan it from another phone: it opens the invite link with the rival code
+      filled in. With no base URL set, the QR holds your score code; scan it to
+      copy the code, then paste the code in the Weekly Leaderboard. Tap Share QR
+      PNG: a picture saves on web, or the invite message copies on a phone.
+      Tap QR again: the code closes.
+- [ ] In the friend code row, tap 📋 Paste. Allow clipboard access: the box fills
+      with the copied code. Tap Add to race them.
+- [ ] Open Settings → Help → Saga Guide. The guide shows all topics and the live
+      Valhalla status. Close it; Settings stays underneath and Escape or Close
+      returns to it.
 - [ ] Open Settings → Help → Report a Problem. The toast says it copied, and
       the pasted text has the version, build, platform, region, village, level,
       and the What happened and Steps lines.

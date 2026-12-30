@@ -457,6 +457,30 @@ button { font-family: inherit; cursor: pointer; border: none; color: inherit; ba
   text-shadow: 0 1px 3px rgba(0,0,0,0.6);
 }
 .valhalla-btn.disabled { filter: grayscale(0.6); opacity: 0.6; }
+.valhalla-status { margin: 0 0 9px; padding: 7px 9px; border: 1px solid var(--pal-edge); border-radius: 8px; background: rgba(0,0,0,0.28); font-size: 10.5px; line-height: 1.5; color: var(--pal-pale); }
+.valhalla-status b { color: #dbb6ff; }
+.valhalla-status.ready { border-color: #b66ddb; }
+.valhalla-status.locked { border-style: dashed; color: var(--pal-dim); }
+/* Saga Guide and one-time unlock tips. */
+.guide-list { display: flex; flex-direction: column; gap: 8px; margin: 10px 0 12px; }
+.guide-card { border: 1px solid var(--pal-edge); border-radius: 9px; background: rgba(0,0,0,0.24); padding: 9px 10px; }
+.guide-card h3 { margin: 0 0 4px; font-size: 12px; color: var(--pal-gold); }
+.guide-card p { margin: 0; font-size: 10.5px; line-height: 1.55; color: var(--pal-pale); }
+.guide-card.guide-valhalla { border-color: #7d5aa8; }
+.guide-card.guide-focus { border-color: var(--pal-gold); box-shadow: 0 0 0 2px rgba(255,219,73,0.35); }
+.guide-status { margin-top: 6px; padding: 6px 7px; border-radius: 6px; background: rgba(182,109,219,0.12); border: 1px solid rgba(182,109,219,0.35); font-size: 10px; line-height: 1.5; color: #e2ccff; }
+.tip-card { text-align: center; }
+.tip-card .tip-icon { font-size: 34px; line-height: 1; margin-bottom: 4px; }
+.tip-card h2 { margin-bottom: 6px; }
+.tip-actions { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; margin-top: 10px; }
+.tip-actions .btn-primary, .tip-actions .btn-ghost { flex: 1 1 120px; margin: 0; }
+.map-event-note { margin: -2px 0 9px; padding: 7px 9px; border: 1px solid rgba(219,146,73,0.45); border-radius: 8px; background: rgba(0,0,0,0.28); font-size: 10px; line-height: 1.5; color: var(--pal-pale); }
+.map-event-note b { color: var(--pal-gold); }
+.map-milestone { margin: 4px 0 0; font-size: 10px; color: var(--pal-dim); }
+@media (max-width: 360px) {
+  .rival-row .rival-paste { padding: 9px 7px; min-width: 34px; }
+  .rival-row .rival-input { min-width: 0; }
+}
 .upg-buy.mark { border-color: #926ddb; color: #dbb6ff; }
 
 /* ===================== RUNE STORM BANNER ===================== */
@@ -1441,3 +1465,5 @@ button.storm-banner { width: 100%; font-family: inherit; cursor: pointer; }
 .qr-panel .qr-frame { padding: 6px; background: #ffffff; border-radius: 6px; border: 2px solid var(--pal-gold); }
 .qr-panel svg { display: block; width: 100%; max-width: 190px; height: auto; margin: 0 auto; }
 .qr-panel .qr-caption { margin-top: 7px; font-family: "Silkscreen", monospace; font-size: 9px; line-height: 1.45; color: var(--pal-pale); overflow-wrap: anywhere; }
+.qr-panel .qr-actions { margin-top: 7px; display: flex; justify-content: center; gap: 6px; flex-wrap: wrap; }
+.qr-panel .qr-actions .btn-ghost { margin: 0; padding: 7px 9px; font-size: 10px; }

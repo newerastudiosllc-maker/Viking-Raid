@@ -41,6 +41,9 @@ const SHOTS = {
     leaderboardHistory: "screenshots/weekly_leaderboard_history.png",
     leaderboardQr: "screenshots/weekly_leaderboard_qr.png",
     eventBoss: "screenshots/weekly_event_boss.png",
+    eventFight: "screenshots/weekly_event_boss_fight.png",
+    guide: "screenshots/saga_guide.png",
+    valhalla: "screenshots/valhalla_ready.png",
   },
   shrine: {
     ready: "screenshots/shrine_ready_web.png",
@@ -309,6 +312,7 @@ function saveExpression(cfg) {
   if ("dailies" in cfg) s.dailies = cfg.dailies;
   s.purchases = Object.assign({}, s.purchases || {}, { yieldsX3Until: cfg.activeMs ? now + cfg.activeMs : 0 });
   s.onboarding = Object.assign({}, s.onboarding || {}, { step: 0, dismissed: true });
+  s.tipsSeen = { valhalla: true, duel: true, event: true, weekly: true, storm: true, cache: true };
   s.seenIntro = true;
   s.welcomeBack = { until: 0, pending: 0 };
   s.meta = s.meta || {};

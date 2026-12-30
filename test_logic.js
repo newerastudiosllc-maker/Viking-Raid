@@ -1059,7 +1059,14 @@ console.log("\n== Weekly Saga Challenge ==");
   const shardsBeforeWeekly = s.saga.shards;
   s.totals.challenges = 1;
   nw = Sys.checkSagaPath();
-  ok("weekly chapter finishes the path with shards", nw.length === 1 && nw[0].id === "weekly" && s.saga.shards === shardsBeforeWeekly + 2);
+  ok("weekly chapter claims with shards", nw.length === 1 && nw[0].id === "weekly" && s.saga.shards === shardsBeforeWeekly + 2);
+  ok("duel chapter comes after weekly", Sys.pathStatus().filter(function (x) { return x.state === "current"; })[0].id === "duel");
+  s.rival = Object.assign({}, s.rival || {}, { duelWins: 1 });
+  nw = Sys.checkSagaPath();
+  ok("duel chapter claims with runes", nw.length === 1 && nw[0].id === "duel" && s.loot.runes >= 8);
+  s.totals.eventBosses = 1;
+  nw = Sys.checkSagaPath();
+  ok("weekboss chapter finishes the path", nw.length === 1 && nw[0].id === "weekboss");
   ok("finished path has no current chapter", Sys.pathStatus().every(function (x) { return x.state === "done"; }));
   ok("re-checking a finished path is a no-op", Sys.checkSagaPath().length === 0);
 
@@ -1500,10 +1507,12 @@ console.log("\n== Weekly Saga Challenge ==");
   ok("duel starts with the rival name and duel flag", Sys.startRivalDuel() === true && G.village.isDuel === true && G.village.isBoss === false && G.village.name === "Jarl Bjarke Ironhand");
   ok("Iron Wall gives the rival 50% more health over the 5x base", Math.abs(G.village.maxHp - Math.round(baseV.maxHp * CONFIG.RIVAL_DUEL_HP_MULT * 1.5)) <= 1 && G.village.mod.name === "Iron Wall");
   ok("rival duel cannot start twice at once", Sys.rivalDuelReady() === false && Sys.startRivalDuel() === false);
+  Sys.dailyRollover();
   const runesBefore = ds.loot.runes, winsBefore = ds.rival.duelWins, stageBefore = ds.villageIndex;
   G.village.hp = 0;
   Sys.tick(0.1);
   ok("duel win pays runes and records the win", ds.rival.duelWins === winsBefore + 1 && ds.loot.runes >= runesBefore + CONFIG.RIVAL_DUEL_RUNES_BASE);
+  ok("duel win counts toward the daily duel counter", ds.dailies && ds.dailies.counters.duels === 1);
   ok("duel win writes a Saga Chronicle line", ds.chronicle.some(function (e) { return e.text.indexOf("Bestowed a duel on Jarl Bjarke Ironhand") >= 0; }));
   ok("duel win returns to the same village without advancing", ds.villageIndex === stageBefore && ds.region === 1 && G.village.isDuel !== true && G.village.index === stageBefore);
   ok("duel is spent for the region after a win", Sys.rivalDuelReady() === false && Sys.startRivalDuel() === false);
@@ -1613,6 +1622,101 @@ console.log("\n== Weekly event boss ==");
   ok("old saves get a clean event boss record", !!healed.eventBoss && healed.eventBoss.week === "" && healed.eventBoss.defeated === false);
   const healedBad = State.heal({ eventBoss: { week: 5, defeated: "yes" } });
   ok("broken event boss records are repaired", healedBad.eventBoss.week === "" && healedBad.eventBoss.defeated === true);
+  State.wipe();
+})();
+
+console.log("\n== Valhalla status, event preview, milestones and new goals ==");
+(function () {
+  // Valhalla progress is readable before and after it unlocks.
+  State.wipe();
+  const s = State.defaults();
+  Sys.init(s);
+  let vs = Sys.valhallaStatus();
+  ok("valhalla starts locked with a 25-shard Mark target", vs.revealed === false && vs.marksAvailable === 0 && vs.canAscend === false && vs.perMark === CONFIG.ASCEND_SHARDS_PER_MARK && vs.needForNext === CONFIG.ASCEND_SHARDS_PER_MARK);
+  s.saga.totalEarned = 10;
+  vs = Sys.valhallaStatus();
+  ok("valhalla opens as soon as lifetime shards exist", vs.revealed === true && vs.intoMark === 10 && vs.needForNext === 15 && vs.marksAvailable === 0 && vs.canAscend === false);
+  s.saga.totalEarned = 30;
+  vs = Sys.valhallaStatus();
+  ok("valhalla is ready at 25 lifetime shards", vs.marksAvailable === 1 && vs.canAscend === true && Sys.canAscend() === true);
+  G.challengeActive = true;
+  ok("valhalla cannot be used in the Weekly Challenge", Sys.valhallaStatus().canAscend === false && Sys.canAscend() === false);
+  G.challengeActive = false;
+  s.valhalla.shardsAtAscend = 25; s.saga.totalEarned = 60;
+  vs = Sys.valhallaStatus();
+  ok("valhalla counts shards since the last ascension", vs.earnedSince === 35 && vs.marksAvailable === 1 && vs.intoMark === 10 && vs.needForNext === 15);
+
+  // Event boss preview matches the real first-win payout and fills the Hall + daily.
+  State.wipe();
+  const e = State.defaults();
+  e.region = 1; e.villageIndex = 2; e.level = 40; e.stats.vit = 80; e.stats.str = 40;
+  Sys.init(e); Sys.recompute(); Sys.dailyRollover();
+  const def = Sys.eventBossDef();
+  const pv = Sys.eventBossRewardPreview(1, def);
+  ok("event preview lists gold, runes, rarity and time left", !!pv && pv.gold > 0 && pv.runes > 0 && pv.rarityName === DATA.RARITY[CONFIG.EVENT_BOSS_MIN_RARITY].name && pv.msLeft > 0 && pv.msLeft <= 7 * 86400000);
+  let won = null;
+  G.on("eventBossWon", function (d) { won = d; });
+  ok("event boss starts for the preview test", Sys.startEventBoss() === true);
+  G.village.hp = 0;
+  Sys.tick(0.01);
+  ok("event preview matches the first-win payout", !!won && won.first === true && won.gold === pv.gold && won.runes === pv.runes && !!won.item && won.item.rarity >= pv.minRarity);
+  ok("event boss win adds a Hall trophy and daily counter", e.collection.eventBosses[def.id] === 1 && e.dailies.counters.eventBosses === 1 && e.totals.eventBosses === 1);
+  ok("event week countdown ends on Monday 00:00 UTC", Sys.msUntilWeekEnd(Date.UTC(2026, 11, 27, 23, 0)) === 3600000 && Sys.msUntilWeekEnd(Date.UTC(2026, 11, 21, 0, 0)) === 7 * 86400000 && Sys.msUntilWeekEnd(Date.UTC(2026, 11, 30, 12, 0)) > 0 && Sys.msUntilWeekEnd(Date.UTC(2026, 11, 30, 12, 0)) <= 5 * 86400000);
+
+  // Region milestones pay on Regions 5, 10, 15, never twice, never in the challenge.
+  State.wipe();
+  const m = State.defaults();
+  m.level = 60; m.stats.vit = 80; m.stats.str = 40;
+  Sys.init(m); Sys.recompute();
+  const g0 = m.gold, r0 = m.loot.runes, item0 = m.loot.inventory.length, c0 = m.chronicle.length;
+  let miles = [];
+  G.on("milestone", function (d) { miles.push(d); });
+  ok("region 4 is not a milestone", Sys.claimRegionMilestone(3) === null);
+  m.highestRegion = 10;
+  const got = Sys.claimRegionMilestonesUpTo(10);
+  ok("milestones pay at Region 5 and Region 10 only", got.length === 2 && got[0].displayRegion === 5 && got[1].displayRegion === 10 && miles.length === 2);
+  ok("milestone rewards add gold, runes and a Rare+ item", m.gold > g0 && m.loot.runes > r0 && m.loot.inventory.length === item0 + 2 && got.every(function (x) { return x.item && x.item.rarity >= CONFIG.REGION_MILESTONE_MIN_RARITY && x.runes > 0; }) && m.chronicle.length === c0 + 2);
+  ok("milestones record their regions and never pay twice", m.milestones.join(",") === "4,9" && m.totals.regionMilestones === 2 && Sys.claimRegionMilestonesUpTo(10).length === 0 && Sys.claimRegionMilestone(4) === null);
+  G.challengeActive = true;
+  ok("Weekly Challenge runs never pay milestone rewards", Sys.claimRegionMilestone(14) === null && Sys.claimRegionMilestonesUpTo(14).length === 0);
+  G.challengeActive = false;
+  m.milestones = []; m.totals.regionMilestones = 0;
+  m.region = 3; m.highestRegion = 3; m.villageIndex = CONFIG.BOSS_INDEX;
+  Sys.setVillage(3, CONFIG.BOSS_INDEX);
+  G.village.hp = 0;
+  Sys.clearVillage();
+  ok("clearing Region 4's boss pays the Region 5 milestone", m.region === 4 && m.highestRegion === 4 && m.milestones.join(",") === "4" && m.totals.regionMilestones === 1);
+
+  // Daily pool hides the new quest tracks in Region 1.
+  State.wipe();
+  const d = State.defaults();
+  Sys.init(d);
+  let earlyForbidden = false, seenTracks = {};
+  for (let i = 0; i < 60; i++) {
+    const day = Sys.genDailies(Date.UTC(2027, 0, 1 + i));
+    day.quests.forEach(function (q) { seenTracks[q.track] = true; if (q.track === "duels" || q.track === "eventBosses") earlyForbidden = true; });
+  }
+  ok("region 1 dailies never ask for duels or event bosses", earlyForbidden === false && !!seenTracks.raids);
+  d.region = 1;
+  const latePool = DATA.DAILY_POOL.filter(function (t) { return !t.minRegion || d.region >= t.minRegion; }).map(function (t) { return t.track; });
+  ok("region 2 daily pool adds duels and event bosses", latePool.indexOf("duels") >= 0 && latePool.indexOf("eventBosses") >= 0);
+  ok("new achievements exist for duels and event bosses", DATA.ACHIEVEMENTS.some(function (a) { return a.id === "duel_1" && a.check({ rival: { duelWins: 1 } }); }) && DATA.ACHIEVEMENTS.some(function (a) { return a.id === "week_1" && a.check({ totals: { eventBosses: 1 } }) && a.check({ totals: { eventBosses: 5 } }) === true; }));
+
+  // Offline region crossings report any milestone rewards they paid.
+  State.wipe();
+  const off = State.defaults();
+  off.level = 60; off.stats.vit = 80; off.stats.str = 40;
+  off.region = 4; off.villageIndex = 0; off.highestRegion = 4;
+  off.units = { berserker: 50000, archer: 50000, shieldmaiden: 50000 };
+  Sys.init(off); Sys.recompute();
+  const offItems0 = off.loot.inventory.length;
+  const offRep = Sys.applyOffline(8 * 3600 * 1000, null, { deferBoost: true });
+  ok("offline march across Region 5 reports its milestone reward", !!offRep && Array.isArray(offRep.milestones) && offRep.milestones.length === 1 && offRep.milestones[0].displayRegion === 5 && offRep.milestones[0].runes > 0 && offRep.milestones[0].gold > 0 && typeof offRep.milestones[0].item === "string" && off.milestones.indexOf(4) >= 0 && off.loot.inventory.length > offItems0);
+  ok("offline milestone is paid only once", Sys.claimRegionMilestonesUpTo(off.highestRegion).length === 0);
+
+  // Old saves heal the new fields.
+  const healed = State.heal({ meta: { saveVersion: 4 }, collection: { jarls: {} }, gold: 10 });
+  ok("old saves heal event boss trophies, milestones and tips", !!healed.collection.eventBosses && Array.isArray(healed.milestones) && !!healed.tipsSeen && typeof healed.tipsSeen === "object" && healed.totals.regionMilestones === 0);
   State.wipe();
 })();
 

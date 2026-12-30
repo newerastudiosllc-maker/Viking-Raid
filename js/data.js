@@ -366,7 +366,10 @@
       { id: "set_3",      name: "Full Regalia",         icon: "⚜️", desc: "Equip 3 pieces of one gear set.", check: (s) => { const eq = (s.loot && s.loot.equipped) || {}; const c = {}; for (const k in eq) { const it = eq[k]; if (it && it.set) { c[it.set] = (c[it.set] || 0) + 1; if (c[it.set] >= 3) return true; } } return false; }, reward: { shards: 2 } },
       { id: "oath_1",     name: "Oath Sworn",           icon: "🤝", desc: "Swear a region oath.",            check: (s) => Object.keys(s.oathStats || {}).some((k) => (s.oathStats[k] || 0) > 0), reward: { runes: 8 } },
       { id: "rival_1",    name: "Rival's Bane",         icon: "🏁", desc: "Defeat your rival Jarl at a Boss Lair.", check: (s) => ((s.rival && s.rival.defeats) || 0) >= 1, reward: { runes: 8 } },
-      { id: "path_done",  name: "Path Walker",          icon: "🛤️", desc: "Finish every Saga Path chapter.", check: (s) => ((s.sagaPath && s.sagaPath.claimed) || []).length >= DATA.SAGA_PATH.length, reward: { shards: 2 } },
+      { id: "duel_1",     name: "Duelist",              icon: "⚔️", desc: "Win a rival Jarl duel.",        check: (s) => ((s.rival && s.rival.duelWins) || 0) >= 1, reward: { runes: 6, shards: 1 } },
+      { id: "week_1",     name: "Slayer of the Week",   icon: "🐉", desc: "Fell a weekly event boss.",     check: (s) => ((s.totals && s.totals.eventBosses) || 0) >= 1, reward: { shards: 2 } },
+      { id: "week_5",     name: "Seasoned Slayer",      icon: "🏆", desc: "Fell 5 weekly event bosses.",   check: (s) => ((s.totals && s.totals.eventBosses) || 0) >= 5, reward: { shards: 5 } },
+      { id: "path_done",  name: "Path Walker",          icon: "🛤️", desc: "Finish every Saga Path chapter.", check: (s) => ((s.sagaPath && s.sagaPath.claimed) || []).length >= DATA.SAGA_PATH.length, reward: { shards: 3 } },
     ],
 
     // --- Village modifiers (per-fight affixes; hp/dps/gold/xp are multipliers) ---
@@ -406,6 +409,8 @@
       { id: "enchant",  track: "enchants",  verb: "Enchant",     noun: "items",      goal: 1,   reward: { runes: 7, shards: 1 } },
       { id: "hire",     track: "hires",     verb: "Hire",        noun: "specialists", goal: 8,  reward: { runes: 4 } },
       { id: "cache",    track: "caches",    verb: "Plunder",     noun: "treasure caches", goal: 2, reward: { runes: 5 } },
+      { id: "duel",     track: "duels",     verb: "Win",         noun: "rival Jarl duels", goal: 1, reward: { runes: 6, shards: 1 }, minRegion: 1 },
+      { id: "weekboss", track: "eventBosses", verb: "Fell",      noun: "weekly event bosses", goal: 1, reward: { runes: 10, shards: 1 }, minRegion: 1 },
     ],
 
     // --- Region oaths: pick one per region for a rule twist -----------
@@ -447,6 +452,10 @@
         check: (s) => ((s.saga && s.saga.totalEarned) || 0) > 0, progress: (s) => Math.min(1, (s.highestRegion || 0) / CONFIG.SAGA_MIN_REGION) },
       { id: "weekly", icon: "🏁", title: "Weekly Saga", text: "The Weekly Saga Challenge gives everyone the same start. Finish a run, then paste a friend's score code to race them.", goal: "Play a Weekly Challenge run", reward: { shards: 2 },
         check: (s) => (s.totals.challenges || 0) >= 1, progress: (s) => Math.min(1, s.totals.challenges || 0) },
+      { id: "duel", icon: "⚔️", title: "Face the Jarl", text: "From Region 2 the Saga Chart offers a rival Jarl duel once per region. Win it to prove your warband.", goal: "Win a rival Jarl duel", reward: { runes: 8 },
+        check: (s) => ((s.rival && s.rival.duelWins) || 0) >= 1, progress: (s) => ((s.rival && s.rival.duelWins) ? 1 : 0) },
+      { id: "weekboss", icon: "🐉", title: "Boss of the Week", text: "From Region 2 the Saga Chart offers a weekly event boss. Win once this week for bonus gold, runes and a rare item.", goal: "Fell a weekly event boss", reward: { shards: 2 },
+        check: (s) => ((s.totals && s.totals.eventBosses) || 0) >= 1, progress: (s) => Math.min(1, (s.totals && s.totals.eventBosses) || 0) },
     ],
 
     // --- Rival Jarls: a recurring face at every boss lair -------------
@@ -488,6 +497,7 @@
         ] },
     ],
     RIVAL_BY_ID: {},
+
 
     // --- Weekly event bosses: one returns each UTC week ----------------
     EVENT_BOSSES: [
@@ -582,6 +592,28 @@
     TITLE_BY_ID: {},
 
 
+    // --- Saga Guide topics (Settings → Help → Saga Guide) -------------
+    GUIDE_TOPICS: [
+      { id: "basics", icon: "⚔️", title: "Raiding and gold", text: "Tap the target to strike. Your warband attacks on its own. Clear villages for gold and XP. Spend gold in the Forge on upgrades and specialists. Watch the longship bar: if it falls, you retreat and lose some specialists." },
+      { id: "caches", icon: "💰", title: "Caches, storms and routes", text: "Each region hides two treasure caches on the Saga Chart. Routes trade safety for gold, and every new region asks for an oath that changes one rule. On weekends a Rune Storm adds a bonus. The Saga Chart shows caches, bosses and the next region." },
+      { id: "duels", icon: "🏴", title: "Rival Jarl duels", text: "From Region 2, open the Saga Chart. Once per region you can duel your rival Jarl. Each rival has one rule. A win pays runes and plunder. A retreat spends the duel for that region." },
+      { id: "event_boss", icon: "🐉", title: "Weekly event boss", text: "From Region 2, the Saga Chart offers one event boss each UTC week: Ymir, Jörmun, Logi or Skadi. Each boss has a rule. A win pays bonus gold, runes and a Rare or better item once per week. A retreat lets you try again. The boss changes when the week resets on Monday at 00:00 UTC." },
+      { id: "weekly_leaderboard", icon: "🥇", title: "Weekly Leaderboard and friend invites", text: "Open the Weekly Leaderboard from the Saga tab, Summary, or Settings → Help. Each week is a fresh run with the same start for everyone. Your best run gets a score code. Add up to 10 friend codes to race them, alongside three weekly House rivals. Share your code, invite link or QR code from the same window." },
+      { id: "valhalla", icon: "⚡", title: "Valhalla ascension", valhalla: true, text: "Valhalla sits below the Saga tab. First reach Region 3 and tap SET SAIL FOR NEW LANDS once to open it. After that, earn Saga Shards from prestige runs. Each 25 lifetime Shards since your last ascension gives 1 Mark of Valhalla. Ascending resets your whole Saga and run for Marks and permanent boons that never reset." },
+      { id: "quests", icon: "📜", title: "Daily quests, Saga Path and milestones", text: "Daily Quests give three goals each day and a login streak. The Saga Path guides your first week and reveals new systems. Every fifth region gives a milestone reward. A run can also earn achievements at any time." },
+      { id: "cloud", icon: "☁️", title: "Cloud save, backup and reports", text: "Your save stays on this device. Cloud Save is optional and needs a 16-character code on both devices. Use Settings → Save Data to export a backup. Report a Problem copies your version, device and play details so you can paste them into a bug report." },
+    ],
+
+    // --- One-time unlock tips (shown once per save) -------------------
+    GUIDE_TIPS: {
+      valhalla: { icon: "⚡", title: "Valhalla is open", text: "Your first Set Sail unlocked Valhalla in the Saga tab. Earn 25 lifetime Saga Shards for 1 Mark, then ascend for permanent boons.", guide: "valhalla" },
+      event: { icon: "🐉", title: "Weekly event boss", text: "The Saga Chart now offers a weekly event boss with its own rule. Win once this week for bonus gold, runes and a Rare or better item. You can retry after a retreat.", guide: "event_boss" },
+      duel: { icon: "⚔️", title: "Rival Jarl duel", text: "A rival Jarl waits on the Saga Chart once per region. Win for runes and plunder. Check the rule before you fight.", guide: "duels" },
+      weekly: { icon: "🥇", title: "Weekly Leaderboard", text: "The Weekly Leaderboard is now open in the Saga tab. Finish a run to get a score code, then add friend codes or share your invite link or QR code.", guide: "weekly_leaderboard" },
+      storm: { icon: "🌪️", title: "Rune Storm weekend", text: "A Rune Storm is active. Each storm gives a different bonus to gold, XP, damage, loot or boss runes. Check the storm banner for the timer.", guide: "caches" },
+      cache: { icon: "💰", title: "Treasure caches", text: "Two villages in every region hide treasure caches. Open the Saga Chart to find them. A cache pays extra gold and runes.", guide: "caches" },
+    },
+
     // --- Icon Legend: the key icons on the screen (Settings → Help → Icon Legend) ---
     ICON_LEGEND: [
       {
@@ -670,6 +702,8 @@
 
     // --- What's New: shown once to returning players after an update ---
     WHATS_NEW: [
+      { icon: "📖", title: "Saga Guide and visible Valhalla", text: "Open Settings → Help → Saga Guide (or the Summary button) for short rules on every system. The ⚡ Valhalla box now always shows at the bottom of the Saga tab: it reads LOCKED with the Set Sail step, OPEN with your Shard progress, or READY when you can ascend. One-time tips point out new features, and every fifth region pays a milestone reward." },
+      { icon: "🐉", title: "Event boss preview, trophies and new goals", text: "The Saga Chart event boss now shows its first-win reward and the time left this week. Felled event bosses appear in the Hall of Legends. Daily quests, achievements and Saga Path chapters now include rival duels and event bosses. The invite QR has a Share QR PNG button, the friend code box has a Paste button, and Report a Problem adds the last 5 script errors when any occurred." },
       { icon: "🐉", title: "Weekly event boss and QR codes", text: "From Region 2, the Saga Chart offers a weekly event boss: Ymir, Jörmun, Logi or Skadi, with a new rule each UTC week. Win once a week for bonus gold, runes and a rare item. A retreat lets you try again. The Weekly Leaderboard now has a QR button (invite link on web, score code on Android when no public game URL is set), and Cloud Save has a Show Sync QR button." },
       { icon: "🏠", title: "House rivals, recap and share card", text: "Three House rivals now race every week, even with no friend codes. The Weekly Leaderboard shows last week's rank and passed rivals, a Share card PNG button and a Copy invite link button. Settings → Help has Report a Problem. Reminders now include a Sunday weekly challenge notice." },
       { icon: "🥇", title: "Weekly Leaderboard", text: "The Saga tab card is now labeled Weekly Leaderboard. It shows your best Weekly Challenge run, past weeks and a ranked board of friend rivals (names and up to 10 codes). Copy your score code, or open it from Summary and Settings → Help. There is no worldwide leaderboard." },

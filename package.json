@@ -1,12 +1,13 @@
 {
   "name": "viking-raid",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Viking Raid — an epic incremental raiding RPG. Plunder, level, and set sail for new lands. By New Era Studios LLC.",
   "private": true,
   "author": "New Era Studios LLC",
   "license": "UNLICENSED",
   "scripts": {
-    "test": "node test_logic.js && node dom_smoke.js",
+    "test": "node test_logic.js && node dom_smoke.js && node scripts/check-release.js",
+    "check:release": "node scripts/check-release.js",
     "balance": "node scripts/balance-sim.js",
     "build:web": "node scripts/build-web.js",
     "browser:check": "node scripts/browser-check.js",

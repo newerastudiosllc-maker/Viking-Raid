@@ -10,6 +10,9 @@
      screenshots/weekly_leaderboard_history.png
      screenshots/weekly_leaderboard_qr.png
      screenshots/weekly_event_boss.png
+     screenshots/weekly_event_boss_fight.png
+     screenshots/saga_guide.png
+     screenshots/valhalla_ready.png
 
    Every page is watched for page errors, console errors, failed requests and
    HTTP 4xx/5xx responses. The offline reload check pauses its watch while the
@@ -332,11 +335,18 @@ async function runUiChecks(browser, targetUrl) {
       };
     });
     assert(qrInfo.shown && qrInfo.svgW >= 120 && qrInfo.svgH >= 120, "invite QR did not render at a readable size: " + JSON.stringify(qrInfo));
-    assert(qrInfo.viewBox.indexOf("0 0 ") === 0 && qrInfo.caption.indexOf("Scan to open Viking Raid") >= 0,
+    assert(qrInfo.viewBox.indexOf("0 0 ") === 0 && qrInfo.caption.indexOf("Invite link QR. Scan to open Viking Raid") >= 0,
       "invite QR lacks its viewBox or caption: " + JSON.stringify(qrInfo));
     assert(qrInfo.fits && !qrInfo.overflow, "invite QR overflows the 320px screen: " + JSON.stringify(qrInfo));
     await page.waitForTimeout(200);
     await takeScreenshot(page, SHOTS.ui.leaderboardQr);
+    // The invite QR panel also saves or shares the QR as a PNG picture.
+    const qrDownloadPromise = page.waitForEvent("download", { timeout: 6000 }).catch(() => null);
+    await page.click("#challengeQrPng");
+    const qrDownload = await qrDownloadPromise;
+    assert(qrDownload && qrDownload.suggestedFilename() === "viking-raid-invite-qr.png",
+      "Share QR PNG did not download viking-raid-invite-qr.png: " + (qrDownload ? qrDownload.suggestedFilename() : "no download"));
+    console.log("PASS Share QR PNG downloads the invite QR picture");
     await page.click("#challengeQr");
     const qrHidden = await page.evaluate(() => {
       const box = document.getElementById("challengeQrBox");
@@ -642,11 +652,38 @@ async function runUiChecks(browser, targetUrl) {
       s.region = 1; s.villageIndex = 2;
       if (!(s.highestRegion >= 1)) s.highestRegion = 1;
       s.eventBoss = { week: State.weekKey(), defeated: false };
+      s.tipsSeen = { valhalla: true, duel: true, event: true, weekly: true, storm: true, cache: true };
       State.save(s);
       Sys.init(s);
       Sys.recompute();
       UI.refreshSaga();
     });
+    // A one-time unlock tip appears once in a calm moment and closes cleanly.
+    const tipInfo = await page.evaluate(() => {
+      G.state.tipsSeen = {};
+      const key = UI.checkUnlockTips(true);
+      const m = document.getElementById("modalTip");
+      return {
+        key: key,
+        shown: !!(m && m.classList.contains("show")),
+        title: document.getElementById("tipTitle").textContent,
+        text: document.getElementById("tipText").textContent,
+        seen: !!(G.state.tipsSeen && G.state.tipsSeen[key]),
+      };
+    });
+    assert(tipInfo.key && tipInfo.shown && tipInfo.seen && tipInfo.title.length > 0 && tipInfo.text.indexOf("Saga Chart") >= 0,
+      "unlock tip did not show or was not marked seen: " + JSON.stringify(tipInfo));
+    const tipHp0 = await page.evaluate(() => ({ hp: G.village ? G.village.hp : 0, ship: G.state.shipHp }));
+    await page.waitForTimeout(450);
+    const tipHp1 = await page.evaluate(() => ({ hp: G.village ? G.village.hp : 0, ship: G.state.shipHp }));
+    assert(tipHp1.hp === tipHp0.hp && tipHp1.ship === tipHp0.ship, "the fight moved behind an open tip: " + JSON.stringify({ before: tipHp0, after: tipHp1 }));
+    await page.click("#tipClose");
+    await page.waitForFunction(() => !document.getElementById("modalTip").classList.contains("show"));
+    await page.evaluate(() => {
+      G.state.tipsSeen = { valhalla: true, duel: true, event: true, weekly: true, storm: true, cache: true };
+      State.save(G.state);
+    });
+    console.log("PASS Unlock tip shows once, pauses the fight and closes (" + tipInfo.title + ")");
     await page.click("#mapBtn");
     await page.waitForSelector("#modalMap.show");
     await nextPaint(page);
@@ -671,11 +708,162 @@ async function runUiChecks(browser, targetUrl) {
     assert(evInfo.text.indexOf("Weekly event boss") >= 0 && evInfo.text.indexOf(evInfo.def) >= 0 && evInfo.text.indexOf(evInfo.rule) >= 0,
       "event boss card text wrong: " + evInfo.text);
     assert(evInfo.fits && evInfo.cardFits && !evInfo.overflow, "event boss card overflows the 320px screen: " + JSON.stringify(evInfo));
+    const evNote = await page.evaluate(() => {
+      const note = document.getElementById("mapEventNote");
+      const card = document.querySelector("#modalMap .modal-card");
+      const nr = note ? note.getBoundingClientRect() : null;
+      return {
+        shown: !!note && getComputedStyle(note).display !== "none",
+        text: note ? note.textContent : "",
+        fits: !!(nr && nr.left >= -1 && nr.right <= innerWidth + 1),
+        overflow: !!(card && card.scrollWidth > card.clientWidth + 1),
+      };
+    });
+    assert(evNote.shown && evNote.text.indexOf("First win: +") >= 0 && evNote.text.indexOf("gold") >= 0 && evNote.text.indexOf("runes") >= 0 &&
+      evNote.text.indexOf("Rare+ item") >= 0 && evNote.text.indexOf("Week resets in") >= 0,
+      "event boss reward preview or timer missing: " + JSON.stringify(evNote));
+    assert(evNote.fits && !evNote.overflow, "event boss reward preview overflows the 320px screen: " + JSON.stringify(evNote));
+    await page.evaluate(() => {
+      const b = document.getElementById("mapEvent");
+      if (b && b.scrollIntoView) b.scrollIntoView({ block: "center" });
+    });
+    await nextPaint(page);
     await page.waitForTimeout(200);
     await takeScreenshot(page, SHOTS.ui.eventBoss);
+    console.log("PASS Weekly event boss card on the Saga Chart (320px, weekly rule, reward preview, timer, fits screen) -> " + SHOTS.ui.eventBoss);
+
+    // Start the event boss, retreat, then start again and win. The boss must be
+    // the weekly boss, a retreat must offer a retry, and a win must mark the
+    // week done, pay rewards and add the Hall trophy.
+    await page.evaluate(() => { window.confirm = () => true; });
+    await page.click("#mapEvent");
+    await page.waitForFunction(() => !!(G.village && G.village.isEvent === true) && !document.getElementById("modalMap").classList.contains("show"), null, { timeout: 4000 });
+    await nextPaint(page);
+    await page.waitForTimeout(200);
+    await takeScreenshot(page, SHOTS.ui.eventFight);
+    const fightInfo = await page.evaluate(() => {
+      const def = Sys.eventBossDef();
+      return { event: !!(G.village && G.village.isEvent), name: G.village ? G.village.name : "", def: def ? def.name : "", rule: def ? def.ruleName : "" };
+    });
+    assert(fightInfo.event && fightInfo.name === fightInfo.def, "event boss did not start from the Saga Chart: " + JSON.stringify(fightInfo));
+    assert(fightInfo.rule && fightInfo.rule.length > 0, "event boss started without its weekly rule: " + JSON.stringify(fightInfo));
+    console.log("PASS Weekly event boss starts from the Saga Chart -> " + SHOTS.ui.eventFight);
+    await page.evaluate(() => { G.state.shipHp = -1e6; Sys.tick(0.2); });
+    const retreatInfo = await page.evaluate(() => ({
+      active: !!(G.village && G.village.isEvent), ready: Sys.eventBossReady(), defeated: Sys.eventBossDefeated(),
+    }));
+    assert(!retreatInfo.active && retreatInfo.ready && !retreatInfo.defeated, "retreat did not leave the event boss ready for a retry: " + JSON.stringify(retreatInfo));
+    console.log("PASS Weekly event boss retreat keeps the retry open");
+    await page.click("#mapBtn");
+    await page.waitForSelector("#modalMap.show");
+    await page.click("#mapEvent");
+    await page.waitForFunction(() => !!(G.village && G.village.isEvent === true) && !document.getElementById("modalMap").classList.contains("show"), null, { timeout: 4000 });
+    await page.evaluate(() => { G.village.hp = 0; Sys.tick(0.05); });
+    const winInfo = await page.evaluate(() => {
+      const s = G.state;
+      const def = Sys.eventBossDef();
+      return {
+        boss: def ? def.name : "",
+        defeated: Sys.eventBossDefeated(), ready: Sys.eventBossReady(),
+        trophies: (s.collection.eventBosses || {})[def ? def.id : ""] || 0,
+        total: s.totals.eventBosses || 0,
+        active: !!(G.village && G.village.isEvent),
+        toast: document.getElementById("toast").textContent,
+      };
+    });
+    assert(winInfo.defeated && !winInfo.ready && !winInfo.active && winInfo.trophies >= 1 && winInfo.total >= 1,
+      "event boss win did not record the reward, week and trophy: " + JSON.stringify(winInfo));
+    await page.evaluate(() => { UI.showHall(); });
+    await page.waitForSelector("#modalHall.show");
+    const hallTrophy = await page.textContent("#hallEventBosses");
+    assert(hallTrophy.indexOf(winInfo.boss) >= 0, "Hall of Legends does not show the felled event boss: " + hallTrophy);
+    await page.keyboard.press("Escape");
+    await page.waitForFunction(() => !document.getElementById("modalHall").classList.contains("show"));
+    await page.click("#mapBtn");
+    await page.waitForSelector("#modalMap.show");
+    const doneInfo = await page.evaluate(() => {
+      const btn = document.getElementById("mapEvent");
+      const note = document.getElementById("mapEventNote");
+      return { text: btn ? btn.textContent : "", disabled: !!(btn && btn.disabled), note: note ? note.textContent : "" };
+    });
+    assert(doneInfo.disabled && doneInfo.text.indexOf("defeated") >= 0 && doneInfo.note.indexOf("Reward claimed this week") >= 0,
+      "map card after the win does not show the claimed reward: " + JSON.stringify(doneInfo));
     await page.keyboard.press("Escape");
     await page.waitForFunction(() => !document.getElementById("modalMap").classList.contains("show"));
-    console.log("PASS Weekly event boss card on the Saga Chart (320px, weekly rule, fits screen) -> " + SHOTS.ui.eventBoss);
+    console.log("PASS Weekly event boss win pays once, marks the week done, shows the Hall trophy and next-week timer");
+
+    // Saga Guide opens from Settings → Help and fits 320px, including the live Valhalla status.
+    await page.click("#menuBtn");
+    await page.waitForSelector("#modalSettings.show");
+    await page.click("#guideOpen");
+    await page.waitForSelector("#modalGuide.show");
+    await nextPaint(page);
+    const guideInfo = await page.evaluate(() => {
+      const card = document.querySelector("#modalGuide .modal-card");
+      const list = document.getElementById("guideList");
+      const txt = list ? list.textContent : "";
+      const cr = card ? card.getBoundingClientRect() : null;
+      return {
+        cards: list ? list.querySelectorAll(".guide-card").length : 0,
+        total: DATA.GUIDE_TOPICS.length,
+        text: txt,
+        fits: !!(cr && cr.left >= -1 && cr.right <= innerWidth + 1),
+        overflow: !!(card && card.scrollWidth > card.clientWidth + 1),
+      };
+    });
+    assert(guideInfo.cards === guideInfo.total && guideInfo.cards >= 8, "guide topic cards missing: " + JSON.stringify({ cards: guideInfo.cards, total: guideInfo.total }));
+    assert(guideInfo.text.indexOf("Valhalla ascension") >= 0 && guideInfo.text.indexOf("Valhalla") >= 0, "guide lacks the Valhalla topic");
+    assert(guideInfo.fits && !guideInfo.overflow, "Saga Guide overflows the 320px screen: " + JSON.stringify(guideInfo));
+    await page.waitForTimeout(200);
+    await takeScreenshot(page, SHOTS.ui.guide);
+    await page.keyboard.press("Escape");
+    await page.waitForFunction(() => !document.getElementById("modalGuide").classList.contains("show"));
+    console.log("PASS Saga Guide opens from Settings and fits 320px -> " + SHOTS.ui.guide);
+
+    // Valhalla box stays visible in the Saga tab and shows READY after enough lifetime shards.
+    await page.evaluate(() => {
+      const s = G.state;
+      s.saga.totalEarned = Math.max(s.saga.totalEarned || 0, 30);
+      s.tipsSeen = s.tipsSeen || {}; s.tipsSeen.valhalla = true;
+      UI.closeModal("modalSettings");
+      UI.setTab("saga");
+      UI.refreshSaga();
+      window.scrollTo(0, 0);
+    });
+    await nextPaint(page);
+    await page.waitForTimeout(200);
+    const valInfo = await page.evaluate(() => {
+      const box = document.getElementById("valhallaBox");
+      const status = document.getElementById("valhallaStatus");
+      const panel = document.getElementById("panelSaga");
+      const br = box ? box.getBoundingClientRect() : null;
+      const pr = panel ? panel.getBoundingClientRect() : null;
+      return {
+        shown: !!box && getComputedStyle(box).display !== "none" && !box.classList.contains("path-locked"),
+        badge: document.getElementById("valhallaLock").textContent,
+        status: status ? status.textContent : "",
+        button: document.getElementById("valAscend").textContent,
+        buttonDisabled: document.getElementById("valAscend").classList.contains("disabled"),
+        br: br ? { left: Math.round(br.left), right: Math.round(br.right), width: Math.round(br.width) } : null,
+        pr: pr ? { left: Math.round(pr.left), right: Math.round(pr.right), sw: panel.scrollWidth, cw: panel.clientWidth } : null,
+        vw: innerWidth,
+        wideKids: panel ? Array.from(panel.querySelectorAll("*")).filter(function (e) { const r = e.getBoundingClientRect(); return r.right > innerWidth + 1 && r.width > 0; }).slice(0, 5).map(function (e) { return (e.id || e.className || e.tagName) + "@" + Math.round(e.getBoundingClientRect().right); }) : [],
+        fits: !!(br && br.left >= -1 && br.right <= innerWidth + 1 && panel && panel.scrollWidth <= panel.clientWidth + 1),
+      };
+    });
+    assert(valInfo.shown && valInfo.badge === "READY" && valInfo.status.indexOf("Ready to ascend") >= 0 && !valInfo.buttonDisabled && valInfo.button.indexOf("+⚡1") >= 0,
+      "Valhalla box is not READY in the Saga tab: " + JSON.stringify(valInfo));
+    assert(valInfo.fits, "Valhalla box overflows the 320px screen: " + JSON.stringify(valInfo));
+    // Let the win toasts expire, then scroll the Valhalla box into view for the picture.
+    await page.waitForTimeout(4800);
+    await page.evaluate(() => {
+      const b = document.getElementById("valhallaStatus") || document.getElementById("valhallaBox");
+      if (b && b.scrollIntoView) b.scrollIntoView({ block: "center" });
+    });
+    await nextPaint(page);
+    await page.waitForTimeout(250);
+    await takeScreenshot(page, SHOTS.ui.valhalla);
+    console.log("PASS Valhalla box stays visible in the Saga tab and shows READY with progress -> " + SHOTS.ui.valhalla);
   } finally {
     await first.context.close().catch(() => {});
   }

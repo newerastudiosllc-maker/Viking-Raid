@@ -185,6 +185,7 @@
         maxFrenzy: 0,
         challenges: 0,
         eventBosses: 0,
+        regionMilestones: 0,
       },
       loot: {
         inventory: [],
@@ -197,7 +198,9 @@
         uid: 1,
       },
       achievements: [], // unlocked achievement ids
-      collection: { jarls: {}, rarity: [0, 0, 0, 0, 0, 0], mods: {}, uniques: {} }, // Hall of Legends
+      collection: { jarls: {}, rarity: [0, 0, 0, 0, 0, 0], mods: {}, uniques: {}, eventBosses: {} }, // Hall of Legends
+      milestones: [], // region indexes that paid a milestone reward
+      tipsSeen: {}, // one-time guide tip keys already shown
       sagaPath: { claimed: [] }, // Saga Path chapters, in order
       rival: { id: defaultRivalId(Date.now()), defeats: 0, duelWins: 0, duelRegion: -1 }, // recurring rival Jarl
       eventBoss: { week: "", defeated: false }, // weekly event boss (one reward per UTC week)
@@ -290,6 +293,9 @@
     if (!Array.isArray(out.collection.rarity) || out.collection.rarity.length !== 6) out.collection.rarity = [0, 0, 0, 0, 0, 0];
     if (!out.collection.mods || typeof out.collection.mods !== "object") out.collection.mods = {};
     if (!out.collection.uniques || typeof out.collection.uniques !== "object") out.collection.uniques = {};
+    if (!out.collection.eventBosses || typeof out.collection.eventBosses !== "object") out.collection.eventBosses = {};
+    out.milestones = Array.isArray(s.milestones) ? s.milestones.filter(function (n) { return typeof n === "number" && n >= 0; }) : [];
+    out.tipsSeen = (s.tipsSeen && typeof s.tipsSeen === "object") ? s.tipsSeen : {};
     out.onboarding = Object.assign({}, d.onboarding, s.onboarding || {});
     // loot
     out.loot = Object.assign({}, d.loot, s.loot || {});
