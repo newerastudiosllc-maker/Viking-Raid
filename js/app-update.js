@@ -30,7 +30,7 @@
   function localBuild() {
     const b = global.VIKING_BUILD;
     if (b && typeof b === "object") return b;
-    return { versionCode: 2, versionName: "", commit: "dev" };
+    return { versionCode: 10, versionName: "", commit: "dev" };
   }
 
   function localCode() { return Number(localBuild().versionCode) || 0; }

@@ -7,8 +7,8 @@ android {
         applicationId "com.newerastudios.vikingraid"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 2
-        versionName "1.1.0"
+        versionCode 13
+        versionName "1.12.0"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -53,6 +53,11 @@ dependencies {
     implementation project(':capacitor-android')
     // Google Play Billing for the one-time "Odin's Favor" (x3 yields) unlock.
     implementation 'com.android.billingclient:billing:7.1.1'
+    // Google Play Games Services v2 for the global leaderboards (daily/weekly/all-time).
+    implementation 'com.google.android.gms:play-services-games-v2:22.1.0'
+    // Google AdMob rewarded video ads + User Messaging Platform consent.
+    implementation 'com.google.android.gms:play-services-ads:25.6.0'
+    implementation 'com.google.android.ump:user-messaging-platform:4.0.0'
     testImplementation "junit:junit:$junitVersion"
     androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
     androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"

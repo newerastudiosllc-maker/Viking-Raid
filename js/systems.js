@@ -29,6 +29,14 @@
 
   const Sys = (global.Sys = {});
 
+  // Rune Shop perk level helper (0 when the perk is unknown).
+  function runeShopLvl(s, id) {
+    const def = DATA.RUNE_SHOP_BY_ID && DATA.RUNE_SHOP_BY_ID[id];
+    if (!def || !s) return 0;
+    const v = s.runeShop ? s.runeShop[id] : 0;
+    return Math.max(0, Math.min(def.cap, Math.floor(Number(v) || 0)));
+  }
+
   // --- Randomness (deterministic seeds in the Weekly Challenge) -----
   Sys.rand = function () {
     return G.rng ? G.rng() : Math.random();
@@ -54,7 +62,8 @@
   }
   Sys.boonBonus = boonBonus;
   Sys.offlineCapHours = function () {
-    return CONFIG.OFFLINE_CAP_HOURS + boonBonus("offline");
+    const rsOff = (G.state && !G.challengeActive && Sys.unlocked("runeshop", G.state)) ? runeShopLvl(G.state, "offline") : 0;
+    return CONFIG.OFFLINE_CAP_HOURS + boonBonus("offline") + rsOff * CONFIG.RUNE_SHOP_OFFLINE_MIN / 60;
   };
 
   // ===========================================================
@@ -73,6 +82,38 @@
     return oathFx().sealAbility === id;
   };
 
+  // --- Level unlocks: features open in a gradual order of level -----
+  // Uses the best level ever reached, so Set Sail and Valhalla never lock
+  // a feature again. A Weekly Challenge run starts at level 1, so all stay off.
+  Sys.playerLevel = function (state) {
+    const s = state || G.state;
+    if (!s) return 1;
+    return Math.max(1, Math.floor(Number(s.level) || 1), Math.floor(Number(s.meta && s.meta.bestLevel) || 1));
+  };
+  Sys.unlockDef = function (id) {
+    return (DATA.UNLOCK_BY_ID && DATA.UNLOCK_BY_ID[id]) || null;
+  };
+  Sys.unlockLevel = function (id) {
+    const d = Sys.unlockDef(id);
+    return d ? d.level : 0;
+  };
+  Sys.unlocked = function (id, state) {
+    const def = Sys.unlockDef(id);
+    if (!def) return true;
+    return Sys.playerLevel(state) >= def.level;
+  };
+  Sys.nextUnlock = function (state) {
+    const lvl = Sys.playerLevel(state);
+    const list = DATA.UNLOCK_TRACK || [];
+    for (let i = 0; i < list.length; i++) if (lvl < list[i].level) return list[i];
+    return null;
+  };
+  Sys.unlockList = function (state) {
+    const lvl = Sys.playerLevel(state);
+    return (DATA.UNLOCK_TRACK || []).map(function (u) {
+      return Object.assign({ unlocked: lvl >= u.level }, u);
+    });
+  };
   Sys.pathRevealed = function (feature, state) {
     const s = state || G.state;
     if (!s) return true;
@@ -559,6 +600,97 @@
     G.emit("loot");
     return { runes: runes };
   };
+
+  // --- Rune Shop: permanent perks bought with runes -------------------
+  Sys.runeShopLevel = function (id, state) {
+    const s = state || G.state;
+    return runeShopLvl(s, id);
+  };
+  Sys.runeShopCost = function (id, level) {
+    const def = DATA.RUNE_SHOP_BY_ID && DATA.RUNE_SHOP_BY_ID[id];
+    if (!def) return null;
+    const lvl = (level != null) ? level : Sys.runeShopLevel(id);
+    if (lvl >= def.cap) return null;
+    return Math.ceil(CONFIG.RUNE_SHOP_BASE_RUNES * Math.pow(CONFIG.RUNE_SHOP_COST_GROWTH, lvl));
+  };
+  Sys.buyRuneShopPerk = function (id) {
+    const s = G.state;
+    if (!s || G.challengeActive || !Sys.unlocked("runeshop", s)) return null;
+    const def = DATA.RUNE_SHOP_BY_ID && DATA.RUNE_SHOP_BY_ID[id];
+    if (!def) return null;
+    const lvl = runeShopLvl(s, id);
+    if (lvl >= def.cap) return null;
+    const cost = Sys.runeShopCost(id, lvl);
+    if (s.loot.runes < cost) return null;
+    s.loot.runes -= cost;
+    if (!s.runeShop || typeof s.runeShop !== "object") s.runeShop = {};
+    s.runeShop[id] = lvl + 1;
+    G.dirty = true;
+    G.emit("loot");
+    return { id: id, level: lvl + 1, cost: cost, name: def.name };
+  };
+
+  // --- Gear loadouts: save and swap equipped sets --------------------
+  function loadoutById(s, id) {
+    const arr = (s && Array.isArray(s.loadouts)) ? s.loadouts : [];
+    return arr.find(function (l) { return l && l.id === id; }) || null;
+  }
+  Sys.loadoutCount = function (id, state) {
+    const s = state || G.state;
+    const lo = loadoutById(s, id);
+    return (lo && lo.items) ? Object.keys(lo.items).length : 0;
+  };
+  Sys.saveLoadout = function (id) {
+    const s = G.state;
+    if (!s || G.challengeActive || !Sys.unlocked("loadouts", s)) return null;
+    const lo = loadoutById(s, id);
+    if (!lo) return null;
+    const items = {};
+    Object.keys(s.loot.equipped).forEach(function (slot) {
+      const it = s.loot.equipped[slot];
+      if (it) items[slot] = it.uid;
+    });
+    const count = Object.keys(items).length;
+    if (!count) return null;
+    lo.items = items;
+    G.dirty = true;
+    return { id: id, name: lo.name, count: count };
+  };
+  Sys.useLoadout = function (id) {
+    const s = G.state;
+    if (!s || G.challengeActive || !Sys.unlocked("loadouts", s)) return null;
+    const lo = loadoutById(s, id);
+    if (!lo || !lo.items || !Object.keys(lo.items).length) return null;
+    const eq = s.loot.equipped;
+    const slots = Object.keys(eq);
+    // Pool every owned item by uid: inventory and equipped items.
+    const owned = {};
+    s.loot.inventory.forEach(function (it) { if (it) owned[it.uid] = it; });
+    slots.forEach(function (sl) { if (eq[sl]) owned[eq[sl].uid] = eq[sl]; });
+    const next = {};
+    let equipped = 0, missing = 0;
+    slots.forEach(function (sl) {
+      next[sl] = null;
+      const uid = lo.items[sl];
+      if (uid == null) return;
+      const it = owned[uid];
+      if (it && it.slot === sl) { next[sl] = it; equipped++; }
+      else missing++;
+    });
+    // Rebuild the inventory: every owned item not in the new set.
+    // No item is salvaged, so a switch never destroys gear.
+    const inNext = {};
+    slots.forEach(function (sl) { if (next[sl]) inNext[next[sl].uid] = true; });
+    const newInv = [];
+    s.loot.inventory.forEach(function (it) { if (!inNext[it.uid]) newInv.push(it); });
+    slots.forEach(function (sl) { const it = eq[sl]; if (it && !inNext[it.uid]) newInv.push(it); });
+    s.loot.equipped = next;
+    s.loot.inventory = newInv;
+    G.dirty = true;
+    Sys.syncShipHp();
+    G.emit("loot");
+    return { id: id, name: lo.name, equipped: equipped, missing: missing };
+  };
   Sys.enchantItem = function (uid) {
     const s = G.state;
     const f = findItem(uid);
@@ -754,8 +886,206 @@
     const bonusGold = Math.ceil(F.villageGold(s.region, 0) * 5);
     s.gold += bonusGold;
     s.totals.goldEarned += bonusGold;
+    if (Sys.seasonAdd) Sys.seasonAdd(CONFIG.SEASON_POINTS_DAILY_QUEST);
     G.emit("dailyClaim", { quest: q, gold: bonusGold, runes: r.runes || 0, shards: r.shards || 0 });
     return { gold: bonusGold, runes: r.runes || 0, shards: r.shards || 0 };
+  };
+
+  // --- Daily raid chest ------------------------------------------------
+  // Clear a few villages in a UTC day to fill the chest, then claim it.
+  // Streak grows on back-to-back claim days; every Nth day pays gems too.
+  Sys.ensureDailyChest = function (now) {
+    const s = G.state;
+    const today = Sys.todayKey(now);
+    if (!s.dailyChest || typeof s.dailyChest !== "object") {
+      s.dailyChest = { day: today, cleared: 0, claimed: false, streak: 0, streakDay: "" };
+    }
+    const c = s.dailyChest;
+    if (c.day !== today) { c.day = today; c.cleared = 0; c.claimed = false; }
+    return c;
+  };
+  Sys.raidChestKill = function (now) {
+    const s = G.state;
+    if (!s || G.challengeActive || !Sys.unlocked("chest", s)) return;
+    const c = Sys.ensureDailyChest(now);
+    const goal = CONFIG.DAILY_CHEST_GOAL || 3;
+    if (c.cleared < goal) { c.cleared++; G.dirty = true; }
+  };
+  Sys.raidChestReward = function (state) {
+    const s = state || G.state;
+    if (!s) return { gold: 0, runes: 0 };
+    return {
+      gold: Math.ceil(F.villageGold(s.region || 0, 0) * (CONFIG.DAILY_CHEST_GOLD_FACTOR || 0)),
+      runes: CONFIG.DAILY_CHEST_RUNES || 0,
+    };
+  };
+  Sys.raidChestStatus = function (now) {
+    const s = G.state;
+    if (!s) return null;
+    if (!G.challengeActive && !Sys.unlocked("chest", s)) {
+      return { cleared: 0, goal: CONFIG.DAILY_CHEST_GOAL || 3, ready: false, claimed: false, streak: 0, challenge: false, locked: true, unlockLevel: Sys.unlockLevel("chest") };
+    }
+    const c = Sys.ensureDailyChest(now);
+    const goal = CONFIG.DAILY_CHEST_GOAL || 3;
+    // Show the streak as 0 after a missed day: the next claim starts again at 1.
+    let streak = c.streak || 0;
+    if (streak && c.streakDay) {
+      const prevN = dayNumber(c.streakDay);
+      const curN = dayNumber(Sys.todayKey(now));
+      if (prevN != null && curN != null && curN - prevN > 1) streak = 0;
+    }
+    return {
+      cleared: Math.min(goal, c.cleared || 0), goal: goal,
+      ready: !G.challengeActive && (c.cleared || 0) >= goal && !c.claimed,
+      claimed: !!c.claimed, streak: streak, challenge: !!G.challengeActive,
+    };
+  };
+  Sys.claimRaidChest = function (now) {
+    const s = G.state;
+    if (!s || G.challengeActive || !Sys.unlocked("chest", s)) return null;
+    const c = Sys.ensureDailyChest(now);
+    const goal = CONFIG.DAILY_CHEST_GOAL || 3;
+    if (c.claimed || (c.cleared || 0) < goal) return null;
+    const today = Sys.todayKey(now);
+    const prevN = c.streakDay ? dayNumber(c.streakDay) : null;
+    const curN = dayNumber(today);
+    c.streak = (prevN != null && curN != null && curN - prevN === 1) ? (c.streak || 0) + 1 : 1;
+    c.streakDay = today;
+    c.claimed = true;
+    const rw = Sys.raidChestReward(s);
+    const gems = (CONFIG.DAILY_CHEST_GEM_DAY && c.streak % CONFIG.DAILY_CHEST_GEM_DAY === 0) ? (CONFIG.DAILY_CHEST_GEMS || 0) : 0;
+    if (rw.gold) { s.gold += rw.gold; s.totals.goldEarned += rw.gold; }
+    if (rw.runes) { s.loot.runes += rw.runes; s.loot.totalRunes += rw.runes; }
+    if (gems) s.gems = (s.gems || 0) + gems;
+    if (Sys.seasonAdd) Sys.seasonAdd(CONFIG.SEASON_POINTS_DAILY_CHEST, now);
+    G.dirty = true;
+    G.emit("loot");
+    return { gold: rw.gold, runes: rw.runes, gems: gems, streak: c.streak };
+  };
+
+  // --- Season Pass: free 30-day track ---------------------------------
+  const SEASON_EPOCH_MS = Date.UTC(2026, 0, 1);
+  Sys.seasonIndex = function (now) {
+    const t = (now == null) ? Date.now() : now;
+    const len = (CONFIG.SEASON_LENGTH_DAYS || 30) * 86400000;
+    return Math.floor((t - SEASON_EPOCH_MS) / len);
+  };
+  Sys.seasonKey = function (now) {
+    return "s" + Sys.seasonIndex(now);
+  };
+  Sys.seasonDaysLeft = function (now) {
+    const t = (now == null) ? Date.now() : now;
+    const len = (CONFIG.SEASON_LENGTH_DAYS || 30) * 86400000;
+    const start = SEASON_EPOCH_MS + Sys.seasonIndex(t) * len;
+    return Math.max(1, (CONFIG.SEASON_LENGTH_DAYS || 30) - Math.floor((t - start) / 86400000));
+  };
+  Sys.ensureSeason = function (now) {
+    const s = G.state;
+    if (!s) return null;
+    const key = Sys.seasonKey(now);
+    if (!s.seasonPass || typeof s.seasonPass !== "object") s.seasonPass = State.defaults().seasonPass;
+    const sp = s.seasonPass;
+    if (!sp.key) sp.key = key;
+    else if (sp.key !== key) { sp.key = key; sp.xp = 0; sp.claimed = []; sp.weeklyWeek = ""; }
+    if (!Array.isArray(sp.claimed)) sp.claimed = [];
+    if (typeof sp.xp !== "number" || !isFinite(sp.xp) || sp.xp < 0) sp.xp = 0;
+    if (typeof sp.weeklyWeek !== "string") sp.weeklyWeek = "";
+    return sp;
+  };
+  Sys.seasonTierReward = function (tier, state) {
+    const s = state || G.state;
+    const def = (DATA.SEASON_TIERS || []).find(function (t) { return t.tier === tier; });
+    if (!def || !s) return null;
+    const r = def.reward || {};
+    return {
+      gold: r.goldMult ? Math.ceil(F.villageGold(s.region || 0, 0) * r.goldMult) : 0,
+      runes: r.runes || 0,
+      gems: r.gems || 0,
+      title: def.title || "",
+    };
+  };
+  Sys.seasonStatus = function (now) {
+    const s = G.state;
+    if (!s) return null;
+    if (G.challengeActive) {
+      return { challenge: true, key: Sys.seasonKey(now), xp: 0, daysLeft: Sys.seasonDaysLeft(now), tiers: [], ready: 0 };
+    }
+    if (!Sys.unlocked("season", s)) {
+      return { challenge: false, locked: true, unlockLevel: Sys.unlockLevel("season"), key: Sys.seasonKey(now), xp: 0, daysLeft: Sys.seasonDaysLeft(now), tiers: [], ready: 0 };
+    }
+    const sp = Sys.ensureSeason(now);
+    const tiers = (DATA.SEASON_TIERS || []).map(function (t) {
+      const claimed = sp.claimed.indexOf(t.tier) >= 0;
+      const unlocked = sp.xp >= t.points;
+      return {
+        tier: t.tier, points: t.points, unlocked: unlocked, claimed: claimed,
+        ready: unlocked && !claimed, reward: Sys.seasonTierReward(t.tier, s),
+      };
+    });
+    return {
+      challenge: false, key: sp.key, xp: sp.xp, daysLeft: Sys.seasonDaysLeft(now),
+      tiers: tiers, ready: tiers.filter(function (t) { return t.ready; }).length,
+    };
+  };
+  Sys.seasonAdd = function (points, now) {
+    const s = G.state;
+    if (!s || G.challengeActive || !Sys.unlocked("season", s)) return 0;
+    const add = Math.max(0, Math.floor(Number(points) || 0));
+    if (!add) return 0;
+    const sp = Sys.ensureSeason(now);
+    const tiers = DATA.SEASON_TIERS || [];
+    const cap = tiers.length ? tiers[tiers.length - 1].points : 0;
+    const prev = sp.xp || 0;
+    sp.xp = Math.min(cap, prev + add);
+    return sp.xp - prev;
+  };
+  Sys.claimSeasonTier = function (tier, now) {
+    const s = G.state;
+    if (!s || G.challengeActive || !Sys.unlocked("season", s)) return null;
+    const def = (DATA.SEASON_TIERS || []).find(function (t) { return t.tier === tier; });
+    if (!def) return null;
+    const sp = Sys.ensureSeason(now);
+    if (sp.xp < def.points || sp.claimed.indexOf(tier) >= 0) return null;
+    const rw = Sys.seasonTierReward(tier, s);
+    if (rw.gold) { s.gold += rw.gold; s.totals.goldEarned += rw.gold; }
+    if (rw.runes) { s.loot.runes += rw.runes; s.loot.totalRunes += rw.runes; }
+    if (rw.gems) s.gems = (s.gems || 0) + rw.gems;
+    if (def.title) sp.titleEarned = true;
+    sp.claimed.push(tier);
+    G.dirty = true;
+    G.emit("loot");
+    return { tier: tier, gold: rw.gold, runes: rw.runes, gems: rw.gems, title: def.title || "" };
+  };
+  // Weekly Challenge result: pays season points once per UTC week.
+  Sys.claimSeasonWeekly = function (week, now) {
+    const s = G.state;
+    if (!s || G.challengeActive || !Sys.unlocked("season", s)) return 0;
+    const sp = Sys.ensureSeason(now);
+    const wk = week || State.weekKey(now);
+    if (!wk || sp.weeklyWeek === wk) return 0;
+    sp.weeklyWeek = wk;
+    return Sys.seasonAdd(CONFIG.SEASON_POINTS_WEEKLY_CHALLENGE, now);
+  };
+
+  // --- Boss bounty of the day -----------------------------------------
+  Sys.bossBountyReady = function (now) {
+    const s = G.state;
+    if (!s || G.challengeActive || !Sys.unlocked("bounty", s)) return false;
+    const today = Sys.todayKey(now);
+    const b = (s.bounty && typeof s.bounty === "object") ? s.bounty : null;
+    return !(b && b.day === today && b.claimed);
+  };
+  Sys.bountyStatus = function (now) {
+    const s = G.state;
+    const locked = !!s && !G.challengeActive && !Sys.unlocked("bounty", s);
+    return { available: Sys.bossBountyReady(now), mult: CONFIG.BOUNTY_RUNE_MULT || 2, challenge: !!G.challengeActive, locked: locked, unlockLevel: Sys.unlockLevel("bounty") };
+  };
+  Sys.claimBossBounty = function (now) {
+    const s = G.state;
+    if (!Sys.bossBountyReady(now)) return false;
+    s.bounty = { day: Sys.todayKey(now), claimed: true };
+    G.dirty = true;
+    return true;
   };
 
   // --- Recompute all derived (static) stats -------------------------
@@ -800,9 +1130,13 @@
     const shipDmgReduce = Math.min(C.CREW_SHIELD_REDUCE_CAP, shieldPower * C.CREW_SHIELD_REDUCE);
     const unitRegen = shieldPower * C.CREW_SHIELD_REGEN;
 
+    // Rune Shop perks apply to the main saga only.
+    const rsOn = !G.challengeActive && Sys.unlocked("runeshop", s);
+    const rsTap = (rsOn ? runeShopLvl(s, "tap") : 0) * C.RUNE_SHOP_TAP_PCT;
+    const rsGold = (rsOn ? runeShopLvl(s, "gold") : 0) * C.RUNE_SHOP_GOLD_PCT;
     const d = {
       statMul: statMul,
-      tapDmg: (tapDmg * (1 + eq.tapPct + unitTapPct) + eq.tapFlat) * (1 + boonBonus("dmg")),
+      tapDmg: (tapDmg * (1 + eq.tapPct + unitTapPct) + eq.tapFlat) * (1 + boonBonus("dmg")) * (1 + rsTap),
       crewDps: crewDmg * (1 + eq.crewPct + unitCrewPct) * (1 + boonBonus("dmg")),
       shipMaxHp: Math.max(1, shipMaxHp * (1 + eq.hpPct)),
       shipDmgReduce: Math.min(0.85, shipDmgReduce + boonBonus("guard") + (eq.dmgReduce || 0)),
@@ -810,7 +1144,7 @@
         C.REGEN_BASE_FRAC + (s.upgrades.rations || 0) * C.RATIONS_REGEN_PER_LEVEL + eq.regen + unitRegen,
       critChance: Math.min(C.CRIT_CAP, C.CRIT_BASE_CHANCE + fotEff * C.FOT_CRIT_CHANCE + eq.crit + unitCrit),
       critMult: C.CRIT_BASE_MULT + (s.upgrades.mead || 0) * C.MEAD_CRIT_MULT_PER_LEVEL + eq.critDmg,
-      goldMult: (1 + fotEff * C.FOT_GOLD_PER_LEVEL) * (1 + sagaBonus("gold")) * (1 + eq.gold) * (1 + boonBonus("gold")),
+      goldMult: (1 + fotEff * C.FOT_GOLD_PER_LEVEL) * (1 + sagaBonus("gold")) * (1 + eq.gold) * (1 + boonBonus("gold")) * (1 + rsGold),
       crewInterval:
         C.CREW_BASE_INTERVAL_S * (1 - Math.min(0.6, (s.upgrades.drum || 0) * C.DRUM_SPEED_PER_LEVEL)),
       bannerMult: bannerMult,
@@ -821,6 +1155,17 @@
       equip: eq,
       powers: powers,
     };
+    // Weekly Challenge mutator: one twist per week, same for every player.
+    if (G.challengeActive && typeof Sys.challengeMutator === "function") {
+      const mut = Sys.challengeMutator();
+      if (mut) {
+        d.tapDmg *= mut.tapMult;
+        d.crewDps *= mut.crewMult;
+        d.shipMaxHp = Math.max(1, d.shipMaxHp * mut.hpMult);
+        d.goldMult *= mut.goldMult;
+        d.crewInterval *= mut.crewSpeedMult;
+      }
+    }
     G.derived = d;
     G.dirty = false;
     return d;
@@ -845,6 +1190,8 @@
     // active expedition route scales the whole region (risk-reward)
     const rt = DATA.ROUTE_BY_ID[(G.state && G.state.route) || "calm"] || DATA.ROUTES[0];
     const rHp = maxHp * rt.hp;
+    const chMut = (G.challengeActive && typeof Sys.challengeMutator === "function") ? Sys.challengeMutator() : null;
+    const chHp = rHp * ((isBoss && chMut) ? chMut.bossHpMult : 1);
     return {
       region: region,
       index: index,
@@ -853,11 +1200,11 @@
       type: type,
       mod: mod,
       route: rt.id,
-      maxHp: rHp,
-      hp: rHp,
+      maxHp: chHp,
+      hp: chHp,
       gold: F.villageGold(region, index) * type.gold * mod.gold * rt.gold,
       xp: F.villageXp(region, index) * mod.xp * rt.xp,
-      dps: F.villageDps(region, index) * mod.dps * rt.dps,
+      dps: F.villageDps(region, index) * mod.dps * rt.dps * (chMut ? chMut.dpsMult : 1),
       stagger: 0,
       staggered: false,
       fury: false,
@@ -873,6 +1220,10 @@
   // --- Initialize runtime from a state -----------------------------
   Sys.init = function (state) {
     G.state = state;
+    // Level unlocks use the best level ever reached.
+    state.meta = state.meta || {};
+    const startLvl = Math.max(1, Math.floor(Number(state.level) || 1));
+    if (startLvl > (Number(state.meta.bestLevel) || 0)) state.meta.bestLevel = startLvl;
     G.challengeActive = !!(state.meta && state.meta.challengeWeek);
     if (G.challengeActive) {
       // Deterministic RNG whose state persists in the save, so reloading the
@@ -894,7 +1245,7 @@
       combo: 0, comboTimer: 0, lastTap: 0, maxCombo: state.totals.maxCombo || 0,
       hitstop: 0, bossBanner: 0, regionWipe: 0, flash: 0, lastRegion: state.region,
       rage: 0, ragBuff: 0,
-      frenzy: 0, frenzyTimer: 0,
+      frenzy: 0, frenzyTimer: 0, villageTime: 0,
     };
     ensureDerived();
     if (state.shipHp < 0 || state.shipHp > G.derived.shipMaxHp) {
@@ -912,6 +1263,7 @@
     if (global.Render && global.Render.resetCombat) global.Render.resetCombat();
     if (G.runtime) {
       G.runtime.lastRegion = region;
+      G.runtime.villageTime = 0;
       if (v.isBoss) G.runtime.bossBanner = 1.5;
       if (region !== prevRegion) G.runtime.regionWipe = 0.7;
     }
@@ -1082,6 +1434,7 @@
   Sys.tick = function (dt) {
     if (G.paused) return;
     const rt = G.runtime;
+    if (rt) rt.villageTime = (rt.villageTime || 0) + dt;
     // expire finished Rally boosts about once a second
     const nowMs = Date.now();
     if (!G._boostCheckAt || nowMs - G._boostCheckAt >= 1000) {
@@ -1256,7 +1609,8 @@
     const wasBoss = v.isBoss;
     const eliteGold = (fx.goldMult || 1) * (wasBoss && powers.bossGold ? 1.5 : 1);
     const goldGain = Math.ceil(v.gold * G.derived.goldMult * (1 + s.hornGoldBuff) * Sys.frenzyGoldMult() * (storm ? storm.gold : 1) * wb * eliteGold * ym);
-    const xpGain = Math.ceil(v.xp * (storm ? storm.xp : 1) * wb * ym);
+    const chMut = (G.challengeActive && typeof Sys.challengeMutator === "function") ? Sys.challengeMutator() : null;
+    const xpGain = Math.ceil(v.xp * (storm ? storm.xp : 1) * wb * ym * (chMut ? chMut.xpMult : 1));
     s.gold += goldGain;
     s.xp += xpGain;
     s.totals.goldEarned += goldGain;
@@ -1289,15 +1643,35 @@
       if (rt.frenzy > (s.totals.maxFrenzy || 0)) s.totals.maxFrenzy = rt.frenzy;
     }
 
-    // daily quest tracking
+    // daily quest tracking + daily raid chest + guild longship clears
     Sys.daily("raids", 1);
+    if (Sys.raidChestKill) Sys.raidChestKill();
+    if (Sys.guildKill) Sys.guildKill();
     Sys.daily("gold", goldGain);
     if (wasBoss) {
       Sys.daily("bosses", 1);
-      const runes = (Math.ceil((CONFIG.RUNES_PER_BOSS_BASE + Math.floor(v.region * CONFIG.RUNES_PER_BOSS_REGION)) * (storm ? storm.runes : 1)) +
+      let runes = (Math.ceil((CONFIG.RUNES_PER_BOSS_BASE + Math.floor(v.region * CONFIG.RUNES_PER_BOSS_REGION)) * (storm ? storm.runes : 1)) +
         (fx.bossRunes || 0) + (powers.bossRunes ? 3 : 0)) * ym;
+      // Boss bounty of the day: first boss lair each UTC day pays extra runes.
+      let bountyRunes = 0;
+      if (Sys.bossBountyReady && Sys.bossBountyReady()) {
+        bountyRunes = runes * Math.max(0, (CONFIG.BOUNTY_RUNE_MULT || 2) - 1);
+        runes += bountyRunes;
+        if (Sys.claimBossBounty) Sys.claimBossBounty();
+      }
       s.loot.runes += runes;
       s.loot.totalRunes += runes;
+      if (bountyRunes) G.emit("bounty", { runes: bountyRunes, mult: CONFIG.BOUNTY_RUNE_MULT || 2, region: v.region });
+      // Last boss kill card for the Summary tab share button (main saga only).
+      if (!G.challengeActive) {
+        s.lastBoss = {
+          name: v.name,
+          region: v.region,
+          timeS: Math.max(1, Math.round((G.runtime && G.runtime.villageTime) || 1)),
+          level: s.level || 1,
+          at: Date.now(),
+        };
+      }
     }
 
     // loot drop (always after a clear; bosses always drop, rarer)
@@ -1510,6 +1884,29 @@
       score: jarlNames.length * 3 + raritiesFound * 2 + modsFaced,
     };
   };
+  // Hall collection rewards: one-time claims for collection milestones.
+  Sys.collectionRewardAvailable = function (id, state) {
+    const s = state || G.state;
+    const def = (DATA.COLLECTION_REWARDS || []).find(function (r) { return r.id === id; });
+    if (!def || !s || G.challengeActive) return false;
+    if ((s.collectionRewards || []).indexOf(id) >= 0) return false;
+    try { return !!def.check(s); } catch (e) { return false; }
+  };
+  Sys.claimCollectionReward = function (id) {
+    const s = G.state;
+    if (!s || G.challengeActive) return null;
+    if (!Sys.collectionRewardAvailable(id, s)) return null;
+    const def = (DATA.COLLECTION_REWARDS || []).find(function (r) { return r.id === id; });
+    const r = def.reward || {};
+    if (r.runes) { s.loot.runes += r.runes; s.loot.totalRunes += r.runes; }
+    if (r.gold) { s.gold += r.gold; s.totals.goldEarned += r.gold; }
+    if (r.gems) s.gems = (s.gems || 0) + r.gems;
+    if (!Array.isArray(s.collectionRewards)) s.collectionRewards = [];
+    s.collectionRewards.push(id);
+    G.dirty = true;
+    G.emit("loot");
+    return { id: id, name: def.name, runes: r.runes || 0, gold: r.gold || 0, gems: r.gems || 0, title: def.title || "" };
+  };
 
   // --- Saga Chart (region map) ---------------------------------------
   // Deterministic treasure-cache villages for a region (never the boss).
@@ -1601,6 +1998,8 @@
       s.unspentStatPoints += CONFIG.STAT_POINTS_PER_LEVEL;
       leveled = true;
     }
+    s.meta = s.meta || {};
+    if (s.level > (Number(s.meta.bestLevel) || 1)) s.meta.bestLevel = s.level;
     if (leveled) G.emit("levelup", s.level);
     return leveled;
   };
@@ -1863,6 +2262,10 @@
     const s = G.state;
     const def = CONFIG.ABILITIES[id];
     if (!def) return false;
+    if (G.challengeActive && typeof Sys.challengeMutator === "function") {
+      const mut = Sys.challengeMutator();
+      if (mut && mut.noAbilities) return false;
+    }
     if (Sys.abilitySealed(id)) return false;
     if (s.level < def.unlockLevel) return false;
     const a = s.abilities[id];
@@ -1984,11 +2387,71 @@
     const t = now != null ? now : Date.now();
     return Math.max(0, Sys.yieldsX3Until() - t);
   };
-  // Triples gold, XP and rune yields while the 24h boost runs. Stays 1 in
-  // the Weekly Challenge so every run and score stays fair.
+  // --- Rewarded video gems (watched in the Play app) --------------------
+  // Each completed video pays 💎 gems. The number of videos per UTC day is
+  // capped by CONFIG.AD_DAILY_LIMIT and resets at 00:00 UTC.
+  Sys.adDailyCount = function (now) {
+    const t = now != null ? now : Date.now();
+    const d = G.state && G.state.adDaily;
+    if (!d || d.day !== Sys.todayKey(t)) return 0;
+    return Math.max(0, Math.floor(Number(d.count) || 0));
+  };
+  Sys.adVideosLeft = function (now) {
+    const limit = Math.max(0, Math.floor(CONFIG.AD_DAILY_LIMIT || 0));
+    return Math.max(0, limit - Sys.adDailyCount(now));
+  };
+  Sys.adGemsReward = function () {
+    return Math.max(1, Math.floor(CONFIG.AD_GEMS_REWARD || 1));
+  };
+  // A video can be watched when no Weekly Challenge run is active and the
+  // daily limit is not reached. Odin's Favor does not block gems.
+  Sys.adRewardReady = function (now) {
+    if (G.challengeActive) return false;
+    return Sys.adVideosLeft(now) > 0;
+  };
+  Sys.grantAdReward = function (now) {
+    if (!Sys.adRewardReady(now)) return null;
+    const t = now != null ? now : Date.now();
+    const s = G.state;
+    const day = Sys.todayKey(t);
+    if (!s.adDaily || typeof s.adDaily !== "object" || s.adDaily.day !== day) {
+      s.adDaily = { day: day, count: 0 };
+    }
+    const gems = Sys.adGemsReward();
+    s.adDaily.count = Math.max(0, Math.floor(Number(s.adDaily.count) || 0)) + 1;
+    s.gems = Math.max(0, Math.floor(Number(s.gems) || 0)) + gems;
+    G.dirty = true;
+    return { gems: gems, left: Sys.adVideosLeft(t) };
+  };
+
+  // --- Gems: spend them on stat points -----------------------------------
+  // One gem price buys one stat point (unspentStatPoints). The player then
+  // assigns it to Strength, Leadership, Vitality or Fortune with + like a
+  // level-up point. Off in the Weekly Challenge (closed economy).
+  Sys.gemStatCost = function () {
+    return Math.max(1, Math.floor(CONFIG.GEM_STAT_COST || 1));
+  };
+  Sys.canBuyStatPoint = function () {
+    if (G.challengeActive) return false;
+    return (Number(G.state && G.state.gems) || 0) >= Sys.gemStatCost();
+  };
+  Sys.buyStatPoint = function () {
+    if (!Sys.canBuyStatPoint()) return false;
+    const s = G.state;
+    s.gems -= Sys.gemStatCost();
+    s.unspentStatPoints = (Number(s.unspentStatPoints) || 0) + 1;
+    G.dirty = true;
+    G.emit("stat");
+    return true;
+  };
+
+  // Gold and XP yield multiplier: x3 while Odin's Favor runs, else x1.
+  // Stays 1 in the Weekly Challenge so every run and score stays fair.
   Sys.yieldMult = function (now) {
-    if (!Sys.hasYieldsX3(now) || G.challengeActive) return 1;
-    return CONFIG.SHOP_YIELDS_X3_MULT || 3;
+    const t = now != null ? now : Date.now();
+    if (G.challengeActive) return 1;
+    if (Sys.yieldsX3Until() > t) return CONFIG.SHOP_YIELDS_X3_MULT || 3;
+    return 1;
   };
 
   Sys.applyOffline = function (offlineMs, now, opts) {
@@ -2000,10 +2463,11 @@
     const seconds = capped / 1000;
     if (seconds < 10) return null;
     const d = ensureDerived();
-    // Offline haul: x3 if the 24h boost is still running or was running when
-    // the player left (it ran out during the break).
-    const boostOn = Sys.hasYieldsX3(t) || Sys.yieldsX3Until() > (t - Math.max(0, offlineMs));
-    const ym = (boostOn && !G.challengeActive) ? (CONFIG.SHOP_YIELDS_X3_MULT || 3) : 1;
+    // Offline haul: x3 if Odin's Favor was running when the player left
+    // (the boost may run out during the break); else x1.
+    const leftAt = t - Math.max(0, offlineMs);
+    const boostPaid = Sys.yieldsX3Until() > leftAt;
+    const ym = G.challengeActive ? 1 : (boostPaid ? (CONFIG.SHOP_YIELDS_X3_MULT || 3) : 1);
     const goal = (DATA.AWAY_GOAL_BY_ID && DATA.AWAY_GOAL_BY_ID[s.offlineGoal]) || DATA.AWAY_GOALS[0];
     const crew = d.crewDps * CONFIG.OFFLINE_EFFICIENCY;
     const rawGold = crew * seconds;
@@ -2202,6 +2666,23 @@
   };
 
   // --- Weekly Saga Challenge helpers --------------------------------
+  // One mutator per UTC week, picked from the same week seed for every
+  // player. It only applies while a Weekly Challenge run is active.
+  Sys.challengeMutator = function (week) {
+    const list = CONFIG.CHALLENGE_MUTATORS || [];
+    if (!list.length) return null;
+    const s = G.state;
+    const wk = week || (s && s.meta && s.meta.challengeWeek) || State.weekKey();
+    const seed = State.weekSeed(wk) || 0;
+    const m = list[seed % list.length];
+    return {
+      id: m.id, name: m.name, icon: m.icon || "⚔", desc: m.desc || "",
+      tapMult: m.tapMult || 1, crewMult: m.crewMult || 1, hpMult: m.hpMult || 1,
+      goldMult: m.goldMult || 1, xpMult: m.xpMult || 1, dpsMult: m.dpsMult || 1,
+      bossHpMult: m.bossHpMult || 1, crewSpeedMult: m.crewSpeedMult || 1,
+      noAbilities: !!m.noAbilities,
+    };
+  };
   Sys.startChallenge = function (week) {
     const s = State.defaults();
     s.meta.challengeWeek = week;
@@ -2222,6 +2703,197 @@
       raids: (s.totals && s.totals.raids) || 0,
       bosses: (s.totals && s.totals.bosses) || 0,
     };
+  };
+
+  // --- Weekly share reward -------------------------------------------
+  // The first share of a weekly score or saga summary in each UTC week
+  // pays a small reward in the main saga. Weekly Challenge runs stay a
+  // closed economy, so no reward is paid while a run is active.
+  Sys.shareReward = function (state, week) {
+    const s = state || G.state;
+    if (!s) return null;
+    const wk = week || State.weekKey();
+    const runes = CONFIG.CHALLENGE_SHARE_RUNES || 0;
+    const gold = Math.ceil(F.villageGold(s.region || 0, 0) * (CONFIG.CHALLENGE_SHARE_GOLD_FACTOR || 0));
+    return { week: wk, runes: runes, gold: gold, available: !!(s.meta && s.meta.sharedWeek !== wk) };
+  };
+  Sys.claimShareReward = function (week) {
+    const s = G.state;
+    if (!s || G.challengeActive) return null;
+    const r = Sys.shareReward(s, week);
+    if (!r || !r.available) return null;
+    if (r.runes) { s.loot.runes += r.runes; s.loot.totalRunes += r.runes; }
+    if (r.gold) { s.gold += r.gold; s.totals.goldEarned += r.gold; }
+    s.meta.sharedWeek = r.week;
+    G.dirty = true;
+    G.emit("loot");
+    return r;
+  };
+
+  // --- Invite a friend -----------------------------------------------
+  // Each save gets one personal invite code. A friend can enter it once in
+  // the main saga; both players get gold and runes. Invites need the
+  // optional Firebase cloud setup (js/cloud.js) and stay off in the Weekly
+  // Challenge (closed economy).
+  Sys.inviteReward = function (state) {
+    const s = state || G.state;
+    if (!s) return null;
+    const gold = Math.ceil(F.villageGold(s.region || 0, 0) * (CONFIG.INVITE_REWARD_GOLD_FACTOR || 0));
+    const runes = CONFIG.INVITE_REWARD_RUNES || 0;
+    return { gold: gold, runes: runes };
+  };
+  Sys.ensureInviteCode = function () {
+    const s = G.state;
+    if (!s) return "";
+    if (!s.invite || typeof s.invite !== "object") s.invite = { code: "", invitedBy: "", claimed: [] };
+    if (!s.invite.code) {
+      let code = "";
+      if (window.Cloud && typeof Cloud.generateCode === "function") code = Cloud.generateCode();
+      if (!code) {
+        const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+        for (let i = 0; i < 16; i++) code += chars[Math.floor(Math.random() * chars.length)];
+        code = code.replace(/(.{4})/g, "$1-").replace(/-$/, "");
+      }
+      s.invite.code = code;
+      G.dirty = true;
+    }
+    return s.invite.code;
+  };
+  Sys.canClaimInvite = function () {
+    const s = G.state;
+    if (typeof State !== "undefined" && State.inviteUsed && State.inviteUsed()) return false;
+    return !!(s && !G.challengeActive && s.invite && !s.invite.invitedBy);
+  };
+  // Reward for entering a friend's code (once per save, main saga only).
+  Sys.claimInviteReward = function (friendCode) {
+    const s = G.state;
+    if (!Sys.canClaimInvite()) return null;
+    let code = String(friendCode || "").toUpperCase();
+    if (window.Cloud && typeof Cloud.normalizeCode === "function") code = Cloud.normalizeCode(code);
+    if (!code) return null;
+    const r = Sys.inviteReward(s);
+    if (r.runes) { s.loot.runes += r.runes; s.loot.totalRunes += r.runes; }
+    if (r.gold) { s.gold += r.gold; s.totals.goldEarned += r.gold; }
+    s.invite.invitedBy = code;
+    G.dirty = true;
+    G.emit("loot");
+    return { code: code, gold: r.gold, runes: r.runes };
+  };
+  // Pay the inviter for N new friends (main saga only).
+  Sys.claimInviteRewards = function (count) {
+    const s = G.state;
+    const n = Math.max(0, Math.floor(Number(count) || 0));
+    if (!s || G.challengeActive || !n) return null;
+    const r = Sys.inviteReward(s);
+    const gold = r.gold * n, runes = r.runes * n;
+    if (runes) { s.loot.runes += runes; s.loot.totalRunes += runes; }
+    if (gold) { s.gold += gold; s.totals.goldEarned += gold; }
+    G.dirty = true;
+    G.emit("loot");
+    return { count: n, gold: gold, runes: runes };
+  };
+
+  // --- Friends list (cached profiles from Firebase) -------------------
+  Sys.setFriends = function (list) {
+    const s = G.state;
+    if (!s || G.challengeActive || !Sys.unlocked("friends", s)) return null;
+    const out = [];
+    (Array.isArray(list) ? list : []).forEach(function (f) {
+      if (!f || typeof f !== "object" || typeof f.uid !== "string" || !f.uid) return;
+      if (out.some(function (x) { return x.uid === f.uid; })) return;
+      if (out.length >= (CONFIG.FRIENDS_CACHE_MAX || 50)) return;
+      out.push({
+        uid: f.uid.slice(0, 128),
+        name: (typeof f.name === "string" && f.name) ? f.name.slice(0, 32) : "Raider",
+        region: Math.max(0, Math.floor(Number(f.region) || 0)),
+        level: Math.max(1, Math.floor(Number(f.level) || 1)),
+        at: (typeof f.at === "number" && isFinite(f.at) && f.at > 0) ? f.at : 0,
+      });
+    });
+    s.friends = out;
+    G.dirty = true;
+    return out.length;
+  };
+
+  // --- Guild Longship (shared weekly goal) ----------------------------
+  Sys.guildReward = function (state) {
+    const s = state || G.state;
+    if (!s) return null;
+    return {
+      gold: Math.ceil(F.villageGold(s.region || 0, 0) * (CONFIG.GUILD_REWARD_GOLD_FACTOR || 0)),
+      runes: CONFIG.GUILD_REWARD_RUNES || 0,
+    };
+  };
+  Sys.ensureGuildWeek = function (now) {
+    const s = G.state;
+    if (!s || !s.guild) return null;
+    const wk = State.weekKey(now);
+    if (s.guild.week !== wk) { s.guild.week = wk; s.guild.cleared = 0; }
+    return s.guild;
+  };
+  Sys.joinGuild = function (code, name) {
+    const s = G.state;
+    if (!s || G.challengeActive || !Sys.unlocked("guild", s)) return null;
+    let c = String(code || "").toUpperCase();
+    if (window.Cloud && typeof Cloud.normalizeCode === "function") c = Cloud.normalizeCode(c);
+    if (!c || c.replace(/-/g, "").length < 8) return null;
+    s.guild = {
+      code: c,
+      name: String(name || ("Longship " + c.slice(-4))).slice(0, 40),
+      week: State.weekKey(),
+      cleared: 0,
+      claimedWeek: "",
+    };
+    G.dirty = true;
+    return { code: s.guild.code, name: s.guild.name };
+  };
+  Sys.leaveGuild = function () {
+    const s = G.state;
+    if (!s || G.challengeActive) return false;
+    s.guild = { code: "", name: "", week: "", cleared: 0, claimedWeek: "" };
+    G.dirty = true;
+    return true;
+  };
+  Sys.guildKill = function (now) {
+    const s = G.state;
+    if (!s || G.challengeActive || !Sys.unlocked("guild", s) || !s.guild || !s.guild.code) return;
+    Sys.ensureGuildWeek(now);
+    s.guild.cleared = (s.guild.cleared || 0) + 1;
+    G.dirty = true;
+  };
+  Sys.guildStatus = function (now) {
+    const s = G.state;
+    if (!s) return null;
+    const goal = CONFIG.GUILD_WEEKLY_GOAL || 0;
+    if (G.challengeActive) {
+      return { challenge: true, active: false, code: "", name: "", week: State.weekKey(now), cleared: 0, claimed: false, goal: goal };
+    }
+    if (!Sys.unlocked("guild", s)) {
+      return { challenge: false, locked: true, unlockLevel: Sys.unlockLevel("guild"), active: false, code: "", name: "", week: State.weekKey(now), cleared: 0, claimed: false, goal: goal };
+    }
+    const g = Sys.ensureGuildWeek(now);
+    const wk = State.weekKey(now);
+    return {
+      challenge: false, active: !!(g && g.code), code: (g && g.code) || "", name: (g && g.name) || "",
+      week: wk, cleared: g ? (g.cleared || 0) : 0, claimed: !!(g && g.claimedWeek === wk), goal: goal,
+    };
+  };
+  // Pass a timestamp, or a week key string to pay the exact week claimed on
+  // the server (protects a claim that lands right on the UTC week boundary).
+  Sys.claimGuildReward = function (nowOrWeek) {
+    const s = G.state;
+    if (!s || G.challengeActive || !Sys.unlocked("guild", s) || !s.guild || !s.guild.code) return null;
+    const isWeek = (typeof nowOrWeek === "string" && nowOrWeek);
+    const wk = isWeek ? nowOrWeek : State.weekKey(nowOrWeek);
+    if (!isWeek) Sys.ensureGuildWeek(nowOrWeek);
+    if (s.guild.claimedWeek === wk) return null;
+    const r = Sys.guildReward(s);
+    if (r.runes) { s.loot.runes += r.runes; s.loot.totalRunes += r.runes; }
+    if (r.gold) { s.gold += r.gold; s.totals.goldEarned += r.gold; }
+    s.guild.claimedWeek = wk;
+    G.dirty = true;
+    G.emit("loot");
+    return { code: s.guild.code, week: wk, gold: r.gold, runes: r.runes };
   };
 
   Sys.applyStatPreset = function (w) {

@@ -9,6 +9,8 @@ public class MainActivity extends BridgeActivity {
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(ApkUpdaterPlugin.class);
         registerPlugin(PlayBillingPlugin.class);
+        registerPlugin(PlayGamesPlugin.class);
+        registerPlugin(RewardedAdsPlugin.class);
         super.onCreate(savedInstanceState);
     }
 }

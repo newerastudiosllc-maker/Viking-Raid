@@ -38,7 +38,7 @@ Every equipment bonus feeds directly back into the derived-stat formulas, so the
 - **Rolling save backup** — the last valid local save is kept as a backup. If the main save is damaged or fails to read, the game recovers the backup and tells you. A gentle reminder suggests exporting a backup now and then.
 - **Versioned saves** — every save carries a save version. On load, older saves run through ordered migration steps before the usual fill-in of defaults, so a later update can change the save shape without losing progress.
 - **☁ Optional cloud save** — link a 16-character sync code across two devices (Firebase anonymous auth + Firestore, no account or email). Nothing loads until you link a code. After linking, the game checks for a newer cloud save at boot, and auto-upload pauses while a newer cloud copy is waiting. Erase All Progress disconnects the local link; the cloud copy stays. Full setup is below.
-- **🔔 Local reminders** — optional reminders for daily quest resets, the Friday Rune Storm, and the Away Report after 2 hours away. Uses Capacitor Local Notifications on Android and the browser Notification API on web. No server or push service. On Android, schedules repeat even while the app is closed (14 days of daily reminders and 8 weeks of storm reminders are laid out each time the app opens, and refreshed on each open). On the web, reminders fire only while the page or installed app stays open, and are rebuilt on each open.
+- **🔔 Local reminders** — optional reminders for daily quest resets, the Friday Rune Storm, the Monday Weekly Challenge reset (Monday 00:05 UTC), and the Away Report after 2 hours away. Uses Capacitor Local Notifications on Android and the browser Notification API on web. No server or push service. On Android, schedules repeat even while the app is closed (14 days of daily reminders, 8 weeks of storm reminders and 4 weekly reset reminders are laid out each time the app opens, and refreshed on each open). On the web, reminders fire only while the page or installed app stays open, and are rebuilt on each open.
 - **Accessibility & comfort** — **Reduce Motion** turns off screen shake, burst particles, flashes, and ambient CSS animation; **Battery Saver** caps visual rendering at 30fps (on any screen refresh rate), lowers pixel density, and thins weather; **Haptics** can be turned off; every rarity has a distinct glyph (● ◆ ▲ ★ ✦ ✹) so rarity never depends on color alone; **Text Size** (Normal / Large) scales panel and modal text.
 - **Next goal guide** — a small card on the raid screen points to the closest ability, unit, or Set Sail unlock, region boss, or upgrade. Its button jumps straight to the right tab or opens the Saga Chart.
 - **Returning-player catch-up** — a break of 24h or more grants a 30-minute **Welcome-back boost** (+50% gold and XP from raids); its timer starts when you begin play. **Mimir's Vigil** (Valhalla boon) adds +8h to the offline progress cap per rank, up to 32h, and raises offline rewards in step. You can also choose an **Away Goal** in Settings (Gold, Depth, or Loot) to steer what the crew does while you are gone. A broken daily streak can be repaired once per UTC week in the Daily Quests window; the offer stays open through that week until used, and the repair restores the streak you had before the break.
@@ -46,13 +46,29 @@ Every equipment bonus feeds directly back into the derived-stat formulas, so the
 - **New version ready notice** — the game checks for a new offline cache at launch and whenever the app returns to the foreground. When one finishes installing, a "New version ready — Reload" bar stays in the HUD until you reload. Reload saves your progress, waits for the new service worker to take control, then reloads once. First installs show no notice. This notice is for the web/PWA build; native Android updates come from the Play Store.
 - **Loot lock & comparison** — lock items so bulk salvage and auto-salvage skip them. Selecting an item shows the real change to Tap Damage, Crew DPS, Longship HP, Crit, Gold, Regen, and Damage Reduction before you equip it.
 - **⚔ Weekly Saga Challenge + rivals** — a fresh deterministic run each UTC week with the same starting gold and seeded world for everyone. No offline progress and no prestige: the score is how deep you raid. Best runs are kept per week and produce a shareable code such as `VRWC-261221-R4-V7-L18`. Paste a friend's code (current week only) to race their run on a two-lane track in the challenge window and the Saga Chart; a red rival flag shows their depth beside your faint personal-best flag. Share Score Code opens the device share sheet with your best result and code (it copies the code instead if the device has no share sheet). No server is needed. A run is a closed economy: Saga Path rewards and offline progress are off during the challenge, and only a run with at least one cleared village counts toward titles, achievements, and the Saga Path.
+- **📤 Weekly share reward** — the first share of a week pays a small reward in the main saga (4 runes plus gold equal to 3 villages at your region). Share the Weekly Challenge score code or the saga summary from the Summary tab; both work, and the reward can only be claimed once per UTC week. Weekly Challenge runs pay nothing, so every run stays fair. `CHALLENGE_SHARE_RUNES` and `CHALLENGE_SHARE_GOLD_FACTOR` in `config.js` set the amounts. Shared score codes and saga summaries also carry a link to the game on Google Play (`SHARE_URL` in `config.js`; set it to `""` to share text only).
+- **🏆 Hall of Champions** — the Weekly Challenge window lists your past weekly bests, newest first (up to 8 weeks), with week label, deepest region, village, level and score code. The current week is marked with ⚔.
+- **🌍 Play Games leaderboards (optional)** — in the Google Play app, your Weekly Challenge best posts to a **weekly** Play Games leaderboard and your deepest main-saga region posts to an **all-time** leaderboard. Open them with the Weekly Challenge window buttons. Scores are stored by Google Play Games; the game runs no server, and the web build hides the boards with a short note. Leaderboards need the Play Games Services v2 SDK, a Play Games project ID and two leaderboard IDs (see `LAUNCH_CHECKLIST.md`); until those are set the buttons stay hidden and every call fails soft.
 - **🛤 Saga Path** — the guided first week. Eight chapters unlock in order (first raid, Forge, first Jarl, first route, cache, warband, Set Sail, Weekly Saga), each with a goal, a progress bar, and a reward in gold, runes, or shards. Chapters reveal systems as they become relevant: Rune Storms after the route chapter, the Weekly Challenge after the cache chapter, Valhalla after the first prestige. The 🛤 HUD button opens the chapter list.
 - **🤝 Region oaths** — at every route choice (new region, from region 2) swear an optional oath that twists the rules for that region: Open Hand seals Shield Wall for +2 boss runes and +30% chest gold; Red Mist seals Ragnarök for 25% shorter cooldowns; Ironbound bosses skip stagger and enrage at 50% (boss loot +1 rarity); Fair Wind seals auto-heal for +25% drops and +15% gold. Oaths end when the region's boss falls or on prestige.
 - **🏴 Rival Jarl & Saga Chronicle** — every save has a recurring rival Jarl (Hrafn, Sigrun, or Bjarke) who taunts you at boss lairs and returns with a new line every time you slay him. From region 2, the Saga Chart also offers an optional **duel** with him once per region: each rival brings one rule (Hrafn's Unbroken: no crits unless Valkyrie's Wrath is active; Sigrun's Wolf Pack: the rival hits 30% harder; Bjarke's Iron Wall: the rival has 50% more health). A win pays runes, plunder and a Saga Chronicle line; a retreat spends the ambush for that region and writes a line too. Boss kills (in play or sacked by the crew while away) and finished Weekly runs write lines into the Saga Chronicle in the Hall of Legends. Unique relics are locked trophies: they cannot be sold or salvaged.
 - **🎨 Earned ship skins & titles** — five longship accent skins (Storm-Grey, Frostwolf, Ember-Tide, Goldenthane, Runebound) and six titles unlock from deeds (bosses, caches, prestige, unique relics, challenge runs, level 50). Equip them in the Hall; the skin accent recolours combat effects too. No purchases.
 - **⚡ Odin's Favor (24-hour in-app purchase)** — $0.99 through Google Play buys **24 hours** of ×3 gold, XP and rune yields from villages, boss lairs, treasure caches, the Jarl's Chest, rival duels and offline hauls. Tap the ⚡ button in the top bar; the HUD shows a ×3 badge and the sheet shows the time left. Buy again while active to add 24 more hours. The end time is saved so the timer runs offline, and Google Play restores unclaimed purchases on launch or with Restore Purchase. Cloud download, save import and upload keep the later end time, so time bought on one device is not lost when two saves meet. Weekly Challenge runs stay ×1 so every score is fair; Saga Shards and Marks of Valhalla are not multiplied. Product ID: `yields_x3`, a **consumable** in-app product (Google Play Billing 7.1.1 through the native `PlayBilling` plugin, which consumes each purchase so it can be bought again). The web build has no billing and shows the sheet as Play-only.
+- **🎬 Rewarded video ads (optional, Google AdMob)** — in the Google Play app, the ⚡ sheet offers a free option: watch a short video and get **1 💎 gem**, up to **3 videos a day** (`AD_DAILY_LIMIT`; the count resets at 00:00 UTC). Spend gems in the Chieftain tab to buy stat points for Strength, Leadership, Vitality or Fortune (`GEM_STAT_COST`). Ads pay gems only; gold and XP yields stay ×1. A video closed early or that fails to load pays nothing and does not use a daily video. Ad videos are off during Weekly Challenge runs (every score stays fair). Google's consent form (UMP) is shown when required, and players can change or withdraw ad consent in the game (⚡ → Privacy options). The web build hides the option with a short note, and every call fails soft. Product setup: see `LAUNCH_CHECKLIST.md` Phase 10. The Android build now needs minSdk 24 (Android 7.0+), compileSdk 35, Android Gradle Plugin 8.7.3 and Gradle 8.9 for the ads SDK.
+- **🤝 Invite a Friend (optional, uses the Firebase cloud setup)** — Settings → Invite a Friend gives each player a personal invite code. A friend enters it once per device. Both players get gold (equal to 10 villages at their own region) and 5 runes (`INVITE_REWARD_GOLD_FACTOR`, `INVITE_REWARD_RUNES`). One code per save, and one code per device (wiping the save does not reset it); up to 10 friends paid per invite code (`INVITE_MAX_REWARDS`). The inviter's payout is one Firestore transaction, so two linked devices cannot both get paid for the same friend. Invites are off during Weekly Challenge runs. The invite code is separate from the cloud sync code, so sharing it does not share your save. The section shows a note and stays off until Firebase is set up.
+- **🔓 Level unlocks** — optional features open in a gradual order of level: Daily Raid Chest (Lv 2), Boss Bounty (Lv 3), Rune Shop (Lv 4), Friends List (Lv 5), Gear Loadouts (Lv 6), Season Pass (Lv 8) and Guild Longship (Lv 10). A locked feature shows a short note with its level. The Summary tab lists every step. Unlocks use the best level ever reached, so Set Sail and Valhalla never lock a feature again. The Weekly Challenge runs at level 1, so all stay off there.
+- **🪙 Daily Raid Chest** — clear 3 villages in a UTC day (`DAILY_CHEST_GOAL`) to fill the chest, then claim it in Daily Quests for gold and runes. Claim on back-to-back days to grow the chest streak; every 7th day also pays a gem.
+- **🎯 Boss Bounty of the Day** — the first boss lair you sack each UTC day pays double runes (`BOUNTY_RUNE_MULT`). The Daily Quests window shows if it is ready or claimed.
+- **🎁 Collection Rewards** — the Hall of Legends pays one-time rewards for milestones: 3 unique relics, all 10 relics, 5 different Jarls, all 6 rarities, and every village curse. Some also unlock a title.
+- **🌪️ Weekly Challenge mutators** — each weekly run has one twist (Blood Tide, Swift Winds, Old Gods' Silence, Golden Hoard, Long Saga), picked from the UTC week key so every player gets the same one. Twists only apply in the challenge.
+- **🏆 Boss kill battle card** — after a boss lair clear, the Summary tab can share a short card with its name, region, your level and clear time.
+- **🔮 Rune Shop** — the Hoard tab sells permanent perks for runes: Rune Edge (tap damage), Rune Greed (gold) and Rune Rest (away cap). Each level costs more runes and stops at its cap. Perks apply in the main saga only, not in Weekly Challenge runs.
+- **🎒 Gear Loadouts** — save your equipped items as Raid Set and Gold Set in the Hoard tab, then tap Equip to swap every slot at once. Switching keeps every item. Off in Weekly Challenge runs.
+- **🏅 Season Pass** — a free 30-day track in the Saga tab. Claim daily quests (+2), the Daily Raid Chest (+3) and the first Weekly Challenge result each week (+10) to earn points. Claim rewards as you reach 10 tiers; the last tier unlocks the Season Champion title. A new season resets points and claims but keeps the title.
+- **🛡 Friends list (needs Firebase)** — Settings shows your friends with their deepest region and level. Friends are the players who entered your invite code and the owner of the code you entered. Tap Refresh Friends to update. Off in Weekly Challenge runs.
+- **⛵ Guild Longship (needs Firebase)** — Start a Longship or join one with a code (up to 12 raiders). The crew shares a weekly goal of 50 villages cleared; when the crew fills it, each member can claim a shared chest once per UTC week (gold and runes). Only active village clears count toward the week. Off in Weekly Challenge runs.
 - **🎒 Away goals & real offline raids** — pick how the crew raids while you are gone in Settings: Gold (+30% gold, slower march), Depth (+50% march pace), or Loot (+60% gear drops, −10% gold). The crew now really marches: it clears villages, opens caches, sacks boss lairs, collects runes and gear until the time budget or a boss wall stops it (it never auto-fights a boss it cannot finish). If the crew crosses into a new region it ends your old oath, returns to the calm route, and offers a fresh route choice when you return. The Away Report lists the goal, cleared villages, caches, lairs, runes, loot brought home, your new position, the boss holding you back, and a timestamped timeline.
-- **Sega Genesis (16-bit) pixel-art look** — the whole game is styled as a Mega Drive cartridge. Scenes and the Saga map are 160×287 pixel art, the logo 144×78, the old hero portrait 72×128, ability/unit icons 32×32, route icons 56×56, tab icons 24×24 and HUD icons 12×12, all quantised to the Mega Drive 9-bit palette (512 colours, 3 bits per channel, ordered dithering) and shipped as small lossless WebP files (the painted sources stay in git history; `scripts/genesis-art.py` re-quantises each image in its `JOBS` list from the pre-Genesis originals and rewrites it in `assets/` in place, so run it after any art change). The canvas draws hand-made shaded sprites — a 32×32 horned chieftain (fur mantle, round shield, bearded axe), a 32×32 iron raider, a 36×36 boss warlord with a great double axe, plus the longship bar, skull/crossed-axes emblems and stepped pixel rings — with nearest-neighbour scaling. On the raid screen the village name and HP bar sit in a plate under the HUD; the hero and foe fight in front of the open scene, above a quiet dark deck strip at the bottom. The tap sigil and the longship bar sit in that strip, just above the Next Goal card, so the thumb that taps there stays below the fighters and the scene. Damage numbers pop on the raider, and the boss banner, boss state pill, combo meter and Plunder Frenzy stack under the plate. Combat and emblem effects use flat Mega Drive colours (only the short full-screen frenzy/flash/region-wipe overlays still fade). The UI uses local `Pixelify Sans` + `Silkscreen` pixel fonts (SIL OFL, in `assets/fonts/`), square corners, deep-blue panels with gold bevels, chunky drop shadows and Mega Drive colours, with no web fonts fetched. Fully offline.
+- **Sega Genesis (16-bit) pixel-art look** — the whole game is styled as a Mega Drive cartridge. Scenes and the Saga map are 160×287 pixel art, the logo 144×78, the old hero portrait 72×128, ability/unit icons 32×32, route icons 56×56, tab icons 24×24 and HUD icons 12×12, all quantised to the Mega Drive 9-bit palette (512 colours, 3 bits per channel, ordered dithering) and shipped as small lossless WebP files (the painted sources stay in git history; `scripts/genesis-art.py` re-quantises each image in its `JOBS` list from the pre-Genesis originals and rewrites it in `assets/` in place, so run it after any art change). The canvas draws hand-made shaded sprites — a 32×32 horned chieftain (fur mantle, round shield, bearded axe), a 32×32 iron raider, a 36×36 boss warlord with a great double axe, plus the longship bar, skull/crossed-axes emblems and stepped pixel rings — with nearest-neighbour scaling. On the raid screen the village name and HP bar sit in a plate under the HUD; the hero and foe fight in front of the open scene, above a quiet dark deck strip at the bottom. The tap sigil and the longship bar sit in that strip, just above the Next Goal card, so the thumb that taps there stays below the fighters and the scene. Damage numbers pop on the raider, and the boss banner, boss state pill, combo meter and Plunder Frenzy stack under the plate. Combat and emblem effects use flat Mega Drive colours (only the short full-screen frenzy/flash/region-wipe overlays still fade). The UI uses local `Pixelify Sans` + `Silkscreen` pixel fonts (SIL OFL, in `assets/fonts/`), square corners, deep-blue panels with gold bevels, chunky drop shadows and Mega Drive colours, with no web fonts fetched. Fully offline: only the optional cloud save and the optional Play Games leaderboards use the network.
 - **Automated balance bot** — `npm run balance` simulates an active player through 12 regions: upgrades and units, abilities and Ragnarök, enchanting, prestige into Saga, and ascension into Valhalla for boons. It flags stalls, retreat-heavy walls, and trivial early regions. CI runs it with `--strict` so a stall, wall, or easy early region fails the build.
 
 ---
@@ -127,12 +143,17 @@ python3 -m http.server 8080
 ## ✅ Tests
 
 ```bash
-npm install            # pulls jsdom for the DOM test
+npm install            # pulls jsdom for the DOM test and the Firebase test tools
 npm test               # runs both suites
-#   • test_logic.js  — 380 core-simulation assertions (combat, leveling, upgrades, loot, runes, daily quests, combo, achievements, modifiers, Ragnarök, boss mechanics, boss tells/brace, warband units, expedition routes, region oaths, saga chart map, plunder frenzy, hall of legends, rune storms, valhalla ascension, returning-player catch-up, prestige, offline goals & march, save backup/recovery, loot locks/compare, unique relics & gear sets, weekly challenge, rival codes, rival Jarl & chronicle, skins & titles, challenge isolation & offline region crossing)
-#   • dom_smoke.js   — 84 full-runtime checks in a real DOM (jsdom) with mocked canvas/audio
+#   • test_logic.js  — 726 core-simulation assertions (combat, leveling, upgrades, loot, runes, daily quests, combo, achievements, modifiers, Ragnarök, boss mechanics, boss tells/brace, warband units, expedition routes, region oaths, saga chart map, plunder frenzy, hall of legends, rune storms, valhalla ascension, returning-player catch-up, prestige, offline goals & march, save backup/recovery, loot locks/compare, unique relics & gear sets, weekly challenge, rival codes, rival Jarl & chronicle, skins & titles, challenge isolation & offline region crossing, weekly share reward, challenge history, Play Games leaderboard bridge, rewarded video gems & daily limit, gem stat points, invite a friend, daily chest, boss bounty, collection rewards, challenge twists, boss card, rune shop, gear loadouts, season pass, friends list, guild longship, cloud doc ids, level unlocks, ad privacy options)
+#   • dom_smoke.js   — 122 full-runtime checks in a real DOM (jsdom) with mocked canvas/audio
+npm run test:firebase  # Firestore rules + live friends/guild calls against the Firebase emulators (needs Java 11+ on PATH; the script checks Java, then .tools/)
+#   • test_firestore_rules.js — 68 Firestore rules checks (saves, invites, invitePlayers, profiles, guilds)
+#   • test_cloud_live.js      — 72 live checks driving js/cloud.js and State/Sys helpers for several players: friends list, Guild Longship, invite claiming, cloud save upload/download and multi-device sync
 npm run balance        # optional balance report (bot plays to region 12 through prestige and Valhalla; add --strict to fail on stalls, walls, or easy early regions)
 ```
+
+The Firebase tests start and stop the Firestore emulator on port 8080 and the Auth emulator on port 9099 (`firebase.json`), load `firestore.rules`, and run with a demo project ID, so they need no real Firebase project or keys. `js/cloud.js` supports an `emulator: { host, firestorePort, authPort }` block in the cloud config and an injected SDK (`window.VR_CLOUD_SDK`), which the live test uses to run the real cloud calls. The live suite covers friends profiles and the invite owner link, Guild Longship create/find/sync and the weekly chest, invite claiming (skip list, reward cap across devices, an atomic claim race between two devices, local reward only after a server claim, one invite per device/user), cloud save upload/download, later paid boost time and higher gems kept, and multi-device merge of invite claims, friends, collection rewards, Rune Shop perks, Season points, guild clears and best level. Document IDs for cloud saves, invite codes and guild codes hash the full namespaced code, so different codes never share a Firestore document.
 
 ---
 
@@ -144,7 +165,7 @@ Cloud save is off by default. The game is fully playable offline without it.
 2. In Firebase Authentication → Sign-in method, enable **Anonymous**.
 3. In Firebase Project settings → Your apps → Web app, copy the config.
 4. Copy `js/cloud-config.example.js` to `js/cloud-config.js` and paste the config values. That file is gitignored.
-5. Set Firestore rules so signed-in players can read/write their own save documents:
+5. Set Firestore rules so signed-in players can read/write their own save documents (the same rules live in `firestore.rules`):
 
 ```
 rules_version = '2';
@@ -153,13 +174,62 @@ service cloud.firestore {
     match /saves/{docId} {
       allow read, write: if request.auth != null;
     }
+    match /invites/{docId} {
+      allow read: if request.auth != null;
+      // First write: a player adds only its own entry, or the inviter
+      // creates the document as its owner.
+      allow create: if request.auth != null && (
+        (request.resource.data.keys().hasOnly(['entries'])
+          && request.resource.data.entries.size() == 1
+          && request.resource.data.entries.keys().hasOnly([request.auth.uid]))
+        || (request.resource.data.keys().hasOnly(['owner'])
+          && request.resource.data.owner == request.auth.uid)
+      );
+      allow update: if request.auth != null
+        // Only entries, owner and claimed may change.
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['entries', 'owner', 'claimed'])
+        // Any signed-in player may add or change only its own entry.
+        && request.resource.data.get('entries', {}).diff(resource.data.get('entries', {})).affectedKeys().hasOnly([request.auth.uid])
+        // Owner is set once and never changed or removed.
+        && (
+          request.resource.data.get('owner', '') == resource.data.get('owner', '')
+          || (resource.data.get('owner', '') == '' && request.resource.data.get('owner', '') == request.auth.uid)
+        )
+        // Only the owner can mark friends paid (change claimed).
+        && (
+          request.resource.data.get('claimed', {}).diff(resource.data.get('claimed', {})).affectedKeys().size() == 0
+          || request.resource.data.get('owner', '') == request.auth.uid
+        );
+    }
+    match /invitePlayers/{uid} {
+      allow read, create: if request.auth != null && request.auth.uid == uid;
+    }
+    match /profiles/{uid} {
+      allow read: if request.auth != null;
+      allow write: if request.auth != null && request.auth.uid == uid;
+    }
+    match /guilds/{docId} {
+      allow read: if request.auth != null;
+      allow create: if request.auth != null
+        && request.resource.data.owner == request.auth.uid
+        && request.resource.data.members.size() <= 12;
+      allow update: if request.auth != null
+        && request.resource.data.owner == resource.data.owner
+        && request.resource.data.members.size() <= 12
+        && request.resource.data.members.diff(resource.data.members).affectedKeys().hasOnly([request.auth.uid])
+        && request.resource.data.get('claims', {}).diff(resource.data.get('claims', {})).affectedKeys().hasOnly([request.auth.uid]);
+    }
   }
 }
 ```
 
 In the game: **Settings → Cloud Save → New Code**, then **Upload**. Enter the same code on another device and tap **Link & Sync** (or **Download**). The sync code is the secret; anyone who has it can access that cloud save, so treat it like a password. Saves auto-upload at most once per minute while linked and online.
 
-Safety: **Link & Sync** reads the cloud copy first and asks before replacing local progress. A cloud download or import keeps the later Odin's Favor end time from either save; an upload reads the cloud copy first and keeps its later end time too. A new code asks before creating a cloud save. The device links a code only after a confirmed download or a successful upload. If a newer cloud save exists at launch, auto-upload pauses until you download it or upload on purpose. **Erase All Progress** unlinks this device but leaves the cloud copy. Remember to update the Play Store **Data safety** form if you enable this.
+Safety: **Link & Sync** reads the cloud copy first and asks before replacing local progress. A cloud download or import keeps the later Odin's Favor end time from either save; an upload reads the cloud copy first and keeps its later end time too. A new code asks before creating a cloud save. The device links a code only after a confirmed download or a successful upload. If a newer cloud save exists at launch, auto-upload pauses until you download it or upload on purpose. **Erase All Progress** unlinks this device but leaves the cloud copy. Remember to update the Play Store **Data safety** form if you enable this (and also declare the Play Games leaderboard data described in `LAUNCH_CHECKLIST.md`).
+
+Invite a Friend uses the same Firebase setup. The invitee writes its anonymous Firebase ID under the friend's invite code in `/invites` and once under `/invitePlayers/{uid}`. The friend's device claims new entries in one Firestore transaction (mark paid, then pay locally), so two linked devices cannot both be paid for the same friend. A device that already entered a code is blocked by a local flag outside the save (so wiping the save does not reset it) and by the `/invitePlayers` record. The invite code is a separate random code (not the cloud sync code). If Firebase is not set up, the Invite a Friend section shows a note and its buttons stay off. Existing Firebase setups must replace the `/invites` rule and add the `/invitePlayers`, `/profiles` and `/guilds` rules to their Firestore rules. In `/invites`, a signed-in player can add only its own entry, the owner is set once, and only the owner can mark friends paid.
+
+Friends and Guild Longship use the same Firebase setup. Friends come from invite codes: when you tap Refresh Friends, the game writes a small public profile at `/profiles/{uid}` (generated raider name, deepest region, level — no email or real name) and marks its invite code document with `owner`. Your friends list shows the players who entered your invite code and the owner of the friend code you entered. A Guild Longship is a shared `/guilds/{docId}` record keyed by a Longship code. Each member writes only its own entry, and the shared chest claim is one Firestore transaction so a member is paid at most once per UTC week. The crew goal is 50 villages per UTC week, with up to 12 members. Friends and guilds are off in the Weekly Challenge. If Firebase is not set up, both sections show a note and their buttons stay off.
 
 ---
 
@@ -174,6 +244,18 @@ The game includes one Google Play in-app product: `yields_x3` — a $0.99 **cons
 5. Install from the internal testing link, tap ⚡, buy, check the ×3 badge and the 24h timer. Buy again to confirm a second purchase adds another 24 hours. Reinstall and tap **Restore Purchase** to claim any purchase that was not consumed yet.
 
 A sideloaded debug APK cannot sell: the ⚡ sheet shows the Play-only note or "This item is not for sale yet" until the product is active for the installed build. The price shown in the button comes from Google Play; `$0.99` is only the fallback.
+
+## 🎬 Rewarded video ads setup (optional, Google AdMob)
+
+The game ships one rewarded ad slot: watch a short video for 1 💎 gem, up to 3 videos a day (resets at 00:00 UTC). Gems buy stat points in the Chieftain tab. It needs Google AdMob and the Google Play app. Full steps are in `LAUNCH_CHECKLIST.md` **Phase 10**. The short version:
+
+1. Create an AdMob account and app (`ca-app-pub-…~…` app ID) and one **Rewarded** ad unit (`ca-app-pub-…/…`).
+2. Paste the app ID into `android/app/src/main/res/values/strings.xml` → `admob_app_id` (replace Google's sample test ID).
+3. Paste the rewarded ad unit ID into `js/config.js` → `AD_REWARDED_UNIT_ID`.
+4. In AdMob → **Privacy & messaging**, create a consent message (needed for EEA users). The app shows Google's UMP consent form automatically when required.
+5. Update the Play Console **Data safety** form and your privacy policy for ads (see Phase 10).
+
+Until the unit ID is set, the ad button stays hidden/disabled with a short note. The test unit ID `ca-app-pub-3940256099942544/5224354917` shows test ads only and pays nothing.
 
 ## 📦 Build for the Google Play Store (Android AAB)
 
@@ -227,6 +309,15 @@ The Android project is generated (gitignored), so run `npx cap add android` firs
 
 ---
 
+## 🌐 Landing page and privacy policy (ready to host)
+
+`docs/` holds two plain HTML pages with no build step:
+
+- `docs/index.html` — landing page with the Google Play button and a link to the policy.
+- `docs/privacy.html` — full privacy policy (local saves, optional cloud save, Play Games leaderboards, reminders, sharing, and ads with the consent choices).
+
+Before you host: replace `[LAST UPDATED DATE]`, `[STUDIO NAME]`, `[CONTACT EMAIL]` and `[YEAR]`. Then turn on GitHub Pages for the `main` branch `/docs` folder (or upload the folder to your site). Paste the policy URL into Play Console (5.5) and AdMob → Privacy & messaging (10.5). The ads wording alone stays in `PRIVACY_ADMOB_SECTION.md`.
+
 ## 🗂️ Project structure
 
 ```
@@ -249,7 +340,10 @@ Viking-Raid/
 │  ├─ render.js             # Canvas renderer + G.fx particle/shake API (Reduce Motion / Battery Saver aware)
 │  ├─ audio.js              # Procedural WebAudio SFX (no asset files)
 │  ├─ notify.js             # Local reminders (Capacitor Local Notifications / Web Notifications)
-│  ├─ cloud.js              # Optional Firebase cloud save sync
+│  ├─ cloud.js              # Optional Firebase cloud save sync + invite-a-friend claims
+│  ├─ leaderboard.js        # Optional Play Games leaderboards (weekly + all-time) bridge
+│  ├─ ads.js                # Optional rewarded video ads (gems + daily limit) bridge
+├─ docs/                    # Ready-to-host landing page (index.html) + privacy policy (privacy.html) for GitHub Pages
 │  ├─ cloud-config.example.js # Copy to js/cloud-config.js (gitignored) to enable cloud save
 │  ├─ ui.js                 # DOM UI controller (HUD, panels, modals, Back handling)
 │  ├─ back.js               # Android Back button (Capacitor App plugin)
@@ -259,7 +353,13 @@ Viking-Raid/
 ├─ scripts/build-web.js     # Copies the game into ./www for Capacitor
 ├─ scripts/balance-sim.js   # Automated balance bot / wall detector
 ├─ scripts/genesis-art.py   # Genesis art pass: quantises runtime art (from git commit f888bd7) to the Mega Drive 9-bit palette + HUD pixel icons
+├─ firebase.json            # Firebase emulator ports (Firestore 8080, Auth 9099) + rules file
+├─ firestore.rules          # Firestore security rules (same block as the README setup)
 ├─ test_logic.js            # Headless core-logic tests
+├─ test_firestore_rules.js  # Firestore rules tests against the emulator
+├─ test_cloud_live.js       # Live friends + guild calls against the emulators
+├─ test_cloud_live_worker.js # One emulator player for the live cloud test
+├─ scripts/test-firebase.js # Starts the emulators and runs both Firebase test files
 └─ dom_smoke.js             # Full-runtime DOM smoke test (jsdom)
 ```
 
@@ -296,7 +396,7 @@ save always faces the same sequence — fair and reproducible.
 - ✅ Daily Saga Quests with streaks
 - ✅ Rolling save backup, recovery notice, and export reminder
 - ✅ Optional Firebase cloud save (sync code, cross-device; needs your Firebase config)
-- ✅ Local reminders for daily quests, Rune Storms, and Away Report
+- ✅ Local reminders for daily quests, Rune Storms, Weekly reset, and Away Report
 - ✅ Accessibility/comfort: Reduce Motion, Battery Saver, haptics toggle, rarity glyphs
 - ✅ Android Back handling and "New version ready" reload notice
 - ✅ Returning-player catch-up: welcome-back boost, Mimir's Vigil boon, weekly streak repair
@@ -314,9 +414,19 @@ save always faces the same sequence — fair and reproducible.
 - ✅ Brace-window cue (tick, vibration, white ring, BRACE hint) + reactive music tension
 - ✅ Warband battle actions (berserker lunge, archer arrows, shieldmaiden guard)
 - ✅ Text Size setting (Normal / Large) and native share for Weekly Saga scores
+- ✅ Weekly share reward, Hall of Champions, Play Games leaderboards (weekly + all-time), rewarded video ads (×2 yields for 2h) + v1.3.0 / build 4
+- ✅ Weekly reset reminder, Google Play link in shares, ready-to-host landing + privacy pages (`docs/`), release build check in the debug APK workflow + v1.4.0 / build 5
+- ✅ Rewarded video ads reworked: up to 3 videos a day pay gems, and gems buy stat points + v1.5.0 / build 6
+- ✅ Invite a Friend: share a personal invite code, both players get gold and runes + v1.6.0 / build 7
+- ✅ Daily Raid Chest, Boss Bounty, Hall collection rewards, Weekly Challenge twists, boss kill battle card + v1.7.0 / build 8
+- ✅ Rune Shop perks, Raid/Gold gear loadouts, free 30-day Season Pass with Season Champion title + v1.8.0 / build 9
+- ✅ Firebase friends list + Guild Longship weekly crew goal and shared chest + v1.9.0 / build 10
+- ✅ Level unlock track (Lv 2 Daily Raid Chest to Lv 10 Guild Longship), best-level memory through Set Sail and Valhalla, party chest week-boundary fix, invite owner fix for two devices + v1.10.0 / build 11
+- ✅ Firestore rules + live emulator tests (friends, guild, invite claiming, cloud saves, multi-device sync); fixed invite and guild document ID collisions (all codes hashed to one doc) + v1.11.0 / build 12
+- ✅ Tighter /invites rules: own entry only, owner set once, owner-only paid claims; claim transaction sets owner once + emulator tests + v1.12.0 / build 13
 
 **Planned next:**
-- Play Games Services leaderboards & achievements (needs Play Console setup)
+- Play Games Services achievements (leaderboards now ship; see the Play Console setup in `LAUNCH_CHECKLIST.md`)
 - Event regions & limited-time bosses
 - Localized strings (i18n)
 - More one-time shop packs (cosmetic or supporter packs) beside Odin's Favor; earned cosmetics stay earnable

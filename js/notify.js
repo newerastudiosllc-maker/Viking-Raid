@@ -1,6 +1,6 @@
 /* ============================================================
    VIKING RAID — notify.js
-   Local device reminders: daily quests, Rune Storms, offline loot.
+   Local device reminders: daily quests, Rune Storms, Weekly reset, offline loot.
    Uses Capacitor Local Notifications on Android (scheduled for the
    next 14 days of dailies and 8 weeks of storms, so reminders keep
    firing while the app is closed) and the browser Notification API
@@ -17,6 +17,8 @@
   const DAILY_COUNT = 14;
   const STORM_BASE = 1200;
   const STORM_COUNT = 8; // native scheduling only (web timers cap at ~24 days)
+  const WEEKLY_BASE = 1300;
+  const WEEKLY_COUNT = 4; // native scheduling (4 weeks); web timers skip ones past ~24 days
   const WEB_STORM_COUNT = 3;
   let webTimers = {};
 
@@ -46,7 +48,12 @@
     for (let i = 0; i < STORM_COUNT; i++) ids.push(STORM_BASE + i);
     return ids;
   }
-  function reminderIds() { return dailyIds().concat(stormIds()); }
+  function weeklyIds() {
+    const ids = [];
+    for (let i = 0; i < WEEKLY_COUNT; i++) ids.push(WEEKLY_BASE + i);
+    return ids;
+  }
+  function reminderIds() { return dailyIds().concat(stormIds(), weeklyIds()); }
   function allIds() { return [ID_OFFLINE].concat(reminderIds()); }
 
   Notify.supported = function () { return isNative() || webNotifications(); };
@@ -117,8 +124,20 @@
     if (target <= t) target += 7 * 86400000;
     return new Date(target);
   }
+  // Next Monday 00:05 UTC (weekly challenge reset). If this week's reminder
+  // already passed, target next week's Monday.
+  function nextWeeklyReset(now) {
+    const t = now != null ? now : Date.now();
+    const d = new Date(t);
+    const day = d.getUTCDay() || 7; // Mon=1 .. Sun=7
+    let target = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() - (day - 1),
+      CONFIG.NOTIFY_WEEKLY_HOUR_UTC, CONFIG.NOTIFY_WEEKLY_MIN_UTC, 0, 0);
+    if (target <= t) target += 7 * 86400000;
+    return new Date(target);
+  }
   Notify._nextUtcDaily = nextUtcDaily;
   Notify._nextStormStart = nextStormStart;
+  Notify._nextWeeklyReset = nextWeeklyReset;
 
   // Pure schedule plan, exported for tests and diagnostics.
   Notify._plan = function (now) {
@@ -142,6 +161,16 @@
         title: "Viking Raid — Rune Storm",
         body: "A Rune Storm is rolling in. Raid this weekend for bonus plunder!",
         at: new Date(firstStorm.getTime() + i * 7 * 86400000),
+      });
+    }
+    const firstWeekly = nextWeeklyReset(t);
+    for (let i = 0; i < WEEKLY_COUNT; i++) {
+      items.push({
+        id: WEEKLY_BASE + i,
+        kind: "weekly",
+        title: "Viking Raid — Weekly Saga",
+        body: "A new Weekly Challenge is live. Set a score for the Hall of Champions!",
+        at: new Date(firstWeekly.getTime() + i * 7 * 86400000),
       });
     }
     return items;

@@ -95,17 +95,19 @@
 
   // --- Render the shop sheet and the HUD badge ---------------------
   Shop.render = function () {
-    lastActive = Shop.active();
+    const paid = Shop.active();
+    const anyActive = paid;
+    lastActive = paid;
     if (!global.document) return;
     const plugin = nativePlugin();
-    const active = lastActive;
+    const active = paid;
     const buyBtn = $("shopBuy");
     const statusEl = $("shopStatus");
     const restoreBtn = $("shopRestore");
     const badge = $("yieldBoostBadge");
     const btn = $("shopBtn");
-    if (badge) badge.hidden = !active;
-    if (btn) btn.classList.toggle("owned", active);
+    if (badge) { badge.hidden = !anyActive; badge.textContent = "×3"; }
+    if (btn) btn.classList.toggle("owned", anyActive);
     if (buyBtn) {
       if (!plugin) {
         buyBtn.textContent = "Only on Google Play";
@@ -130,7 +132,7 @@
     if (restoreBtn) restoreBtn.style.display = plugin ? "" : "none";
     if (statusEl) {
       statusEl.textContent = statusText();
-      statusEl.classList.toggle("ok", active);
+      statusEl.classList.toggle("ok", anyActive);
     }
   };
 

@@ -9,7 +9,7 @@
 
   const CONFIG = {
     // --- Build / meta -------------------------------------------------
-    VERSION: "1.1.0",
+    VERSION: "1.12.0",
     SAVE_KEY: "vikingraid.save.v1",
     SAVE_INTERVAL_MS: 15000,        // autosave cadence
     AUTOSAVE_DIRTY: true,
@@ -264,11 +264,78 @@
 
     // --- Weekly Saga Challenge (deterministic, local, no server) --------
     CHALLENGE_START_GOLD: 150,        // small head start so everyone can buy an upgrade
+    CHALLENGE_SHARE_RUNES: 4,         // first share of the week pays these runes (main saga only)
+    CHALLENGE_SHARE_GOLD_FACTOR: 3,   // …plus gold equal to this many villages at your region
+
+    // --- Play Games leaderboards (Google Play app only) ------------------
+    // Paste the leaderboard IDs from Play Console → Play Games Services →
+    // Leaderboards. Leave empty to hide the global boards.
+    PGS_LEADERBOARD_WEEKLY_ID: "",   // weekly challenge depth (viewed as a weekly board)
+    PGS_LEADERBOARD_ALLTIME_ID: "",  // deepest region in your main saga (all-time)
 
     // --- Notifications (local device reminders) -------------------------
     NOTIFY_OFFLINE_READY_MIN: 120,    // remind after 2h away
     NOTIFY_DAILY_HOUR_UTC: 0,         // daily quests reset at 00:00 UTC
     NOTIFY_DAILY_MIN_UTC: 1,          // remind 1 minute after reset
+    NOTIFY_WEEKLY_HOUR_UTC: 0,        // weekly challenge resets Monday 00:00 UTC
+    NOTIFY_WEEKLY_MIN_UTC: 5,         // remind 5 minutes after reset
+
+    // --- Share links -----------------------------------------------------
+    // Link added to shared score codes and saga summaries (Google Play app).
+    // Leave empty to share text only.
+    SHARE_URL: "https://play.google.com/store/apps/details?id=com.newerastudios.vikingraid",
+
+    // --- Invite a friend (optional, needs the Firebase cloud setup) -------
+    // A friend enters your invite code once in their main saga. Both players
+    // get gold and runes. Rewards scale with each player's own region.
+    INVITE_REWARD_GOLD_FACTOR: 10,   // gold equal to this many villages at your region
+    INVITE_REWARD_RUNES: 5,           // runes per invite reward
+    INVITE_MAX_REWARDS: 10,           // most friends one invite code can be paid for
+
+    // --- Friends list (built on the invite codes) -----------------------
+    FRIENDS_FETCH_MAX: 30,            // most friends fetched from Firebase at once
+    FRIENDS_CACHE_MAX: 50,            // most friend profiles kept in the save
+
+    // --- Guild Longship (shared weekly goal) ----------------------------
+    GUILD_MAX_MEMBERS: 12,            // most members in one Longship
+    GUILD_WEEKLY_GOAL: 50,            // villages cleared by the crew in one UTC week
+    GUILD_REWARD_GOLD_FACTOR: 15,     // crew chest gold = villages at your region x this
+    GUILD_REWARD_RUNES: 6,            // crew chest runes
+
+    // --- Daily raid chest -----------------------------------------------
+    DAILY_CHEST_GOAL: 3,              // villages cleared in a UTC day to fill the chest
+    DAILY_CHEST_GOLD_FACTOR: 6,       // gold = villages at your region x this
+    DAILY_CHEST_RUNES: 2,             // runes per claimed daily chest
+    DAILY_CHEST_GEM_DAY: 7,           // every Nth chest-streak day pays gems too
+    DAILY_CHEST_GEMS: 1,              // gems on the streak milestone day
+
+    // --- Boss bounty of the day -----------------------------------------
+    BOUNTY_RUNE_MULT: 2,              // rune multiplier on the first boss lair each UTC day
+
+    // --- Rune Shop (permanent perks bought with runes) ------------------
+    RUNE_SHOP_BASE_RUNES: 2,          // cost of the first level of a perk
+    RUNE_SHOP_COST_GROWTH: 1.25,      // each next level costs this much more
+    RUNE_SHOP_TAP_PCT: 0.05,          // +5% tap damage per Rune Edge level
+    RUNE_SHOP_GOLD_PCT: 0.04,         // +4% gold per Rune Greed level
+    RUNE_SHOP_OFFLINE_MIN: 15,        // +15 minutes of away cap per Rune Rest level
+
+    // --- Season Pass (free 30-day track) --------------------------------
+    SEASON_LENGTH_DAYS: 30,           // length of one season in UTC days
+    SEASON_EPOCH_UTC: "2026-01-01",   // seasons count 30-day blocks from this UTC day
+    SEASON_POINTS_DAILY_QUEST: 2,     // points for each claimed daily quest
+    SEASON_POINTS_DAILY_CHEST: 3,     // points for each claimed Daily Raid Chest
+    SEASON_POINTS_WEEKLY_CHALLENGE: 10, // points for the first Weekly Challenge result each UTC week
+
+    // --- Weekly Challenge mutators --------------------------------------
+    // One twist per week, picked from the UTC week key so every player gets
+    // the same one. They only apply inside a Weekly Challenge run.
+    CHALLENGE_MUTATORS: [
+      { id: "blood", name: "Blood Tide", icon: "🩸", desc: "Villages hit 40% harder. Gold +30%.", dpsMult: 1.4, goldMult: 1.3 },
+      { id: "swift", name: "Swift Winds", icon: "🌪️", desc: "Crew attacks 25% faster. Longship HP -20%.", crewSpeedMult: 0.75, hpMult: 0.8 },
+      { id: "oldgods", name: "Old Gods' Silence", icon: "🔇", desc: "Abilities are off. Tap and crew damage +35%.", noAbilities: true, tapMult: 1.35, crewMult: 1.35 },
+      { id: "hoard", name: "Golden Hoard", icon: "💰", desc: "Gold +60%. Bosses have +30% HP.", goldMult: 1.6, bossHpMult: 1.3 },
+      { id: "longsaga", name: "Long Saga", icon: "📜", desc: "Crew damage -20%. XP +60%.", crewMult: 0.8, xpMult: 1.6 },
+    ],
 
     // --- Battery saver ---------------------------------------------------
     BATTERY_SAVER_FPS: 30,            // cap visual frame rate when enabled
@@ -282,6 +349,17 @@
     SHOP_YIELDS_X3_MULT: 3,           // gold, XP and rune yields while the boost runs
     SHOP_YIELDS_X3_HOURS: 24,         // each purchase adds 24 hours of x3 yields
     SHOP_YIELDS_X3_MS: 24 * 3600 * 1000,
+
+    // --- Rewarded video ads (Google AdMob, Google Play app only) ---------
+    // Each completed video pays 💎 gems, up to a daily limit (resets at
+    // 00:00 UTC). Gems buy stat points in the Chieftain tab. Paste your AdMob
+    // rewarded ad unit ID (AdMob -> Apps -> Ad units). The comment shows
+    // Google's public TEST unit; it pays nothing — replace it before release.
+    // Leave empty to hide the ad reward.
+    AD_REWARDED_UNIT_ID: "",         // test: ca-app-pub-3940256099942544/5224354917
+    AD_DAILY_LIMIT: 3,                // videos per UTC day
+    AD_GEMS_REWARD: 1,                // 💎 gems earned for each completed video
+    GEM_STAT_COST: 1,                 // 💎 gems for one stat point
 
     // --- Misc / feel --------------------------------------------------
     FLOATER_LIFE_MS: 850,

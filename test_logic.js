@@ -11,7 +11,7 @@ global.localStorage = {
 const fs = require("fs");
 const vm = require("vm");
 function load(f) { vm.runInThisContext(fs.readFileSync(f, "utf8"), { filename: f }); }
-["js/config.js", "js/roster.js", "js/data.js", "js/state.js", "js/systems.js", "js/build-info.js", "js/app-update.js", "js/cloud.js", "js/shop.js"].forEach(load);
+["js/config.js", "js/roster.js", "js/data.js", "js/state.js", "js/systems.js", "js/build-info.js", "js/app-update.js", "js/cloud.js", "js/shop.js", "js/ads.js", "js/leaderboard.js"].forEach(load);
 
 let pass = 0, fail = 0;
 function ok(name, cond) { if (cond) { pass++; console.log("  ✓ " + name); } else { fail++; console.log("  ✗ FAIL: " + name); } }
@@ -1195,6 +1195,7 @@ console.log("\n== Weekly Saga Challenge ==");
   const gmB = G.derived.goldMult, wbB = Sys.welcomeBoostMult();
   const expectedClearGold = Math.ceil(bv.gold * gmB * (stormNow ? stormNow.gold : 1) * wbB);
   const expectedChestGold = Math.ceil(F.villageGold(1, CONFIG.BOSS_INDEX) * CONFIG.REGION_CHEST_GOLD_FACTOR * gmB * wbB * 1.3);
+  s.bounty = { day: Sys.todayKey(), claimed: true }; // no boss bounty in this rune check
   bv.hp = 0; Sys.clearVillage();
   ok("openhand pays +2 boss runes", s.loot.runes - runesBeforeBoss === expectedRunes + 2);
   ok("openhand boosts the Jarl's chest by 30%", s.gold - goldBeforeBoss === expectedClearGold + expectedChestGold);
@@ -1482,11 +1483,11 @@ console.log("\n== Weekly Saga Challenge ==");
 console.log("\n== Odin's Favor: 24h x3 yields boost ==");
 (function () {
   // Save shape: version 4 stores the boost end time (ms).
-  ok("save version 4 stores the boost end time", State.SAVE_VERSION === 4);
+  ok("save version is at least 4 (stores the boost end time)", State.SAVE_VERSION >= 4);
   const oldSave = State.heal({ meta: { saveVersion: 2 }, gold: 50 });
-  ok("v2 saves migrate with no boost", oldSave.meta.saveVersion === 4 && oldSave.purchases.yieldsX3Until === 0);
+  ok("v2 saves migrate with no boost", oldSave.meta.saveVersion === State.SAVE_VERSION && oldSave.purchases.yieldsX3Until === 0);
   const v3Save = State.heal({ meta: { saveVersion: 3 }, purchases: { yieldsX3: true } });
-  ok("v3 saves migrate to a timed boost that starts off", v3Save.meta.saveVersion === 4 && v3Save.purchases.yieldsX3Until === 0);
+  ok("v3 saves migrate to a timed boost that starts off", v3Save.meta.saveVersion === State.SAVE_VERSION && v3Save.purchases.yieldsX3Until === 0);
   ok("a running boost survives heal", State.heal({ meta: { saveVersion: 4 }, purchases: { yieldsX3Until: 123456789 } }).purchases.yieldsX3Until === 123456789);
   ok("junk boost times heal to off", State.heal({ purchases: { yieldsX3Until: "soon" } }).purchases.yieldsX3Until === 0 && State.heal({ purchases: "yes" }).purchases.yieldsX3Until === 0);
   ok("fresh save has no active boost", State.defaults().purchases.yieldsX3Until === 0);
@@ -1647,7 +1648,7 @@ console.log("\n== Paid boost time safety across merges ==");
   ok("save merge does not change the input saves", State.boostUntil(later) === T2 && State.boostUntil(earlier) === T1);
   const oldV3 = { meta: { saveVersion: 3 }, level: 5, purchases: { yieldsX3: true } };
   const mergedOld = State.mergePurchases(later, oldV3);
-  ok("save merge keeps paid time over an old v3 boolean save", mergedOld.purchases.yieldsX3Until === T2 && mergedOld.meta.saveVersion === 4 && mergedOld.level === 5);
+  ok("save merge keeps paid time over an old v3 boolean save", mergedOld.purchases.yieldsX3Until === T2 && mergedOld.meta.saveVersion === State.SAVE_VERSION && mergedOld.level === 5);
 
   const up = State.heal({ meta: { saveVersion: 4 }, purchases: { yieldsX3Until: T1 } });
   ok("keepBoost raises a lower end time", State.keepBoost(up, T2) === T2 && up.purchases.yieldsX3Until === T2);
@@ -1792,9 +1793,724 @@ async function runShopFlowChecks() {
   State.wipe();
 }
 
-runShopFlowChecks().catch(function (e) {
+console.log("\n== Weekly share reward ==");
+(function () {
+  State.wipe();
+  const s = State.defaults();
+  ok("fresh save has no share reward claimed", s.meta.sharedWeek === "");
+  Sys.init(s);
+  const wk = State.weekKey();
+  const r0 = Sys.shareReward(s, wk);
+  ok("share reward is available at first", r0.available === true && r0.runes === CONFIG.CHALLENGE_SHARE_RUNES && r0.gold > 0);
+  const gold0 = s.gold, runes0 = s.loot.runes;
+  const claimed = Sys.claimShareReward(wk);
+  ok("claimShareReward pays runes and gold", !!claimed && s.loot.runes === runes0 + r0.runes && s.gold === gold0 + r0.gold);
+  ok("claim records the shared week", s.meta.sharedWeek === wk);
+  ok("second claim in the same week pays nothing", Sys.claimShareReward(wk) === null && s.loot.runes === runes0 + r0.runes);
+  ok("next week is available again", Sys.shareReward(s, "2099-01-05").available === true);
+  ok("heal keeps the shared week", State.heal(JSON.parse(JSON.stringify(s))).meta.sharedWeek === wk);
+  const noField = JSON.parse(JSON.stringify(s)); delete noField.meta.sharedWeek;
+  ok("heal fills a missing sharedWeek", State.heal(noField).meta.sharedWeek === "");
+  // Weekly Challenge runs are a closed economy: no reward inside a run.
+  const ch = Sys.startChallenge(wk); Sys.init(ch);
+  ok("no share reward while a Weekly Challenge run is active", Sys.claimShareReward(State.weekKey()) === null);
+  Sys.init(State.defaults());
+})();
+
+console.log("\n== Challenge history ==");
+(function () {
+  State.wipe();
+  State.recordChallengeBest("2026-12-14", { highestRegion: 1, villageIndex: 2, level: 8 });
+  State.recordChallengeBest("2026-12-21", { highestRegion: 3, villageIndex: 4, level: 15 });
+  State.recordChallengeBest("2026-12-07", { highestRegion: 0, villageIndex: 5, level: 4 });
+  const h = State.challengeHistory();
+  ok("history lists weeks newest first", h.length === 3 && h[0].week === "2026-12-21" && h[1].week === "2026-12-14" && h[2].week === "2026-12-07");
+  ok("history entries carry their score code", h[0].code === State.challengeBest("2026-12-21").code);
+  State.wipe();
+  ok("history is empty after a wipe", State.challengeHistory().length === 0);
+})();
+
+console.log("\n== Rewarded video gems ==");
+(function () {
+  State.wipe();
+  const s = State.defaults();
+  ok("fresh save has no gems and no videos today", s.gems === 0 && s.adDaily.day === "" && s.adDaily.count === 0 && !("boosts" in s));
+  const v4 = State.heal({ meta: { saveVersion: 4 }, gold: 5 });
+  ok("v4 saves migrate with no gems and no video count", v4.meta.saveVersion === State.SAVE_VERSION && v4.gems === 0 && v4.adDaily.count === 0 && !("boosts" in v4));
+  const v5 = State.heal({ meta: { saveVersion: 5 }, gold: 5, boosts: { adX2Until: 2000000000000, lastAdAt: 123 } });
+  ok("v5 saves drop the old ad boost and start with no gems", v5.meta.saveVersion === State.SAVE_VERSION && !("boosts" in v5) && v5.gems === 0 && v5.adDaily.count === 0);
+  const junk = State.heal({ meta: { saveVersion: State.SAVE_VERSION }, gems: "lots", adDaily: { day: 5, count: -3 } });
+  ok("junk gem values heal to empty", junk.gems === 0 && junk.adDaily.day === "" && junk.adDaily.count === 0);
+  const kept = State.heal({ meta: { saveVersion: State.SAVE_VERSION }, gems: 7, adDaily: { day: "2026-12-21", count: 2 } });
+  ok("saved gems and daily count survive heal", kept.gems === 7 && kept.adDaily.day === "2026-12-21" && kept.adDaily.count === 2);
+  const frac = State.heal({ meta: { saveVersion: State.SAVE_VERSION }, gems: 3.9 });
+  ok("gem count rounds down", frac.gems === 3);
+  Sys.init(s);
+  const t = 2000000000000;
+  ok("fresh save can watch all daily videos", Sys.adVideosLeft(t) === CONFIG.AD_DAILY_LIMIT && Sys.adRewardReady(t) === true);
+  ok("yield multiplier is 1 with no paid boost", Sys.yieldMult(t) === 1);
+  const g1 = Sys.grantAdReward(t);
+  ok("watching a video pays gems and uses one daily video", !!g1 && g1.gems === CONFIG.AD_GEMS_REWARD && g1.left === CONFIG.AD_DAILY_LIMIT - 1 && s.gems === CONFIG.AD_GEMS_REWARD && Sys.adVideosLeft(t) === CONFIG.AD_DAILY_LIMIT - 1);
+  ok("ad gems do not change yields", Sys.yieldMult(t) === 1);
+  for (let i = 1; i < CONFIG.AD_DAILY_LIMIT; i++) Sys.grantAdReward(t);
+  ok("daily limit stops further videos", Sys.adVideosLeft(t) === 0 && Sys.adRewardReady(t) === false && Sys.grantAdReward(t) === null && s.gems === CONFIG.AD_GEMS_REWARD * CONFIG.AD_DAILY_LIMIT);
+  const nextDay = t + 24 * 3600 * 1000;
+  ok("videos reset on the next UTC day", Sys.adVideosLeft(nextDay) === CONFIG.AD_DAILY_LIMIT && Sys.adRewardReady(nextDay) === true);
+  s.adDaily = { day: "1999-01-01", count: 99 };
+  ok("a stale daily count is ignored", Sys.adVideosLeft(t) === CONFIG.AD_DAILY_LIMIT);
+  s.adDaily = { day: Sys.todayKey(t), count: 0 };
+  s.purchases.yieldsX3Until = t + 3600 * 1000;
+  ok("paid x3 still raises yields", Sys.yieldMult(t) === 3);
+  const gp = Sys.grantAdReward(t);
+  ok("Odin's Favor does not block gem videos", !!gp && gp.gems === CONFIG.AD_GEMS_REWARD && Sys.yieldMult(t) === 3);
+  s.purchases.yieldsX3Until = 0;
+  // Spend gems on stat points
+  s.gems = 0; s.unspentStatPoints = 0;
+  ok("no stat point without gems", Sys.canBuyStatPoint() === false && Sys.buyStatPoint() === false && s.unspentStatPoints === 0);
+  s.gems = Sys.gemStatCost() * 2;
+  const strBefore = s.stats.str;
+  ok("gems buy a stat point", Sys.canBuyStatPoint() === true && Sys.buyStatPoint() === true && s.gems === Sys.gemStatCost() && s.unspentStatPoints === 1);
+  ok("the bought point raises a chosen stat", Sys.allocStat("str") === true && s.stats.str === strBefore + 1 && s.unspentStatPoints === 0);
+  s.gems = Sys.gemStatCost() - 1;
+  ok("fewer gems than the cost cannot buy", Sys.buyStatPoint() === false);
+  // Prestige keeps gems and the daily counter
+  s.gems = 5; s.adDaily = { day: Sys.todayKey(t), count: 2 }; s.highestRegion = 3;
+  ok("prestige is ready for the gem check", Sys.canPrestige() === true);
+  Sys.doPrestige();
+  ok("prestige keeps gems and the daily video count", G.state.gems === 5 && G.state.adDaily.count === 2 && G.state.adDaily.day === Sys.todayKey(t));
+  // Cloud save merge keeps the larger gem pile
+  const local = State.defaults(); local.gems = 5;
+  const cloud = State.defaults(); cloud.gems = 2;
+  ok("save merge keeps the larger gem count", State.mergePurchases(local, cloud).gems === 5 && State.mergePurchases(cloud, local).gems === 5);
+  // Weekly Challenge: no videos, no gem spending, yields stay x1
+  const ch = Sys.startChallenge(State.weekKey());
+  ch.gems = 9;
+  Sys.init(ch);
+  ok("no gem videos inside a Weekly Challenge run", Sys.adRewardReady(t) === false && Sys.grantAdReward(t) === null);
+  ok("gems cannot buy stat points in a Weekly Challenge run", Sys.canBuyStatPoint() === false && Sys.buyStatPoint() === false && ch.gems === 9);
+  ok("yield multiplier stays 1 in a Weekly Challenge run", Sys.yieldMult(t) === 1);
+  State.wipe();
+  Sys.init(State.defaults());
+})();
+
+console.log("\n== Invite a friend ==");
+(function () {
+  State.wipe();
+  const d = State.defaults();
+  ok("fresh save starts with an empty invite record", d.invite.code === "" && d.invite.invitedBy === "" && Array.isArray(d.invite.claimed) && d.invite.claimed.length === 0);
+  const v6 = State.heal({ meta: { saveVersion: 6 }, gold: 50 });
+  ok("v6 saves migrate with an invite record", v6.meta.saveVersion === State.SAVE_VERSION && v6.invite.code === "" && v6.invite.invitedBy === "" && v6.invite.claimed.length === 0);
+  const junkInv = State.heal({ meta: { saveVersion: State.SAVE_VERSION }, invite: { code: 7, invitedBy: null, claimed: [1, "uidA", "", "uidA"] } });
+  ok("junk invite values heal to a safe record", junkInv.invite.code === "" && junkInv.invite.invitedBy === "" && junkInv.invite.claimed.join(",") === "uidA");
+  const s = d; Sys.init(s);
+  const r = Sys.inviteReward(s);
+  ok("invite reward scales with region", r.gold === Math.ceil(F.villageGold(0, 0) * CONFIG.INVITE_REWARD_GOLD_FACTOR) && r.runes === CONFIG.INVITE_REWARD_RUNES);
+  const deep = State.defaults(); deep.region = 3; Sys.init(deep);
+  ok("deeper regions pay more invite gold", Sys.inviteReward(deep).gold > r.gold);
+  Sys.init(s);
+  const code = Sys.ensureInviteCode();
+  ok("invite code is created once and stays stable", /^[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}$/.test(code) && Sys.ensureInviteCode() === code);
+  ok("invite doc id differs from the cloud save doc id", Cloud._inviteDocId(code) !== Cloud._docId(code));
+  ok("different invite codes get different invite doc ids", Cloud._inviteDocId("ABCD-2345-EFGH-6789") !== Cloud._inviteDocId("ABCD-2345-EFGH-6790") && Cloud._inviteDocId("ABCD-2345-EFGH-6789") !== Cloud._inviteDocId("RVAA-2345-EFGH-6789"));
+  ok("invite doc id ignores case and dashes", Cloud._inviteDocId("ABCD-2345-EFGH-6789") === Cloud._inviteDocId("abcd2345efgh6789"));
+  ok("different sync codes get different cloud save doc ids", Cloud._docId("ABCD-2345-EFGH-6789") !== Cloud._docId("ABCD-2345-EFGH-6790"));
+  // Invitee enters a friend's code once.
+  const gold0 = s.gold, runes0 = s.loot.runes, earned0 = s.totals.goldEarned;
+  ok("can claim a friend's code before entering one", Sys.canClaimInvite() === true);
+  const claim = Sys.claimInviteReward("frnd-2345-abcd-6789");
+  ok("entering a friend's code pays gold and runes", !!claim && claim.code === "FRND-2345-ABCD-6789" && claim.gold === r.gold && claim.runes === r.runes && s.gold === gold0 + r.gold && s.loot.runes === runes0 + r.runes && s.totals.goldEarned === earned0 + r.gold);
+  ok("a save can enter only one friend's code", s.invite.invitedBy === "FRND-2345-ABCD-6789" && Sys.canClaimInvite() === false && Sys.claimInviteReward("ABCD-2345-EFGH-6789") === null);
+  // Inviter gets paid for new friends.
+  const g1 = s.gold, ru1 = s.loot.runes;
+  const pay = Sys.claimInviteRewards(2);
+  ok("inviter is paid per new friend", !!pay && pay.count === 2 && pay.gold === r.gold * 2 && pay.runes === r.runes * 2 && s.gold === g1 + r.gold * 2 && s.loot.runes === ru1 + r.runes * 2);
+  ok("zero friends pays nothing", Sys.claimInviteRewards(0) === null);
+  // Saves keep invite info on merge (cloud download / import / upload).
+  const a = State.defaults(); a.invite = { code: "AAAA-BBBB-CCCC-DDDD", invitedBy: "FRIE-NDAB-CD12-3456", claimed: ["u1"] };
+  const b = State.defaults(); b.invite = { code: "", invitedBy: "", claimed: ["u2"] };
+  const merged = State.mergePurchases(a, b);
+  ok("save merge keeps the invite code, friend code and paid list", merged.invite.code === "AAAA-BBBB-CCCC-DDDD" && merged.invite.invitedBy === "FRIE-NDAB-CD12-3456" && merged.invite.claimed.indexOf("u1") >= 0 && merged.invite.claimed.indexOf("u2") >= 0);
+  const kept = State.defaults(); kept.invite = { code: "AAAA-BBBB-CCCC-DDDD", invitedBy: "", claimed: [] };
+  Cloud.mergeInvite(kept, { invite: { code: "X", invitedBy: "FRIE-NDAB-CD12-3456", claimed: ["u9"] } });
+  ok("cloud upload keeps the invite code and paid list", kept.invite.code === "AAAA-BBBB-CCCC-DDDD" && kept.invite.invitedBy === "FRIE-NDAB-CD12-3456" && kept.invite.claimed.indexOf("u9") >= 0);
+  ok("cloud exposes the atomic invite claim", typeof Cloud.claimInvites === "function");
+  // One invite code per device: the flag lives outside the save.
+  ok("device starts without a used invite flag", State.inviteUsed() === false);
+  State.markInviteUsed("FRND-2345-ABCD-6789");
+  State.wipe();
+  const wiped = State.defaults(); Sys.init(wiped);
+  ok("wiping the save keeps the device invite flag", State.inviteUsed() === true);
+  ok("a wiped save cannot enter another friend's code", Sys.canClaimInvite() === false && Sys.claimInviteReward("ABCD-2345-EFGH-6789") === null && wiped.invite.invitedBy === "");
+  State.clearInviteUsed();
+  ok("clearing the test flag allows invites again", State.inviteUsed() === false && Sys.canClaimInvite() === true);
+  // Weekly Challenge: invites stay off (closed economy).
+  const ch = Sys.startChallenge(State.weekKey());
+  Sys.init(ch);
+  ok("invite rewards are off in a Weekly Challenge run", Sys.canClaimInvite() === false && Sys.claimInviteReward("FRND-2345-ABCD-6789") === null && Sys.claimInviteRewards(1) === null);
+  State.wipe();
+  Sys.init(State.defaults());
+})();
+
+console.log("\n== Daily chest, boss bounty, collection rewards, challenge twists, boss card ==");
+(function () {
+  // --- Daily raid chest ---
+  State.wipe();
+  let s = State.defaults(); s.level = 30; Sys.init(s);
+  const t = 2000000000000;
+  let st = Sys.raidChestStatus(t);
+  ok("fresh daily chest needs 3 villages", st.goal === CONFIG.DAILY_CHEST_GOAL && st.cleared === 0 && st.ready === false && !st.claimed);
+  ok("empty daily chest cannot be claimed", Sys.claimRaidChest(t) === null);
+  Sys.raidChestKill(t); Sys.raidChestKill(t);
+  ok("clearing 2 villages fills 2 of 3", Sys.raidChestStatus(t).cleared === 2 && Sys.raidChestStatus(t).ready === false);
+  Sys.raidChestKill(t); Sys.raidChestKill(t);
+  st = Sys.raidChestStatus(t);
+  ok("daily chest caps at the goal and is ready", st.cleared === CONFIG.DAILY_CHEST_GOAL && st.ready === true);
+  const cg0 = s.gold, cr0 = s.loot.runes, gem0 = s.gems || 0;
+  const cr = Sys.claimRaidChest(t);
+  const crw = Sys.raidChestReward(s);
+  ok("daily chest pays gold and runes", !!cr && cr.gold === crw.gold && cr.runes === CONFIG.DAILY_CHEST_RUNES && cr.gems === 0 && cr.streak === 1 && s.gold === cg0 + crw.gold && s.loot.runes === cr0 + crw.runes && (s.gems || 0) === gem0);
+  ok("daily chest pays only once per day", Sys.claimRaidChest(t) === null && Sys.raidChestStatus(t).claimed === true);
+  const day2 = t + 24 * 3600 * 1000;
+  st = Sys.raidChestStatus(day2);
+  ok("daily chest resets on the next UTC day", st.cleared === 0 && st.claimed === false && st.ready === false && st.streak === 1);
+  for (let i = 0; i < CONFIG.DAILY_CHEST_GOAL; i++) Sys.raidChestKill(day2);
+  const cr2 = Sys.claimRaidChest(day2);
+  ok("back-to-back claim days grow the chest streak", !!cr2 && cr2.streak === 2);
+  const day4 = day2 + 2 * 24 * 3600 * 1000;
+  for (let i = 0; i < CONFIG.DAILY_CHEST_GOAL; i++) Sys.raidChestKill(day4);
+  const cr4 = Sys.claimRaidChest(day4);
+  ok("a missed day resets the chest streak to 1", !!cr4 && cr4.streak === 1);
+  // Every 7th streak day pays a gem.
+  const c7 = State.defaults(); c7.level = 30; Sys.init(c7);
+  c7.dailyChest = { day: Sys.todayKey(day4), cleared: CONFIG.DAILY_CHEST_GOAL, claimed: false, streak: CONFIG.DAILY_CHEST_GEM_DAY - 1, streakDay: Sys.todayKey(day4 - 24 * 3600 * 1000) };
+  const g7 = c7.gems || 0;
+  const cr7 = Sys.claimRaidChest(day4);
+  ok("every 7th chest-streak day pays a gem", !!cr7 && cr7.streak === CONFIG.DAILY_CHEST_GEM_DAY && cr7.gems === CONFIG.DAILY_CHEST_GEMS && c7.gems === g7 + CONFIG.DAILY_CHEST_GEMS);
+  ok("chest streak shows 0 after a missed day", Sys.raidChestStatus(day4 + 3 * 24 * 3600 * 1000).streak === 0);
+  // Migration and heal checks for the new records.
+  const v7 = State.heal({ meta: { saveVersion: 7 } });
+  ok("v7 saves migrate with empty new records", v7.meta.saveVersion === State.SAVE_VERSION && v7.dailyChest.cleared === 0 && v7.bounty.claimed === false && v7.collectionRewards.length === 0 && v7.lastBoss === null);
+  const junkNew = State.heal({ meta: { saveVersion: State.SAVE_VERSION }, dailyChest: { cleared: -2, streak: "x" }, bounty: { day: 4 }, collectionRewards: [1, "jarls_5", "jarls_5"], lastBoss: { name: 5 } });
+  ok("junk new records heal to safe defaults", junkNew.dailyChest.cleared === 0 && junkNew.dailyChest.streak === 0 && junkNew.collectionRewards.join(",") === "jarls_5" && junkNew.lastBoss === null && junkNew.bounty.day === "");
+  // --- Boss bounty + battle card ---
+  State.wipe();
+  s = State.defaults(); s.level = 30; s.stats.vit = 900; Sys.init(s);
+  const nowB = Date.now();
+  ok("fresh save has the boss bounty ready", Sys.bossBountyReady(nowB) === true && Sys.bountyStatus(nowB).mult === CONFIG.BOUNTY_RUNE_MULT);
+  s.region = 0; s.villageIndex = CONFIG.BOSS_INDEX; Sys.setVillage(0, CONFIG.BOSS_INDEX);
+  let bv = G.village; const bossName = bv.name; bv.hp = 0;
+  const stormB = Sys.activeStorm();
+  const baseBossRunes = Math.ceil((CONFIG.RUNES_PER_BOSS_BASE + Math.floor(0 * CONFIG.RUNES_PER_BOSS_REGION)) * (stormB ? stormB.runes : 1));
+  const rb0 = s.loot.runes;
+  Sys.clearVillage();
+  ok("first boss lair of the day pays double runes", s.loot.runes - rb0 === baseBossRunes * CONFIG.BOUNTY_RUNE_MULT && Sys.bossBountyReady(nowB) === false && s.bounty.claimed === true && s.bounty.day === Sys.todayKey(nowB));
+  ok("boss clear records the battle card", !!s.lastBoss && s.lastBoss.name === bossName && s.lastBoss.region === 0 && s.lastBoss.level === 30 && s.lastBoss.timeS >= 1);
+  const s2 = State.defaults(); s2.level = 30; s2.stats.vit = 900; s2.bounty = { day: Sys.todayKey(), claimed: true }; Sys.init(s2);
+  s2.region = 0; s2.villageIndex = CONFIG.BOSS_INDEX; Sys.setVillage(0, CONFIG.BOSS_INDEX);
+  const bv2 = G.village; bv2.hp = 0; const rb1 = s2.loot.runes;
+  const stormB2 = Sys.activeStorm();
+  const baseBossRunes2 = Math.ceil((CONFIG.RUNES_PER_BOSS_BASE + Math.floor(0 * CONFIG.RUNES_PER_BOSS_REGION)) * (stormB2 ? stormB2.runes : 1));
+  Sys.clearVillage();
+  ok("later boss lairs the same day pay normal runes", s2.loot.runes - rb1 === baseBossRunes2 && Sys.bossBountyReady(nowB + 24 * 3600 * 1000) === true);
+  // --- Collection rewards ---
+  State.wipe();
+  s = State.defaults(); s.level = 20; Sys.init(s);
+  ok("collection rewards start locked", Sys.collectionRewardAvailable("relics_3") === false && Sys.claimCollectionReward("relics_3") === null);
+  ok("collection titles are locked until claimed", Sys.titleUnlocked("relics") === false && Sys.titleUnlocked("keeper") === false);
+  s.collection.uniques = { fenrir_fang: true, gjallarhorn: true, aegishjalmur: true };
+  const def3 = DATA.COLLECTION_REWARD_BY_ID.relics_3;
+  const ru0 = s.loot.runes, ge0 = s.gems || 0;
+  const colRes = Sys.claimCollectionReward("relics_3");
+  ok("collection reward pays runes and gems", !!colRes && colRes.name === "Relic Hunter" && colRes.runes === def3.reward.runes && colRes.gems === def3.reward.gems && s.loot.runes === ru0 + def3.reward.runes && s.gems === ge0 + def3.reward.gems && s.collectionRewards.indexOf("relics_3") >= 0);
+  ok("collection reward pays only once", Sys.collectionRewardAvailable("relics_3") === false && Sys.claimCollectionReward("relics_3") === null);
+  ok("claiming a collection reward unlocks its title", Sys.titleUnlocked("relics") === true && Sys.titleUnlocked("keeper") === false);
+  s.collection.jarls = { a: 1, b: 1, c: 1, d: 1, e: 1 };
+  ok("5 different Jarls unlock the Jarl Reaver reward", Sys.collectionRewardAvailable("jarls_5") === true && !!Sys.claimCollectionReward("jarls_5") && Sys.titleUnlocked("reaver") === true);
+  s.collection.rarity = [1, 1, 1, 1, 1, 1];
+  ok("all 6 rarities unlock their reward", Sys.collectionRewardAvailable("rarities_all") === true && !!Sys.claimCollectionReward("rarities_all"));
+  const curseIds = DATA.MODIFIERS.filter(function (m) { return m.id !== "none"; }).map(function (m) { return m.id; });
+  const mods = {}; curseIds.forEach(function (id) { mods[id] = 1; });
+  s.collection.mods = mods;
+  ok("all village curses unlock Curse-Breaker", Sys.collectionRewardAvailable("mods_all") === true && !!Sys.claimCollectionReward("mods_all") && Sys.titleUnlocked("cursebreaker") === true);
+  const allU = {}; DATA.UNIQUE_RELICS.forEach(function (u) { allU[u.id] = true; }); s.collection.uniques = allU;
+  const keeperRes = Sys.claimCollectionReward("relics_all");
+  ok("all unique relics unlock Keeper of Relics", !!keeperRes && keeperRes.title === "keeper" && Sys.titleUnlocked("keeper") === true);
+  // --- Weekly Challenge mutators ---
+  ok("challenge mutators are defined and unique", CONFIG.CHALLENGE_MUTATORS.length >= 4 && (function () {
+    const seen = {}; CONFIG.CHALLENGE_MUTATORS.forEach(function (m) { seen[m.id] = true; }); return Object.keys(seen).length === CONFIG.CHALLENGE_MUTATORS.length;
+  })());
+  ok("the week twist is deterministic", Sys.challengeMutator("2027-01-04").id === Sys.challengeMutator("2027-01-04").id);
+  const seenWeeks = {};
+  for (let i = 0; i < 120; i++) {
+    const wk = State.weekKey(Date.UTC(2027, 0, 4) + i * 7 * 86400000);
+    seenWeeks[Sys.challengeMutator(wk).id] = true;
+  }
+  ok("every mutator appears in the weekly rotation", CONFIG.CHALLENGE_MUTATORS.every(function (m) { return seenWeeks[m.id]; }));
+  const findMutatorWeek = function (id) {
+    for (let i = 0; i < 200; i++) {
+      const wk = State.weekKey(Date.UTC(2027, 0, 4) + i * 7 * 86400000);
+      if (Sys.challengeMutator(wk).id === id) return wk;
+    }
+    return null;
+  };
+  State.wipe();
+  const base = State.defaults(); base.level = 20; base.stats = { str: 10, led: 10, vit: 50, fot: 0 }; Sys.init(base);
+  const baseD = Sys.recompute();
+  const baseV0 = Sys.genVillage(0, 0);
+  const baseBoss = Sys.genVillage(0, CONFIG.BOSS_INDEX);
+  const baseAbil = Sys.abilityReady("berserk");
+  const bootChallenge = function (wk) {
+    const ch = Sys.startChallenge(wk);
+    ch.level = 20; ch.stats = { str: 10, led: 10, vit: 50, fot: 0 };
+    Sys.init(ch);
+    return Sys.recompute();
+  };
+  const near = function (a, b) { return Math.abs(a - b) <= Math.abs(b) * 1e-6 + 1e-9; };
+  let dM = bootChallenge(findMutatorWeek("blood"));
+  ok("Blood Tide raises enemy damage and gold only in the challenge", near(dM.goldMult, baseD.goldMult * 1.3) && near(Sys.genVillage(0, 0).dps, baseV0.dps * 1.4));
+  dM = bootChallenge(findMutatorWeek("swift"));
+  ok("Swift Winds speeds up the crew and lowers longship HP", near(dM.crewInterval, baseD.crewInterval * 0.75) && near(dM.shipMaxHp, baseD.shipMaxHp * 0.8));
+  dM = bootChallenge(findMutatorWeek("oldgods"));
+  ok("Old Gods' Silence seals abilities and raises damage", baseAbil === true && Sys.abilityReady("berserk") === false && Sys.activateAbility("berserk") === false && near(dM.tapDmg, baseD.tapDmg * 1.35) && near(dM.crewDps, baseD.crewDps * 1.35));
+  dM = bootChallenge(findMutatorWeek("hoard"));
+  ok("Golden Hoard raises gold and boss HP", near(dM.goldMult, baseD.goldMult * 1.6) && near(Sys.genVillage(0, CONFIG.BOSS_INDEX).maxHp, baseBoss.maxHp * 1.3));
+  dM = bootChallenge(findMutatorWeek("longsaga"));
+  ok("Long Saga cuts crew damage and raises XP", near(dM.crewDps, baseD.crewDps * 0.8));
+  // XP mult in a clear: compare the same village clear in challenge and main.
+  const chL = G.state; chL.region = 0; chL.villageIndex = 0; Sys.setVillage(0, 0); G.village.hp = 0;
+  const chXp0 = chL.xp;
+  Sys.clearVillage();
+  const chXpGain = chL.xp - chXp0;
+  ok("daily chest and boss bounty are off in a Weekly Challenge run", Sys.claimRaidChest(t) === null && Sys.bossBountyReady(t) === false && Sys.raidChestKill(t) === undefined && Sys.raidChestStatus(t).cleared === 0 && Sys.raidChestStatus(t).challenge === true && Sys.raidChestStatus(t).ready === false);
+  // A boss clear inside the challenge must not touch the main boss battle card.
+  chL.region = 0; chL.villageIndex = CONFIG.BOSS_INDEX; Sys.setVillage(0, CONFIG.BOSS_INDEX); G.village.hp = 0;
+  Sys.clearVillage();
+  ok("boss clears in the Weekly Challenge do not create a boss battle card", chL.lastBoss === null);
+  State.wipe();
+  State.wipe();
+  const mainX = State.defaults(); mainX.level = 20; mainX.stats = { str: 10, led: 10, vit: 50, fot: 0 }; Sys.init(mainX);
+  mainX.region = 0; mainX.villageIndex = 0; Sys.setVillage(0, 0); G.village.hp = 0;
+  const mx0 = mainX.xp;
+  Sys.clearVillage();
+  const mainXpGain = mainX.xp - mx0;
+  ok("Long Saga pays +60% XP on a village clear", Math.abs(chXpGain - Math.round(mainXpGain * 1.6)) <= 1);
+  State.wipe();
+  const main2 = State.defaults(); main2.level = 20; main2.stats = { str: 10, led: 10, vit: 50, fot: 0 }; Sys.init(main2);
+  const mainD2 = Sys.recompute();
+  ok("main saga stats are not changed by challenge twists", near(mainD2.tapDmg, baseD.tapDmg) && near(mainD2.goldMult, baseD.goldMult) && near(mainD2.shipMaxHp, baseD.shipMaxHp) && Sys.abilityReady("berserk") === true);
+  // Merge safety for collection rewards and boss card.
+  const mA = State.defaults(); mA.collectionRewards = ["jarls_5"]; mA.lastBoss = { name: "Older Lair", region: 0, timeS: 10, level: 5, at: 100 };
+  const mB = State.defaults(); mB.collectionRewards = ["relics_3"]; mB.lastBoss = { name: "Newer Lair", region: 1, timeS: 20, level: 9, at: 200 };
+  const mMerged = State.mergePurchases(mA, mB);
+  ok("save merge keeps collection rewards and the newer boss card", mMerged.collectionRewards.indexOf("jarls_5") >= 0 && mMerged.collectionRewards.indexOf("relics_3") >= 0 && mMerged.lastBoss && mMerged.lastBoss.name === "Newer Lair");
+  const cK = State.defaults(); cK.collectionRewards = ["jarls_5"]; cK.lastBoss = { name: "Newer Lair", region: 1, timeS: 20, level: 9, at: 300 };
+  Cloud.mergeCollection(cK, { collectionRewards: ["relics_3", "jarls_5"], lastBoss: { name: "Older Lair", region: 0, timeS: 10, level: 5, at: 100 } });
+  ok("cloud upload keeps collection rewards and the newer boss card", cK.collectionRewards.length === 2 && cK.collectionRewards.indexOf("jarls_5") >= 0 && cK.collectionRewards.indexOf("relics_3") >= 0 && cK.lastBoss.name === "Newer Lair");
+  const cK2 = State.defaults();
+  Cloud.mergeCollection(cK2, { collectionRewards: ["relics_3"], lastBoss: { name: "First Lair", region: 0, timeS: 5, level: 2, at: 50 } });
+  ok("cloud upload adopts a boss card when the local save has none", cK2.lastBoss && cK2.lastBoss.name === "First Lair");
+  State.wipe();
+  Sys.init(State.defaults());
+})();
+
+console.log("\n== Rune shop, gear loadouts, season pass ==");
+(function () {
+  // --- Rune Shop ---
+  State.wipe();
+  let s = State.defaults(); s.level = 20; Sys.init(s);
+  const baseD = Sys.recompute();
+  ok("fresh Rune Shop perks are level 0", Sys.runeShopLevel("tap") === 0 && Sys.runeShopLevel("gold") === 0 && Sys.runeShopLevel("offline") === 0 && Sys.runeShopCost("tap") === CONFIG.RUNE_SHOP_BASE_RUNES);
+  ok("Rune Shop refuses unknown perks and empty runes", Sys.buyRuneShopPerk("nope") === null && Sys.buyRuneShopPerk("tap") === null && Sys.runeShopLevel("tap") === 0);
+  s.loot.runes = 100;
+  const tapCost = Sys.runeShopCost("tap");
+  const rb = Sys.buyRuneShopPerk("tap");
+  ok("buying Rune Edge costs runes and raises the level", !!rb && rb.level === 1 && rb.cost === tapCost && s.loot.runes === 100 - tapCost && Sys.runeShopLevel("tap") === 1);
+  ok("Rune Edge raises tap damage by 5%", Math.abs(Sys.recompute().tapDmg - baseD.tapDmg * 1.05) < 0.001);
+  ok("next Rune Edge level costs more", Sys.runeShopCost("tap") === Math.ceil(CONFIG.RUNE_SHOP_BASE_RUNES * CONFIG.RUNE_SHOP_COST_GROWTH));
+  s.loot.runes = 100;
+  const gb = Sys.buyRuneShopPerk("gold");
+  ok("buying Rune Greed raises gold find by 4%", !!gb && Math.abs(Sys.recompute().goldMult - baseD.goldMult * 1.04) < 0.001);
+  ok("Rune Rest extends the away cap by 15 minutes", Sys.buyRuneShopPerk("offline") !== null && Math.abs(Sys.offlineCapHours() - (CONFIG.OFFLINE_CAP_HOURS + CONFIG.RUNE_SHOP_OFFLINE_MIN / 60)) < 0.001);
+  s.runeShop.tap = DATA.RUNE_SHOP_BY_ID.tap.cap; s.loot.runes = 1e6;
+  ok("a maxed Rune Shop perk cannot be bought again", Sys.runeShopCost("tap") === null && Sys.buyRuneShopPerk("tap") === null && Sys.runeShopLevel("tap") === DATA.RUNE_SHOP_BY_ID.tap.cap);
+  // Challenge isolation.
+  Sys.init(Sys.startChallenge(State.weekKey()));
+  const chBase = Sys.recompute();
+  G.state.runeShop = { tap: 10, gold: 10, offline: 10 };
+  Sys.recompute();
+  ok("Rune Shop perks are off inside a Weekly Challenge run", Sys.buyRuneShopPerk("tap") === null && Math.abs(Sys.recompute().tapDmg - chBase.tapDmg) < 0.001 && Math.abs(G.derived.goldMult - chBase.goldMult) < 0.001 && Math.abs(Sys.offlineCapHours() - CONFIG.OFFLINE_CAP_HOURS) < 0.001);
+  State.wipe();
+
+  // --- Gear loadouts ---
+  s = State.defaults(); s.level = 20; Sys.init(s);
+  const w1 = Sys.genItem(0, {}); w1.slot = "weapon"; w1.uid = 901;
+  const w2 = Sys.genItem(0, {}); w2.slot = "weapon"; w2.uid = 902;
+  const h1 = Sys.genItem(0, {}); h1.slot = "helm"; h1.uid = 903;
+  [w1, w2, h1].forEach(function (it) { s.loot.inventory.push(it); });
+  ok("empty loadouts cannot be saved or equipped", Sys.saveLoadout("raid") === null && Sys.useLoadout("raid") === null && Sys.saveLoadout("nope") === null && Sys.useLoadout("nope") === null);
+  Sys.equipItem(w1.uid); Sys.equipItem(h1.uid);
+  const sv = Sys.saveLoadout("raid");
+  ok("saving a loadout stores equipped item ids", !!sv && sv.count === 2 && s.loadouts[0].items.weapon === 901 && s.loadouts[0].items.helm === 903 && s.loadouts[0].items.armor === undefined);
+  Sys.equipItem(w2.uid);
+  ok("new gear can be equipped after saving", s.loot.equipped.weapon.uid === 902);
+  const countItems = function () { return s.loot.inventory.length + Object.keys(s.loot.equipped).filter(function (k) { return s.loot.equipped[k]; }).length; };
+  const beforeUse = countItems();
+  const useR = Sys.useLoadout("raid");
+  const afterUse = countItems();
+  ok("using a loadout swaps the saved items back in", !!useR && useR.equipped === 2 && useR.missing === 0 && s.loot.equipped.weapon.uid === 901 && s.loot.equipped.helm.uid === 903 && s.loot.equipped.armor === null && s.loot.equipped.relic === null);
+  ok("a loadout switch keeps every item", afterUse === beforeUse && s.loot.inventory.some(function (it) { return it.uid === 902; }));
+  s.loadouts[0].items.armor = 777;
+  const use2 = Sys.useLoadout("raid");
+  ok("a sold saved item is skipped without breaking the switch", !!use2 && use2.missing === 1 && use2.equipped === 2 && s.loot.equipped.weapon.uid === 901);
+  // Heal and migration checks.
+  const hj = State.heal({ meta: { saveVersion: State.SAVE_VERSION }, runeShop: { tap: -3, gold: 99, offline: "x", bogus: 5 }, loadouts: [{ id: "raid", items: { weapon: 5, helm: "bad", nope: 3 } }], seasonPass: { key: "s1", xp: -4, claimed: [1, 1, 99, "x"], titleEarned: 1, weeklyWeek: 7 } });
+  ok("junk Rune Shop, loadout and Season data heals safely", hj.runeShop.tap === 0 && hj.runeShop.gold === DATA.RUNE_SHOP_BY_ID.gold.cap && hj.runeShop.offline === 0 && !("bogus" in hj.runeShop) && hj.loadouts[0].items.weapon === 5 && hj.loadouts[0].items.helm === undefined && hj.loadouts[0].items.nope === undefined && hj.loadouts[1].id === "gold" && hj.seasonPass.xp === 0 && hj.seasonPass.claimed.join(",") === "1" && hj.seasonPass.titleEarned === true && hj.seasonPass.weeklyWeek === "");
+  const v8 = State.heal({ meta: { saveVersion: 8 } });
+  ok("v8 saves migrate with empty Rune Shop, loadouts and Season Pass", v8.meta.saveVersion === State.SAVE_VERSION && DATA.RUNE_SHOP.every(function (p) { return v8.runeShop[p.id] === 0; }) && v8.loadouts.length === 2 && Object.keys(v8.loadouts[0].items).length === 0 && v8.seasonPass.xp === 0 && v8.seasonPass.claimed.length === 0 && v8.seasonPass.titleEarned === false);
+  // Merge safety.
+  const mA = State.defaults(); mA.runeShop = { tap: 4, gold: 1 }; mA.loadouts[0].items = { weapon: 11 }; mA.seasonPass = { key: "s2", xp: 50, claimed: [1, 2], titleEarned: false, weeklyWeek: "2027-01-04" };
+  const mB = State.defaults(); mB.runeShop = { tap: 2, gold: 6 }; mB.loadouts[1].items = { helm: 22 }; mB.seasonPass = { key: "s2", xp: 80, claimed: [2, 3], titleEarned: true, weeklyWeek: "" };
+  const mm = State.mergePurchases(mA, mB);
+  ok("merge keeps the higher Rune Shop levels", mm.runeShop.tap === 4 && mm.runeShop.gold === 6 && mm.runeShop.offline === 0);
+  ok("merge keeps saved loadout sets", mm.loadouts[0].items.weapon === 11 && mm.loadouts[1].items.helm === 22);
+  ok("merge keeps Season points, claims and the earned title", mm.seasonPass.key === "s2" && mm.seasonPass.xp === 80 && mm.seasonPass.claimed.slice().sort().join(",") === "1,2,3" && mm.seasonPass.titleEarned === true);
+  const oldSeason = State.defaults(); oldSeason.seasonPass = { key: "s1", xp: 300, claimed: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], titleEarned: true, weeklyWeek: "w" };
+  const newSeason = State.defaults(); newSeason.seasonPass = { key: "s2", xp: 10, claimed: [], titleEarned: false, weeklyWeek: "" };
+  const sm = State.mergePurchases(oldSeason, newSeason);
+  ok("merge across seasons keeps the newer season and the earned title", sm.seasonPass.key === "s2" && sm.seasonPass.xp === 10 && sm.seasonPass.claimed.length === 0 && sm.seasonPass.titleEarned === true);
+  const cK = State.defaults(); cK.runeShop = { tap: 1 }; cK.seasonPass = { key: "s9", xp: 7, claimed: [], titleEarned: false, weeklyWeek: "" };
+  Cloud.mergeCollection(cK, { runeShop: { tap: 3, gold: 2 }, seasonPass: { key: "s9", xp: 20, claimed: [1], titleEarned: false, weeklyWeek: "" } });
+  ok("cloud upload keeps Rune Shop and Season progress", cK.runeShop.tap === 3 && cK.runeShop.gold === 2 && cK.seasonPass.xp === 20 && cK.seasonPass.claimed.indexOf(1) >= 0);
+  Sys.init(Sys.startChallenge(State.weekKey()));
+  ok("gear loadouts are off inside a Weekly Challenge run", Sys.saveLoadout("raid") === null && Sys.useLoadout("raid") === null);
+  State.wipe();
+
+  // --- Season Pass ---
+  s = State.defaults(); s.level = 20; s.region = 1; Sys.init(s);
+  const st0 = Date.UTC(2027, 0, 15, 12, 0, 0);
+  const sk = Sys.seasonKey(st0);
+  const ss0 = Sys.seasonStatus(st0);
+  ok("Season Pass starts at 0 points with 10 locked tiers", ss0.key === sk && ss0.xp === 0 && ss0.tiers.length === 10 && ss0.ready === 0 && ss0.tiers.every(function (t) { return !t.unlocked && !t.claimed; }) && ss0.daysLeft >= 1 && ss0.daysLeft <= CONFIG.SEASON_LENGTH_DAYS);
+  ok("a locked Season tier cannot be claimed and bad point adds do nothing", Sys.claimSeasonTier(1, st0) === null && Sys.seasonAdd(0, st0) === 0 && Sys.seasonAdd(-5, st0) === 0 && Sys.seasonStatus(st0).xp === 0);
+  const need1 = DATA.SEASON_TIERS[0].points;
+  ok("Season points unlock the first tier", Sys.seasonAdd(need1, st0) === need1 && Sys.seasonStatus(st0).tiers[0].ready === true);
+  const gold0 = s.gold, earned0 = s.totals.goldEarned;
+  const rwT1 = Sys.seasonTierReward(1, s);
+  const r1 = Sys.claimSeasonTier(1, st0);
+  ok("claiming Season tier 1 pays its gold", !!r1 && r1.gold === rwT1.gold && r1.gold > 0 && s.gold === gold0 + rwT1.gold && s.totals.goldEarned === earned0 + rwT1.gold);
+  ok("a Season tier pays only once", Sys.claimSeasonTier(1, st0) === null && Sys.seasonStatus(st0).tiers[0].claimed === true);
+  Sys.seasonAdd(1000, st0);
+  ok("Season points cap at the last tier", Sys.seasonStatus(st0).xp === DATA.SEASON_TIERS[9].points);
+  for (let t = 2; t <= 10; t++) Sys.claimSeasonTier(t, st0);
+  ok("claiming the last Season tier unlocks the Season Champion title", Sys.seasonStatus(st0).tiers[9].claimed === true && s.seasonPass.titleEarned === true && Sys.titleUnlocked("seasonchamp") === true && Sys.equipTitle("seasonchamp") === true && Sys.currentTitle().id === "seasonchamp");
+  const nextT = st0 + CONFIG.SEASON_LENGTH_DAYS * 86400000;
+  const ns = Sys.seasonStatus(nextT);
+  ok("a new 30-day season resets points and claims but keeps the title", ns.key !== sk && ns.xp === 0 && ns.tiers.every(function (t) { return !t.claimed; }) && Sys.titleUnlocked("seasonchamp") === true);
+  ok("the first Weekly Challenge result each week pays Season points", Sys.claimSeasonWeekly("2027-01-04", nextT) === CONFIG.SEASON_POINTS_WEEKLY_CHALLENGE && Sys.claimSeasonWeekly("2027-01-04", nextT) === 0 && Sys.claimSeasonWeekly("2027-01-11", nextT) === CONFIG.SEASON_POINTS_WEEKLY_CHALLENGE);
+  // Daily quest and Daily Raid Chest hooks.
+  State.wipe();
+  s = State.defaults(); s.level = 30; Sys.init(s);
+  Sys.dailyRollover();
+  const q0 = s.dailies.quests[0]; q0.progress = q0.goal;
+  const xpA = Sys.ensureSeason().xp;
+  Sys.claimDaily(0);
+  ok("claiming a daily quest adds Season points", Sys.ensureSeason().xp === xpA + CONFIG.SEASON_POINTS_DAILY_QUEST);
+  s.dailyChest = { day: Sys.todayKey(), cleared: CONFIG.DAILY_CHEST_GOAL, claimed: false, streak: 0, streakDay: "" };
+  const xpB = Sys.ensureSeason().xp;
+  const chestNow = Date.now();
+  const xpKey = Sys.seasonKey(chestNow);
+  const chestSeason = s.seasonPass.key === xpKey ? Sys.ensureSeason(chestNow).xp : 0;
+  Sys.claimRaidChest(chestNow);
+  ok("claiming the Daily Raid Chest adds Season points", Sys.ensureSeason(chestNow).xp === chestSeason + CONFIG.SEASON_POINTS_DAILY_CHEST);
+  // Challenge isolation.
+  Sys.init(Sys.startChallenge(State.weekKey()));
+  ok("Season Pass progress is off inside a Weekly Challenge run", Sys.seasonAdd(10) === 0 && Sys.claimSeasonTier(1) === null && Sys.claimSeasonWeekly("2027-01-04") === 0 && Sys.seasonStatus().challenge === true && Sys.seasonStatus().tiers.length === 0);
+  State.wipe();
+  Sys.init(State.defaults());
+})();
+
+console.log("\n== Friends list and guild longship ==");
+(function () {
+  // --- State shape, migration, heal, merge ---
+  State.wipe();
+  let s = State.defaults(); s.level = 20; s.region = 1; Sys.init(s);
+  ok("fresh save has no friends and no guild", Array.isArray(s.friends) && s.friends.length === 0 && s.guild && s.guild.code === "" && s.guild.cleared === 0);
+  const v9 = State.heal({ meta: { saveVersion: 9 } });
+  ok("v9 saves migrate with empty friends and guild", v9.meta.saveVersion === State.SAVE_VERSION && Array.isArray(v9.friends) && v9.friends.length === 0 && v9.guild && v9.guild.code === "" && v9.guild.claimedWeek === "");
+  const junkFr = State.heal({ meta: { saveVersion: State.SAVE_VERSION }, friends: [{ uid: "u1", name: "Raider AAAA", region: -5, level: 0, at: "x" }, { uid: "u1", name: "Dup" }, { uid: "", name: "Bad" }, null], guild: { code: "GULD-2345-ABCD-6789", cleared: -3, name: 4 } });
+  ok("junk friends and guild heal safely", junkFr.friends.length === 1 && junkFr.friends[0].uid === "u1" && junkFr.friends[0].region === 0 && junkFr.friends[0].level === 1 && junkFr.friends[0].at === 0 && junkFr.guild.code === "GULD-2345-ABCD-6789" && junkFr.guild.cleared === 0 && junkFr.guild.name === "");
+  // --- Friends list ---
+  const nF = Sys.setFriends([{ uid: "f1", name: "Raider ONE1", region: 3, level: 9, at: 100 }, { uid: "f1", name: "Dup" }, { uid: "f2", name: "Raider TWO2", region: 1, level: 4, at: 200 }, { uid: "", name: "x" }, { uid: "f3", name: "<b>Bad</b>", region: "x", level: -1 }]);
+  ok("friends are stored, deduped and cleaned", nF === 3 && s.friends.length === 3 && s.friends[0].uid === "f1" && s.friends[0].name === "Raider ONE1" && s.friends[2].region === 0 && s.friends[2].level === 1);
+  const fa = State.defaults(); fa.friends = [{ uid: "f1", name: "Old", region: 1, level: 2, at: 100 }];
+  const fb = State.defaults(); fb.friends = [{ uid: "f1", name: "New", region: 5, level: 7, at: 300 }, { uid: "f2", name: "Pal", region: 2, level: 3, at: 50 }];
+  fb.guild = { code: "GULD-2345-ABCD-6789", name: "Longship 6789", week: "2027-01-04", cleared: 9, claimedWeek: "" };
+  const fm = State.mergePurchases(fa, fb);
+  const f1 = fm.friends.find(function (x) { return x.uid === "f1"; });
+  ok("merge unions friends and keeps the newer profile", fm.friends.length === 2 && f1.name === "New" && f1.region === 5 && fm.guild.code === "GULD-2345-ABCD-6789" && fm.guild.cleared === 9);
+  const gm = State.defaults(); gm.friends = fb.friends; gm.guild = { code: "GULD-2345-ABCD-6789", name: "Longship 6789", week: "2027-01-04", cleared: 12, claimedWeek: "" };
+  Cloud.mergeCollection(gm, { friends: [], guild: { code: "GULD-2345-ABCD-6789", name: "x", week: "2027-01-04", cleared: 4, claimedWeek: "" } });
+  ok("cloud upload keeps friends and the higher guild clears for the same week", gm.friends.length === 2 && gm.guild.cleared === 12);
+  // --- Guild longship ---
+  const nowG = Date.now();
+  const nextWeek = nowG + 7 * 24 * 3600 * 1000;
+  ok("guild code validation rejects bad codes", Sys.joinGuild("abc", "Bad") === null && s.guild.code === "");
+  const jg = Sys.joinGuild("guld-2345-abcd-6789", "Longship 6789");
+  ok("joining a Longship stores code, name and week", !!jg && jg.code === "GULD-2345-ABCD-6789" && jg.name === "Longship 6789" && s.guild.code === "GULD-2345-ABCD-6789" && s.guild.week === State.weekKey(nowG) && s.guild.cleared === 0);
+  const gs0 = Sys.guildStatus(nowG);
+  ok("guild status starts at 0 clears and unclaimed", gs0.active === true && gs0.cleared === 0 && gs0.claimed === false && gs0.goal === CONFIG.GUILD_WEEKLY_GOAL && gs0.week === State.weekKey(nowG));
+  Sys.guildKill(nowG); Sys.guildKill(nowG);
+  ok("village clears count for the guild week", Sys.guildStatus(nowG).cleared === 2);
+  s.region = 1; s.villageIndex = 0; Sys.setVillage(1, 0); G.village.hp = 0; Sys.clearVillage();
+  ok("a real village clear adds one guild clear", s.guild.cleared === 3 && s.guild.week === State.weekKey());
+  ok("a new UTC week resets guild clears to 0", Sys.guildStatus(nextWeek).cleared === 0 && Sys.guildStatus(nextWeek).week === State.weekKey(nextWeek) && s.guild.code === "GULD-2345-ABCD-6789");
+  const goldG0 = s.gold, runesG0 = s.loot.runes, earnedG0 = s.totals.goldEarned;
+  const grw = Sys.guildReward(s);
+  const gc = Sys.claimGuildReward(nextWeek);
+  ok("crew chest pays gold and runes once per week", !!gc && gc.gold === grw.gold && gc.runes === CONFIG.GUILD_REWARD_RUNES && s.gold === goldG0 + grw.gold && s.loot.runes === runesG0 + grw.runes && s.totals.goldEarned === earnedG0 + grw.gold && Sys.guildStatus(nextWeek).claimed === true);
+  ok("crew chest cannot be claimed twice in the same week", Sys.claimGuildReward(nextWeek) === null && s.gold === goldG0 + grw.gold);
+  const weekAfter = nextWeek + 7 * 24 * 3600 * 1000;
+  ok("crew chest is ready again the next week", Sys.guildStatus(weekAfter).claimed === false && Sys.claimGuildReward(weekAfter) !== null);
+  s.guild = { code: "", name: "", week: "", cleared: 0, claimedWeek: "" };
+  Sys.guildKill(nowG);
+  ok("no guild clears are counted without a Longship", s.guild.cleared === 0 && Sys.guildStatus(nowG).active === false && Sys.claimGuildReward(nowG) === null);
+  Sys.joinGuild("GULD-2345-ABCD-6789", "Longship 6789");
+  ok("leaving clears the Longship record", Sys.leaveGuild() === true && s.guild.code === "" && s.guild.cleared === 0);
+  // Cloud helpers exist and use separate document ids.
+  ok("cloud exposes friends and guild calls", typeof Cloud.syncFriends === "function" && typeof Cloud.createGuild === "function" && typeof Cloud.findGuild === "function" && typeof Cloud.syncGuild === "function" && typeof Cloud.claimGuildChest === "function");
+  ok("guild doc id differs from save and invite doc ids", Cloud._guildDocId("GULD-2345-ABCD-6789") !== Cloud._docId("GULD-2345-ABCD-6789") && Cloud._guildDocId("GULD-2345-ABCD-6789") !== Cloud._inviteDocId("GULD-2345-ABCD-6789") && Cloud._guildDocId("GULD-2345-ABCD-6789") === Cloud._guildDocId("guld-2345-abcd-6789"));
+  ok("guild codes that share a prefix get different guild doc ids", Cloud._guildDocId("GULD-2345-ABCD-6789") !== Cloud._guildDocId("GULD-2345-ABCD-6790") && Cloud._guildDocId("GULD-2345-ABCD-6789") !== Cloud._guildDocId("RVAA-2345-ABCD-6789"));
+  ok("guild and raider display names are generated", Cloud._guildName("GULD-2345-ABCD-6789") === "Longship 6789" && Cloud._raiderName("abcdef123456") === "Raider 3456" && Cloud._raiderName("") === "Raider ????");
+  // --- Weekly Challenge isolation ---
+  Sys.init(Sys.startChallenge(State.weekKey()));
+  const chGold = G.state.gold;
+  ok("friends and guild are off inside a Weekly Challenge run", Sys.setFriends([{ uid: "f1", name: "Raider ONE1", region: 1, level: 2, at: 1 }]) === null && Sys.joinGuild("GULD-2345-ABCD-6789", "X") === null && Sys.leaveGuild() === false && Sys.claimGuildReward() === null && Sys.guildStatus().challenge === true && Sys.guildStatus().active === false && G.state.gold === chGold);
+  Sys.guildKill();
+  ok("guild clears do not count in a Weekly Challenge run", G.state.guild.cleared === 0);
+  State.wipe();
+  Sys.init(State.defaults());
+})();
+
+async function runAdFlowChecks() {
+  console.log("\n== Rewarded ads: bridge (mock native plugin) ==");
+  const A = Ads;
+  ok("ad unit ID is empty by default", CONFIG.AD_REWARDED_UNIT_ID === "");
+  ok("daily limit, gem reward and stat cost are set", CONFIG.AD_DAILY_LIMIT > 0 && CONFIG.AD_GEMS_REWARD > 0 && CONFIG.GEM_STAT_COST > 0);
+  delete global.Capacitor;
+  ok("web build has no rewarded ads", A.available() === false && A.configured() === false && A.blockReason() === "not-native" && A.privacyAvailable() === false);
+  const web = await A.watch();
+  ok("web watch reports not-native", web.ok === false && web.reason === "not-native");
+  const webPriv = await A.openPrivacyOptions();
+  ok("web privacy options is hidden and reports not-native", webPriv.ok === false && webPriv.reason === "not-native");
+  const calls = [];
+  const privacyCalls = [];
+  let nextReply = { ok: true, shown: true, rewarded: true };
+  let nextPrivacy = { ok: true, shown: true };
+  const nativeAds = { showRewarded: (o) => { calls.push(o); return Promise.resolve(nextReply); } };
+  global.Capacitor = { isNativePlatform: () => true, Plugins: { RewardedAds: nativeAds } };
+  try {
+    State.wipe();
+    const s = State.defaults(); s.level = 30; s.settings.haptics = false;
+    Sys.init(s);
+    ok("native build is detected", A.available() === true);
+    ok("privacy options stay hidden when the plugin has no privacy method", A.privacyAvailable() === false);
+    nativeAds.showPrivacyOptions = () => { privacyCalls.push(1); return Promise.resolve(nextPrivacy); };
+    ok("unconfigured ad unit blocks watching", A.configured() === false && A.blockReason() === "not-configured");
+    ok("privacy options stay hidden until the ad unit is set", A.privacyAvailable() === false);
+    CONFIG.AD_REWARDED_UNIT_ID = "ca-app-pub-3940256099942544/5224354917";
+    ok("configured ad unit makes the reward ready", A.configured() === true && A.canWatch() === true && A.leftToday() === CONFIG.AD_DAILY_LIMIT);
+    ok("configured ads show the privacy options button", A.privacyAvailable() === true);
+    const p1 = await A.openPrivacyOptions();
+    ok("privacy options opens the Google form", p1.ok === true && p1.shown === true && privacyCalls.length === 1);
+    nextPrivacy = { ok: true, shown: false, notRequired: true };
+    const p2 = await A.openPrivacyOptions();
+    ok("regions that need no consent form report not required", p2.ok === true && p2.notRequired === true && privacyCalls.length === 2);
+    nextPrivacy = { ok: false, reason: "unavailable" };
+    const p3 = await A.openPrivacyOptions();
+    ok("a privacy form failure reports an error", p3.ok === false && p3.reason === "unavailable" && privacyCalls.length === 3);
+    nativeAds.showPrivacyOptions = () => Promise.reject(new Error("boom"));
+    const p4 = await A.openPrivacyOptions();
+    ok("a thrown privacy form call fails soft", p4.ok === false && p4.reason === "error");
+    nativeAds.showPrivacyOptions = () => { privacyCalls.push(1); return Promise.resolve(nextPrivacy); };
+    const res = await A.watch();
+    ok("watching a video pays gems, not a yield boost", res.ok === true && res.granted && res.granted.gems === CONFIG.AD_GEMS_REWARD && calls.length === 1 && calls[0].adUnitId === CONFIG.AD_REWARDED_UNIT_ID && s.gems === CONFIG.AD_GEMS_REWARD && Sys.yieldMult() === 1 && A.leftToday() === CONFIG.AD_DAILY_LIMIT - 1);
+    for (let i = 1; i < CONFIG.AD_DAILY_LIMIT; i++) await A.watch();
+    ok("watching reaches the daily limit", s.gems === CONFIG.AD_GEMS_REWARD * CONFIG.AD_DAILY_LIMIT && A.leftToday() === 0 && A.blockReason() === "daily-limit" && calls.length === CONFIG.AD_DAILY_LIMIT);
+    const over = await A.watch();
+    ok("a video past the daily limit does nothing", over.ok === false && over.reason === "daily-limit" && calls.length === CONFIG.AD_DAILY_LIMIT && s.gems === CONFIG.AD_GEMS_REWARD * CONFIG.AD_DAILY_LIMIT);
+    // Reset today's count for the failure cases; closed or failed videos pay nothing and use no daily video.
+    s.adDaily = { day: "", count: 0 };
+    nextReply = { ok: true, shown: true, rewarded: false, reason: "not-rewarded" };
+    const called0 = calls.length;
+    const closed = await A.watch();
+    ok("a video closed early pays nothing and keeps the daily video", closed.ok === false && calls.length === called0 + 1 && s.gems === CONFIG.AD_GEMS_REWARD * CONFIG.AD_DAILY_LIMIT && A.leftToday() === CONFIG.AD_DAILY_LIMIT);
+    nextReply = { ok: true, shown: false, rewarded: false, reason: "load-failed" };
+    const fail = await A.watch();
+    ok("a failed video load pays nothing", fail.ok === false && fail.reason === "load-failed" && A.leftToday() === CONFIG.AD_DAILY_LIMIT);
+    // Odin's Favor does not block gem videos, and gems do not change yields.
+    s.purchases.yieldsX3Until = Date.now() + 3600 * 1000;
+    nextReply = { ok: true, shown: true, rewarded: true };
+    const paid = await A.watch();
+    ok("Odin's Favor does not block gem videos", paid.ok === true && Sys.yieldMult() === 3 && s.gems === CONFIG.AD_GEMS_REWARD * CONFIG.AD_DAILY_LIMIT + CONFIG.AD_GEMS_REWARD);
+    s.purchases.yieldsX3Until = 0;
+    // Weekly Challenge runs block gem videos and gem spending.
+    const ch = Sys.startChallenge(State.weekKey());
+    Sys.init(ch);
+    const chWatch = await A.watch();
+    ok("gem videos are off in a Weekly Challenge run", A.canWatch() === false && A.blockReason() === "challenge" && chWatch.ok === false && chWatch.reason === "challenge" && Sys.buyStatPoint() === false);
+  } finally {
+    CONFIG.AD_REWARDED_UNIT_ID = "";
+    delete global.Capacitor;
+    State.wipe();
+    Sys.init(State.defaults());
+  }
+}
+
+async function runLeaderboardFlowChecks() {
+  console.log("\n== Play Games leaderboard bridge ==");
+  const LB = Leaderboard;
+  const wkRes = { highestRegion: 2, villageIndex: 4, level: 12 };
+  ok("weekly score matches the score code order", LB.weeklyScore(wkRes) === State.challengeScoreOf(wkRes));
+  const fake = { highestRegion: 5, villageIndex: 0, level: 1 };
+  ok("all-time score uses the main saga depth", LB.allTimeScore(fake) === State.challengeScoreOf(fake));
+  // Web build: no native plugin, every call fails soft.
+  delete global.Capacitor;
+  ok("web build has no leaderboards", LB.available() === false && LB.nativeBoard("weekly") === false);
+  const webSubmit = await LB.submitWeekly(wkRes);
+  ok("web submit reports not-native", webSubmit.ok === false && webSubmit.reason === "not-native");
+  const webShow = await LB.show("weekly");
+  ok("web show reports not-native", webShow.ok === false && webShow.reason === "not-native");
+  ok("reason text explains the web build", LB.reasonText("not-native").indexOf("Google Play app") >= 0);
+  // Native plugin, but no leaderboard IDs configured yet.
+  const calls = [];
+  global.Capacitor = { isNativePlatform: () => true, Plugins: { PlayGames: {
+    submitScore: (o) => { calls.push(["submit", o]); return Promise.resolve({ ok: true }); },
+    showLeaderboard: (o) => { calls.push(["show", o]); return Promise.resolve({ ok: true }); },
+    status: () => Promise.resolve({ ok: true, authenticated: true }),
+    signIn: () => Promise.resolve({ ok: true, authenticated: true }),
+  } } };
+  ok("native build is detected", LB.available() === true);
+  const unconf = await LB.submitWeekly(wkRes);
+  ok("unconfigured board is not submitted", unconf.ok === false && unconf.reason === "not-configured" && calls.length === 0);
+  CONFIG.PGS_LEADERBOARD_WEEKLY_ID = "CgkIweekly";
+  CONFIG.PGS_LEADERBOARD_ALLTIME_ID = "CgkIalltime";
+  try {
+    const posted = await LB.submitWeekly(wkRes);
+    ok("weekly score is posted to Play Games", posted.ok === true && calls.length === 1 && calls[0][0] === "submit" && calls[0][1].leaderboardId === "CgkIweekly" && calls[0][1].score === State.challengeScoreOf(wkRes));
+    const again = await LB.submitWeekly(wkRes);
+    ok("same score is not posted twice", again.ok === true && again.skipped === true && calls.length === 1);
+    const deeper = await LB.submitWeekly({ highestRegion: 3, villageIndex: 0, level: 1 });
+    ok("a deeper score is posted", deeper.ok === true && calls.length === 2);
+    const at = await LB.submitAllTime(fake);
+    ok("all-time score is posted to its own board", at.ok === true && calls.length === 3 && calls[2][1].leaderboardId === "CgkIalltime" && calls[2][1].score === State.challengeScoreOf(fake));
+    const shown = await LB.show("weekly");
+    ok("show opens the weekly board", shown.ok === true && calls.length === 4 && calls[3][0] === "show" && calls[3][1].leaderboardId === "CgkIweekly" && calls[3][1].board === "weekly");
+    const signedIn = await LB.signIn();
+    ok("sign-in reports the authenticated state", signedIn.authenticated === true && LB.authenticated() === true);
+  } finally {
+    CONFIG.PGS_LEADERBOARD_WEEKLY_ID = "";
+    CONFIG.PGS_LEADERBOARD_ALLTIME_ID = "";
+    delete global.Capacitor;
+  }
+}
+
+runAdFlowChecks().catch(function (e) {
+  fail++;
+  console.log("  ✗ FAIL: ad flow checks threw: " + ((e && e.stack) || e));
+}).then(runLeaderboardFlowChecks).catch(function (e) {
+  fail++;
+  console.log("  ✗ FAIL: leaderboard flow checks threw: " + ((e && e.stack) || e));
+}).then(runShopFlowChecks).catch(function (e) {
   fail++;
   console.log("  ✗ FAIL: shop flow checks threw: " + ((e && e.stack) || e));
+}).then(function () {
+  console.log("\n== Level unlocks ==");
+  const track = DATA.UNLOCK_TRACK || [];
+  const levels = track.map(function (u) { return u.level; });
+  ok("unlock track has 7 steps in ascending level order", track.length === 7 && levels.join(",") === "2,3,4,5,6,8,10");
+  ok("every unlock id has a lookup entry", track.every(function (u) { return DATA.UNLOCK_BY_ID[u.id] === u; }));
+  function freshAt(lv) {
+    const s = State.defaults(); s.level = lv; s.settings.haptics = false;
+    Sys.init(s);
+    return s;
+  }
+  const now = Date.UTC(2026, 5, 10, 12, 0, 0);
+  let s = freshAt(1);
+  ok("level 1 starts with no optional unlocks", Sys.playerLevel(s) === 1 && Sys.unlocked("chest") === false && Sys.unlocked("guild") === false);
+  ok("next unlock at level 1 is the chest", Sys.nextUnlock().id === "chest");
+  ok("unlock list marks all locked at level 1", Sys.unlockList(s).length === 7 && Sys.unlockList(s).every(function (u) { return !u.unlocked; }));
+  // Daily Raid Chest opens at level 2.
+  Sys.raidChestKill(now);
+  ok("locked chest does not count clears", Sys.raidChestStatus(now).cleared === 0 && Sys.raidChestStatus(now).locked === true && Sys.raidChestStatus(now).ready === false);
+  ok("locked chest cannot be claimed", Sys.claimRaidChest(now) === null);
+  s = freshAt(2);
+  ok("chest opens at level 2", Sys.unlocked("chest") === true && Sys.nextUnlock().id === "bounty");
+  Sys.raidChestKill(now); Sys.raidChestKill(now); Sys.raidChestKill(now);
+  const chestNow = Sys.raidChestStatus(now);
+  ok("unlocked chest fills and claims", chestNow.cleared === 3 && chestNow.ready === true && !!Sys.claimRaidChest(now));
+  // Boss Bounty opens at level 3.
+  s = freshAt(2);
+  ok("bounty locked at level 2", Sys.bossBountyReady(now) === false && Sys.bountyStatus(now).locked === true && Sys.claimBossBounty(now) === false);
+  s = freshAt(3);
+  ok("bounty opens at level 3", Sys.unlocked("bounty") === true && Sys.bossBountyReady(now) === true && Sys.claimBossBounty(now) === true);
+  // Rune Shop opens at level 4; perks stored early have no effect.
+  s = freshAt(3); s.loot.runes = 1000; s.runeShop = {};
+  Sys.recompute();
+  const tapBase = Sys.recompute().tapDmg;
+  ok("rune shop locked at level 3", Sys.buyRuneShopPerk("tap") === null);
+  s.runeShop = { tap: 5 };
+  ok("locked rune shop perks give no bonus", Sys.recompute().tapDmg === tapBase);
+  s = freshAt(4); s.loot.runes = 1000; s.runeShop = {};
+  const tapBase4 = Sys.recompute().tapDmg;
+  const bought = Sys.buyRuneShopPerk("tap");
+  ok("rune shop opens at level 4", Sys.unlocked("runeshop") === true && !!bought && s.runeShop.tap === 1 && Sys.recompute().tapDmg > tapBase4);
+  // Friends list opens at level 5.
+  s = freshAt(4);
+  ok("friends locked at level 4", Sys.unlocked("friends") === false && Sys.setFriends([{ uid: "u1", name: "Pal" }]) === null);
+  s = freshAt(5);
+  ok("friends open at level 5", Sys.unlocked("friends") === true && Sys.setFriends([{ uid: "u1", name: "Pal" }]) === 1 && s.friends.length === 1);
+  // Gear Loadouts open at level 6.
+  function giveWeapon(st) {
+    st.loot.equipped.weapon = { uid: 77, slot: "weapon", rarity: 1, level: 1, region: 0, affixes: [], name: "Axe", locked: false };
+  }
+  s = freshAt(5); giveWeapon(s);
+  ok("loadouts locked at level 5", Sys.unlocked("loadouts") === false && Sys.saveLoadout("raid") === null && Sys.useLoadout("raid") === null);
+  s = freshAt(6); giveWeapon(s);
+  ok("loadouts open at level 6", Sys.unlocked("loadouts") === true && !!Sys.saveLoadout("raid") && s.loadouts[0].items.weapon === 77);
+  // Season Pass opens at level 8.
+  s = freshAt(7);
+  ok("season locked at level 7", Sys.unlocked("season") === false && Sys.seasonAdd(50) === 0 && Sys.seasonStatus(now).locked === true && Sys.seasonStatus(now).unlockLevel === 8 && Sys.claimSeasonTier(1, now) === null && Sys.claimSeasonWeekly("2026-06-08", now) === 0);
+  s = freshAt(8);
+  ok("season opens at level 8", Sys.unlocked("season") === true && Sys.seasonAdd(50, now) > 0 && Sys.seasonStatus(now).locked !== true && Sys.claimSeasonWeekly("2026-06-08", now) > 0);
+  // Guild Longship opens at level 10.
+  s = freshAt(9);
+  ok("guild locked at level 9", Sys.unlocked("guild") === false && Sys.joinGuild("GULD-2345-ABCD-6789") === null);
+  s.guild = { code: "GULD-2345-ABCD-6789", name: "Longship 6789", week: State.weekKey(now), cleared: 0, claimedWeek: "" };
+  Sys.guildKill(now);
+  ok("locked guild does not count clears", s.guild.cleared === 0 && Sys.guildStatus(now).locked === true && Sys.guildStatus(now).active === false && Sys.claimGuildReward(now) === null);
+  s = freshAt(10);
+  const joined = Sys.joinGuild("GULD-2345-ABCD-6789");
+  Sys.guildKill(now);
+  const gs10 = Sys.guildStatus(now);
+  const claimByWeek = Sys.claimGuildReward(State.weekKey(now));
+  ok("guild opens at level 10", Sys.unlocked("guild") === true && !!joined && gs10.active === true && gs10.cleared === 1);
+  ok("guild reward pays for the exact week asked", !!claimByWeek && claimByWeek.week === State.weekKey(now) && Sys.claimGuildReward(State.weekKey(now)) === null);
+  ok("no further unlocks after the last step", Sys.nextUnlock() === null && Sys.unlockList(s).every(function (u) { return u.unlocked; }));
+  // Best level is kept through Set Sail / Valhalla resets and save merges.
+  s = freshAt(15);
+  ok("best level tracks level ups", s.meta.bestLevel === 15);
+  s.level = 1;
+  ok("prestige reset keeps unlocks open", Sys.playerLevel(s) === 15 && Sys.unlocked("guild", s) === true);
+  const oldSave = State.heal({ meta: { saveVersion: 10 }, level: 12 });
+  ok("old save migration 10 -> 11 records best level", oldSave.meta.saveVersion === 11 && oldSave.meta.bestLevel === 12);
+  const resetSave = State.heal({ meta: { saveVersion: 11, bestLevel: 15 }, level: 1 });
+  ok("heal keeps a saved best level above the current level", resetSave.meta.bestLevel === 15 && resetSave.level === 1);
+  const cur = State.defaults(); cur.level = 3; cur.meta.bestLevel = 4;
+  const inc = State.defaults(); inc.level = 12; inc.meta.bestLevel = 12;
+  ok("save merge keeps the higher best level", State.mergePurchases(cur, inc).meta.bestLevel === 12);
+  const cur2 = State.defaults(); cur2.level = 1; cur2.meta.bestLevel = 15;
+  const inc2 = State.defaults(); inc2.level = 2; inc2.meta.bestLevel = 2;
+  ok("save merge never lowers the best level", State.mergePurchases(cur2, inc2).meta.bestLevel === 15);
 }).then(function () {
   console.log("\n========================================");
   console.log("RESULT: " + pass + " passed, " + fail + " failed");

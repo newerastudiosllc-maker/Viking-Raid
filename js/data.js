@@ -445,7 +445,7 @@
         progress: (s) => { const u = (s && s.units) || {}; return (Roster.count(u.berserker) + Roster.count(u.archer) + Roster.count(u.shieldmaiden)) >= 1 ? 1 : 0; } },
       { id: "sail", icon: "🌀", title: "Set Sail", text: "Conquer Region 3, then Set Sail to earn Saga Shards and permanent boons. This chapter reveals Valhalla.", goal: "Prestige once", reward: { runes: 12 },
         check: (s) => ((s.saga && s.saga.totalEarned) || 0) > 0, progress: (s) => Math.min(1, (s.highestRegion || 0) / CONFIG.SAGA_MIN_REGION) },
-      { id: "weekly", icon: "🏁", title: "Weekly Saga", text: "The Weekly Saga Challenge gives everyone the same start. Finish a run, then paste a friend's score code to race them.", goal: "Play a Weekly Challenge run", reward: { shards: 2 },
+      { id: "weekly", icon: "🏁", title: "Weekly Saga", text: "The Weekly Saga Challenge gives everyone the same start. Finish a run, then paste a friend's score code to race them. Share your score once a week for a small reward.", goal: "Play a Weekly Challenge run", reward: { shards: 2 },
         check: (s) => (s.totals.challenges || 0) >= 1, progress: (s) => Math.min(1, s.totals.challenges || 0) },
     ],
 
@@ -561,12 +561,95 @@
       { id: "hoardkeeper", name: "Hoard-Keeper", check: (s) => (s.totals.caches || 0) >= 25 },
       { id: "sagabound", name: "Saga-Bound", check: (s) => (s.totals.challenges || 0) >= 1 },
       { id: "legend", name: "Living Legend", check: (s) => (s.level || 1) >= 50 },
+      { id: "relics", name: "Relic Hunter", check: (s) => (s.collectionRewards || []).indexOf("relics_3") >= 0 },
+      { id: "keeper", name: "Keeper of Relics", check: (s) => (s.collectionRewards || []).indexOf("relics_all") >= 0 },
+      { id: "reaver", name: "Jarl Reaver", check: (s) => (s.collectionRewards || []).indexOf("jarls_5") >= 0 },
+      { id: "cursebreaker", name: "Curse-Breaker", check: (s) => (s.collectionRewards || []).indexOf("mods_all") >= 0 },
+      { id: "seasonchamp", name: "Season Champion", check: (s) => !!(s.seasonPass && s.seasonPass.titleEarned) },
     ],
     TITLE_BY_ID: {},
 
+    // --- Hall of Legends collection rewards: one-time claims ------------
+    COLLECTION_REWARDS: [
+      { id: "relics_3", name: "Relic Hunter", icon: "🏺", need: "Find 3 unique relics",
+        check: (s) => Object.keys((s.collection && s.collection.uniques) || {}).length >= 3,
+        reward: { runes: 15, gems: 1 }, title: "relics" },
+      { id: "relics_all", name: "Keeper of Relics", icon: "💠", need: "Find all 10 unique relics",
+        check: (s) => Object.keys((s.collection && s.collection.uniques) || {}).length >= DATA.UNIQUE_RELICS.length,
+        reward: { runes: 40, gems: 3 }, title: "keeper" },
+      { id: "jarls_5", name: "Jarl Reaver", icon: "☠", need: "Slay 5 different Jarls",
+        check: (s) => Object.keys((s.collection && s.collection.jarls) || {}).length >= 5,
+        reward: { runes: 12, gems: 1 }, title: "reaver" },
+      { id: "rarities_all", name: "Master of Rarities", icon: "💎", need: "Discover all 6 item rarities",
+        check: (s) => ((s.collection && s.collection.rarity) || []).filter(function (n) { return n > 0; }).length >= 6,
+        reward: { runes: 20, gems: 1 } },
+      { id: "mods_all", name: "Curse-Breaker", icon: "⚜️", need: "Break every village curse",
+        check: (s) => {
+          const c = (s.collection && s.collection.mods) || {};
+          return DATA.MODIFIERS.filter(function (m) { return m.id !== "none"; }).every(function (m) { return (c[m.id] || 0) > 0; });
+        },
+        reward: { runes: 20, gems: 2 }, title: "cursebreaker" },
+    ],
+    COLLECTION_REWARD_BY_ID: {},
+
+    // --- Rune Shop: permanent perks bought with runes -------------------
+    RUNE_SHOP: [
+      { id: "tap",     name: "Rune Edge",  icon: "🪓", desc: "+5% tap damage per level.",        cap: 20 },
+      { id: "gold",    name: "Rune Greed", icon: "🪙", desc: "+4% gold from raids per level.",    cap: 20 },
+      { id: "offline", name: "Rune Rest",  icon: "⏳", desc: "+15 minutes of away cap per level.", cap: 16 },
+    ],
+    RUNE_SHOP_BY_ID: {},
+
+    // --- Level unlocks: features open in this order as the player levels ---
+    // Uses the best level ever reached, so Set Sail and Valhalla never lock
+    // a feature again. The Weekly Challenge runs at level 1, so all are off.
+    UNLOCK_TRACK: [
+      { id: "chest", level: 2, icon: "🪙", name: "Daily Raid Chest", where: "Daily Quests", desc: "Clear 3 villages each day to fill and claim a chest." },
+      { id: "bounty", level: 3, icon: "🎯", name: "Boss Bounty", where: "Daily Quests", desc: "The first boss lair each day pays double runes." },
+      { id: "runeshop", level: 4, icon: "🔮", name: "Rune Shop", where: "Hoard tab", desc: "Spend runes on permanent perks." },
+      { id: "friends", level: 5, icon: "🛡️", name: "Friends List", where: "Settings", desc: "See friends from invite codes and their deepest region." },
+      { id: "loadouts", level: 6, icon: "🎒", name: "Gear Loadouts", where: "Hoard tab", desc: "Save and switch two gear sets." },
+      { id: "season", level: 8, icon: "🏅", name: "Season Pass", where: "Saga tab", desc: "Free 30-day track of rewards." },
+      { id: "guild", level: 10, icon: "⛵", name: "Guild Longship", where: "Settings", desc: "Share a weekly goal and chest with a small crew." },
+    ],
+    UNLOCK_BY_ID: {},
+
+    // --- Season Pass: free 30-day track of resources and a title -------
+    SEASON_TIERS: [
+      { tier: 1,  points: 5,   reward: { goldMult: 4 } },
+      { tier: 2,  points: 15,  reward: { runes: 3 } },
+      { tier: 3,  points: 30,  reward: { goldMult: 8 } },
+      { tier: 4,  points: 50,  reward: { runes: 5 } },
+      { tier: 5,  points: 75,  reward: { gems: 1, goldMult: 6 } },
+      { tier: 6,  points: 105, reward: { runes: 8 } },
+      { tier: 7,  points: 140, reward: { goldMult: 12 } },
+      { tier: 8,  points: 180, reward: { runes: 10, gems: 1 } },
+      { tier: 9,  points: 230, reward: { goldMult: 16 } },
+      { tier: 10, points: 300, reward: { runes: 15, gems: 2 }, title: "seasonchamp" },
+    ],
 
     // --- What's New: shown once to returning players after an update ---
     WHATS_NEW: [
+      { icon: "🔒", title: "Safer invites", text: "Invite rules are tighter now. A signed-in player can add only its own entry, the invite owner is set once and cannot be changed, and only the owner can mark friends as paid. Update your Firestore rules to the new /invites block in the README." },
+      { icon: "☁️", title: "Cloud ID fix", text: "Invite codes and Guild Longship codes now each map to their own Firestore document. Before, codes with the same first letters could share one document. Update your Firestore rules if you have not added the friends and guild rules yet. Your save version and progress stay the same." },
+      { icon: "🔓", title: "Level unlocks", text: "Features now open as you level up: Daily Raid Chest (Lv 2), Boss Bounty (Lv 3), Rune Shop (Lv 4), Friends List (Lv 5), Gear Loadouts (Lv 6), Season Pass (Lv 8) and Guild Longship (Lv 10). The Summary tab lists them. Your best level is kept through Set Sail and Valhalla, so unlocked features stay open." },
+      { icon: "🛡", title: "Friends List", text: "Settings now shows your friends. Share invite codes: players who enter your code, or whose code you entered, appear in your Friends list with their deepest region. Needs the Firebase cloud setup." },
+      { icon: "⛵", title: "Guild Longship", text: "Start or join a Guild Longship with a code. Up to 12 raiders share a weekly goal of 50 villages cleared. When the crew fills the goal, each member can claim the shared chest once a week. Needs the Firebase cloud setup." },
+      { icon: "🔮", title: "Rune Shop", text: "Spend runes in the Hoard tab on permanent perks: Rune Edge (tap damage), Rune Greed (gold) and Rune Rest (more away time). Perks stay forever." },
+      { icon: "🎒", title: "Gear Loadouts", text: "Save your equipped gear as Raid Set or Gold Set in the Hoard tab. Tap Equip to switch every slot in one go." },
+      { icon: "🏅", title: "Season Pass", text: "Open the Saga tab for the free 30-day Season Pass. Claim daily quests, the Daily Raid Chest and play the Weekly Challenge to earn points and claim rewards, up to the Season Champion title." },
+      { icon: "🪙", title: "Daily Raid Chest", text: "Clear 3 villages each day to fill the Daily Raid Chest. Open Daily Quests to claim gold and runes. Keep the streak going: every 7th day pays a gem too." },
+      { icon: "🎯", title: "Boss Bounty of the Day", text: "The first boss lair you sack each UTC day pays double runes. Look for the Boss Bounty card in Daily Quests." },
+      { icon: "🎁", title: "Collection Rewards", text: "The Hall of Legends now pays one-time rewards for milestones: unique relics, Jarls slain, rarities found and curses broken. Some pay a title too." },
+      { icon: "🌪️", title: "Weekly Challenge twists", text: "Each Weekly Challenge now has one twist, like Swift Winds or Old Gods' Silence. Everyone gets the same twist for the week." },
+      { icon: "🏆", title: "Boss kill battle card", text: "Sack a boss lair, then open the Summary tab and share a battle card with its name, region, your level and the clear time." },
+      { icon: "🤝", title: "Invite a Friend", text: "Settings → Invite a Friend gives you a personal invite code. A friend enters it once. Both of you get gold and runes. One invite code per device. Invites need the Firebase cloud setup." },
+      { icon: "🔔", title: "Weekly reset reminder", text: "Turn on Reminders in Settings to get a nudge when a new Weekly Challenge is live each Monday. Daily quest, Rune Storm and Away Report reminders are still there." },
+      { icon: "🔗", title: "Share links", text: "Shared score codes and saga summaries now include a link to Viking Raid on Google Play, so friends can jump straight in." },
+      { icon: "🎬", title: "Videos now pay gems", text: "In the Google Play app, tap ⚡ and watch a short video for 💎 gems. Watch up to 3 a day. Spend gems in the Chieftain tab to buy stat points for Strength, Leadership, Vitality or Fortune." },
+      { icon: "🏆", title: "Hall of Champions", text: "The Weekly Challenge window now lists your past weekly bests, newest first, so you can see every score you have carved." },
+      { icon: "📤", title: "Share once a week for a reward", text: "Share your Weekly Challenge score or your saga summary. The first share each week pays 🔮 runes + gold in your main saga." },
+      { icon: "🌍", title: "Play Games leaderboards", text: "In the Google Play app, post your weekly depth and your deepest region to the global Play Games leaderboards. Open them from the Weekly Challenge window." },
       { icon: "⚡", title: "Odin's Favor — 24h ×3 Yields", text: "Tap ⚡ in the top bar. $0.99 gives 24 hours of ×3 gold, XP and runes from raids, caches, chests, duels and offline hauls. Buy again to add 24 more hours. Weekly Challenge runs stay ×1." },
       { icon: "⚔️", title: "Warband rosters", text: "Specialists now come in six rarity tiers. Hires roll their rarity, Train raises power, Rally doubles it for 10 minutes, and specialists can fall in battle." },
       { icon: "🎨", title: "Profile Colors", text: "Settings → Profile Colors changes the colours of your whole game. Pick Black & White at once, and unlock five more palettes by playing." },
@@ -650,6 +733,9 @@
   DATA.GEAR_SETS.forEach((g) => (DATA.GEAR_SET_BY_ID[g.id] = g));
   DATA.SKINS.forEach((k) => (DATA.SKIN_BY_ID[k.id] = k));
   DATA.TITLES.forEach((t) => (DATA.TITLE_BY_ID[t.id] = t));
+  (DATA.COLLECTION_REWARDS || []).forEach((r) => (DATA.COLLECTION_REWARD_BY_ID[r.id] = r));
+  (DATA.RUNE_SHOP || []).forEach((p) => (DATA.RUNE_SHOP_BY_ID[p.id] = p));
+  (DATA.UNLOCK_TRACK || []).forEach((u) => (DATA.UNLOCK_BY_ID[u.id] = u));
   DATA.PALETTES.forEach((p) => (DATA.PALETTE_BY_ID[p.id] = p));
 
   global.DATA = DATA;

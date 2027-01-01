@@ -77,6 +77,7 @@
       equipSlots: $("equipSlots"), itemDetail: $("itemDetail"),
       invList: $("invList"), invCount: $("invCount"), invCap: $("invCap"),
       lootRunes: $("lootRunes"),
+      loadoutRow: $("loadoutRow"), runeShopList: $("runeShopList"), seasonBox: $("seasonBox"),
       ltAutoEquip: $("ltAutoEquip"), ltSalvage: $("ltSalvage"),
       ltAutoToggle: $("ltAutoToggle"), ltAutoState: $("ltAutoState"),
       presetRow: $("presetRow"),
@@ -93,6 +94,7 @@
       weeklyBanner: $("weeklyBanner"), valhallaBox: $("valhallaBox"),
       awayGoalRow: $("awayGoalRow"), awayGoalNote: $("awayGoalNote"),
       hallRival: $("hallRival"), hallUniques: $("hallUniques"), hallUniqueCount: $("hallUniqueCount"),
+      hallRewards: $("hallRewards"), hallRewardCount: $("hallRewardCount"),
       hallSkins: $("hallSkins"), hallSkinCount: $("hallSkinCount"),
       hallTitles: $("hallTitles"), hallTitleCount: $("hallTitleCount"),
       hallChronicle: $("hallChronicle"), hallChronicleCount: $("hallChronicleCount"),
@@ -100,7 +102,7 @@
       boostBanner: $("boostBanner"), boostText: $("boostText"), boostTimer: $("boostTimer"),
       onboarding: $("onboarding"), obIcon: $("obIcon"), obTitle: $("obTitle"),
       obText: $("obText"), obNext: $("obNext"), obSkip: $("obSkip"), obDots: $("obDots"),
-      unspent: $("unspentPts"), statList: $("statList"),
+      unspent: $("unspentPts"), statList: $("statList"), gemBuyBtn: $("gemBuyBtn"),
       derivedStats: $("derivedStats"), abilityInfo: $("abilityInfo"),
       sagaGain: $("sagaGain"), sagaBtn: $("sagaPrestige"),
       sagaTotal: $("sagaTotal"), sagaShards: $("sagaShards"), sagaList: $("sagaList"),
@@ -113,8 +115,12 @@
       modalChallenge: $("modalChallenge"), challengeSummary: $("challengeSummary"),
       challengeStats: $("challengeStats"), challengeCodeBox: $("challengeCodeBox"),
       challengeGo: $("challengeGo"), challengeShare: $("challengeShare"), challengeClose: $("challengeClose"),
+      challengeMutator: $("challengeMutator"),
       challengeRace: $("challengeRace"), rivalCode: $("rivalCode"), rivalSet: $("rivalSet"),
       rivalClear: $("rivalClear"), rivalNote: $("rivalNote"),
+      challengeShareNote: $("challengeShareNote"), challengeBoards: $("challengeBoards"),
+      lbWeekly: $("lbWeekly"), lbAllTime: $("lbAllTime"), lbNote: $("lbNote"), lbSignIn: $("lbSignIn"),
+      challengeChampions: $("challengeChampions"),
     };
 
     // tabs
@@ -131,6 +137,8 @@
         UI.goalGo();
       } else if (b.dataset.sumAct === "share") {
         UI.shareSummary();
+      } else if (b.dataset.sumAct === "boss") {
+        UI.shareBossKill();
       }
     });
 
@@ -166,6 +174,16 @@
     if (el.challengeExit) el.challengeExit.addEventListener("click", function () { UI.exitChallenge(); });
     if (el.rivalSet) el.rivalSet.addEventListener("click", function () { UI.setRivalFromInput(); });
     if (el.rivalClear) el.rivalClear.addEventListener("click", function () { UI.clearRival(); });
+    if (el.lbWeekly) el.lbWeekly.addEventListener("click", function () { if (window.Leaderboard) Leaderboard.show("weekly"); });
+    if (el.lbAllTime) el.lbAllTime.addEventListener("click", function () { if (window.Leaderboard) Leaderboard.show("allTime"); });
+    if (el.lbSignIn) el.lbSignIn.addEventListener("click", function () {
+      if (!window.Leaderboard) return;
+      Leaderboard.signIn().then(function (r) {
+        UI.toast(r && r.authenticated ? "🎮 Signed in to Play Games. Your scores will post." : "Play Games sign-in was not completed.", 3200);
+        Leaderboard.refresh();
+        UI.refreshChallenge();
+      }).catch(function () {});
+    });
     if (el.pathBtn) el.pathBtn.addEventListener("click", function () { UI.showPath(); });
     if (el.pathClose) el.pathClose.addEventListener("click", function () { UI.closeModal("modalPath"); });
 
@@ -179,6 +197,13 @@
     // achievements
     el.achBtn.addEventListener("click", function () { UI.refreshAchievements(); UI.openModal("modalAchievements"); });
     if (el.hallBtn) el.hallBtn.addEventListener("click", function () { UI.showHall(); });
+    if (el.gemBuyBtn) el.gemBuyBtn.onclick = function () {
+      if (Sys.buyStatPoint()) {
+        if (SFX.upgrade) SFX.upgrade();
+        UI.toast("+1 stat point — tap + on any stat to raise it.");
+      } else if (SFX.error) SFX.error();
+      UI.refreshHero();
+    };
     if (el.hallClose) el.hallClose.addEventListener("click", function () { UI.closeModal("modalHall"); });
     if (el.statsBtn) el.statsBtn.addEventListener("click", function () { UI.showStats(); });
     if (el.statsClose) el.statsClose.addEventListener("click", function () { UI.closeModal("modalStats"); });
@@ -276,6 +301,15 @@
       const c = $("cloudCode"); if (c) c.value = Cloud.generateCode();
       UI.toast("New code filled in. Tap Upload to save under it.", 2600);
     });
+    bindClick("inviteCopy", function () { UI.inviteCopy(); });
+    bindClick("inviteShare", function () { UI.inviteShare(); });
+    bindClick("inviteClaim", function () { UI.inviteClaim(); });
+    bindClick("friendsRefresh", function () { UI.refreshFriendsCloud(); });
+    bindClick("guildCreate", function () { UI.guildCreate(); });
+    bindClick("guildJoin", function () { UI.guildJoin(); });
+    bindClick("guildSync", function () { UI.guildSync(); });
+    bindClick("guildClaim", function () { UI.guildClaim(); });
+    bindClick("guildLeave", function () { UI.guildLeave(); });
     $("setExport").addEventListener("click", UI.doExport);
     $("setImport").addEventListener("click", UI.doImport);
     $("setWipe").addEventListener("click", UI.confirmWipe);
@@ -650,6 +684,18 @@
     const s = G.state;
     el.unspent.textContent = s.unspentStatPoints;
     el.unspent.classList.toggle("show", s.unspentStatPoints > 0);
+    // 💎 Gems: buy stat points (off in the Weekly Challenge closed economy).
+    const gemCost = Sys.gemStatCost ? Sys.gemStatCost() : 1;
+    const gems = Number(s.gems) || 0;
+    if (el.gemBuyBtn) {
+      const inCh = !!(G.challengeActive);
+      const canBuy = Sys.canBuyStatPoint ? Sys.canBuyStatPoint() : (gems >= gemCost);
+      el.gemBuyBtn.disabled = !canBuy;
+      el.gemBuyBtn.classList.toggle("ready", canBuy);
+      el.gemBuyBtn.textContent = inCh
+        ? "💎 Gems are off in the Weekly Challenge"
+        : "💎 " + gems + (gems === 1 ? " gem" : " gems") + " · Buy +1 stat point (" + gemCost + " 💎)";
+    }
     el.statList.querySelectorAll(".stat").forEach(function (row) {
       row.querySelector("[data-val]").textContent = s.stats[row.dataset.id] || 0;
       const can = s.unspentStatPoints > 0;
@@ -683,6 +729,7 @@
 
   UI.refreshSaga = function () {
     const s = G.state;
+    if (UI.refreshSeason) UI.refreshSeason();
     if (el.weeklyBanner) el.weeklyBanner.style.display = (Sys.pathRevealed && !Sys.pathRevealed("weekly")) ? "none" : "";
     if (el.pathBtn) el.pathBtn.style.display = G.challengeActive ? "none" : "";
     if (el.valhallaBox) el.valhallaBox.classList.toggle("path-locked", !!(Sys.pathRevealed && !Sys.pathRevealed("valhalla")));
@@ -697,10 +744,15 @@
       const wk = State.weekKey();
       const best = State.challengeBest(wk);
       const saved = State.loadChallenge(wk);
-      el.challengeBannerText.textContent = G.challengeActive
+      let line = G.challengeActive
         ? "Week of " + State.weekLabel(wk) + " — in progress: Region " + (s.highestRegion + 1)
         : (best ? "Week of " + State.weekLabel(wk) + " — your best: Region " + (best.highestRegion + 1) + " · " + best.code
           : (saved ? "Week of " + State.weekLabel(wk) + " — run in progress" : "Week of " + State.weekLabel(wk) + " · Same start for everyone"));
+      if (best && !G.challengeActive && Sys.shareReward) {
+        const rw = Sys.shareReward(s, wk);
+        if (rw && rw.available) line += " · Share it to claim this week's reward";
+      }
+      el.challengeBannerText.textContent = line;
     }
     el.sagaList.querySelectorAll(".saga-upg").forEach(function (card) {
       const id = card.dataset.id;
@@ -736,6 +788,58 @@
         }
       });
     }
+  };
+
+  // Free 30-day Season Pass track shown in the Saga tab.
+  UI.refreshSeason = function () {
+    if (!el.seasonBox) return;
+    const s = G.state;
+    if (!s || !Sys.seasonStatus) return;
+    const ss = Sys.seasonStatus();
+    if (!ss) return;
+    if (ss.challenge) {
+      el.seasonBox.innerHTML = '<div class="daily-bounty done">🏅 <b>Season Pass</b> · Off in the Weekly Challenge.</div>';
+      return;
+    }
+    if (ss.locked) {
+      el.seasonBox.innerHTML = '<div class="daily-bounty done">🔒 <b>Season Pass</b> · Unlocks at level ' + ss.unlockLevel + '.</div>';
+      return;
+    }
+    const tiers = DATA.SEASON_TIERS || [];
+    const maxPts = tiers.length ? tiers[tiers.length - 1].points : 1;
+    const pct = Math.min(100, Math.round((ss.xp / maxPts) * 100));
+    let rows = "";
+    ss.tiers.forEach(function (t) {
+      const rw = t.reward || {};
+      const parts = [];
+      if (rw.gold) parts.push("🪙" + fmt(rw.gold));
+      if (rw.runes) parts.push("🔮" + rw.runes);
+      if (rw.gems) parts.push("💎" + rw.gems);
+      if (rw.title && DATA.TITLE_BY_ID[rw.title]) parts.push("📜 " + DATA.TITLE_BY_ID[rw.title].name);
+      rows +=
+        '<div class="season-tier' + (t.claimed ? " claimed" : (t.ready ? " ready" : "")) + '">' +
+          '<span class="st-num">' + t.tier + '</span>' +
+          '<div class="st-body"><b>' + t.points + ' pts</b><span>' + parts.join(" · ") + '</span></div>' +
+          (t.claimed ? '<span class="st-done">✓</span>'
+            : (t.ready ? '<button type="button" class="lt-btn" data-season="' + t.tier + '">Claim</button>' : '<span class="st-lock">🔒</span>')) +
+        '</div>';
+    });
+    el.seasonBox.innerHTML =
+      '<div class="season-head"><b>🏅 Season Pass</b><span class="season-meta">' + ss.xp + ' pts · ends in ' + ss.daysLeft + ' day' + (ss.daysLeft === 1 ? "" : "s") + '</span></div>' +
+      '<div class="dq-bar"><div class="dq-fill" style="width:' + pct + '%"></div><span class="dq-text">' + ss.xp + '/' + maxPts + '</span></div>' +
+      '<div class="season-sub">Free track. Claim daily quests, the Daily Raid Chest and play the Weekly Challenge to earn points.</div>' +
+      '<div class="season-list">' + rows + '</div>';
+    el.seasonBox.querySelectorAll("[data-season]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        const r = Sys.claimSeasonTier(parseInt(b.dataset.season, 10));
+        if (r) {
+          SFX.level();
+          const tn = (r.title && DATA.TITLE_BY_ID[r.title]) ? " · Title: " + DATA.TITLE_BY_ID[r.title].name : "";
+          UI.toast("🏅 Season reward! " + (r.gold ? "+🪙" + fmt(r.gold) + " " : "") + (r.runes ? "+🔮" + r.runes + " " : "") + (r.gems ? "+💎" + r.gems : "") + tn, 3200);
+        } else SFX.error();
+        UI.refreshSeason();
+      });
+    });
   };
 
   function stat(name, icon, val) {
@@ -849,7 +953,93 @@
       });
     });
     UI.refreshLootTools();
+    UI.refreshLoadouts();
+    UI.refreshRuneShop();
     UI.refreshItemDetail();
+  };
+
+  UI.refreshLoadouts = function () {
+    if (!el.loadoutRow) return;
+    const s = G.state;
+    if (!s) return;
+    if (G.challengeActive) {
+      el.loadoutRow.innerHTML = '<div class="daily-bounty done">🎒 <b>Gear Loadouts</b> · Off in the Weekly Challenge.</div>';
+      return;
+    }
+    if (!Sys.unlocked("loadouts", s)) {
+      el.loadoutRow.innerHTML = '<div class="daily-bounty done">🔒 <b>Gear Loadouts</b> · Unlocks at level ' + Sys.unlockLevel("loadouts") + '.</div>';
+      return;
+    }
+    const arr = Array.isArray(s.loadouts) ? s.loadouts : [];
+    let html = "";
+    arr.forEach(function (lo) {
+      const n = lo.items ? Object.keys(lo.items).length : 0;
+      html +=
+        '<div class="loadout-card">' +
+          '<div class="lc-head"><b>' + lo.name + '</b><span class="lc-count">' + (n ? n + ' saved' : 'empty') + '</span></div>' +
+          '<div class="lc-btns">' +
+            '<button type="button" class="lt-btn" data-loadout-save="' + lo.id + '">Save current</button>' +
+            '<button type="button" class="lt-btn' + (n ? "" : " disabled") + '" data-loadout-use="' + lo.id + '"' + (n ? "" : " disabled") + '>Equip</button>' +
+          '</div>' +
+        '</div>';
+    });
+    el.loadoutRow.innerHTML = html;
+    el.loadoutRow.querySelectorAll("[data-loadout-save]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        const r = Sys.saveLoadout(b.dataset.loadoutSave);
+        if (r) { SFX.upgrade(); UI.toast("Saved current gear as " + r.name + " (" + r.count + " item" + (r.count > 1 ? "s" : "") + ").", 2400); }
+        else { SFX.error(); UI.toast("Equip at least one item first."); }
+        UI.refreshLoot();
+      });
+    });
+    el.loadoutRow.querySelectorAll("[data-loadout-use]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        const r = Sys.useLoadout(b.dataset.loadoutUse);
+        if (r) {
+          SFX.upgrade();
+          selectedUid = null;
+          UI.toast("Equipped " + r.name + (r.missing ? " (" + r.missing + " saved item" + (r.missing > 1 ? "s" : "") + " no longer owned)" : "") + ".", 2600);
+        } else SFX.error();
+        UI.refreshLoot();
+      });
+    });
+  };
+
+  UI.refreshRuneShop = function () {
+    if (!el.runeShopList) return;
+    const s = G.state;
+    if (!s) return;
+    if (G.challengeActive) {
+      el.runeShopList.innerHTML = '<div class="daily-bounty done">🔮 <b>Rune Shop</b> · Off in the Weekly Challenge.</div>';
+      return;
+    }
+    if (!Sys.unlocked("runeshop", s)) {
+      el.runeShopList.innerHTML = '<div class="daily-bounty done">🔒 <b>Rune Shop</b> · Unlocks at level ' + Sys.unlockLevel("runeshop") + '.</div>';
+      return;
+    }
+    let html = "";
+    (DATA.RUNE_SHOP || []).forEach(function (p) {
+      const lvl = Sys.runeShopLevel(p.id);
+      const cost = Sys.runeShopCost(p.id);
+      const maxed = lvl >= p.cap;
+      const can = !maxed && s.loot.runes >= cost;
+      html +=
+        '<div class="rune-perk' + (maxed ? " maxed" : "") + '">' +
+          '<span class="rp-ico">' + p.icon + '</span>' +
+          '<div class="rp-body"><b>' + p.name + ' <span class="rp-lv">Lv ' + lvl + '/' + p.cap + '</span></b><span>' + p.desc + '</span></div>' +
+          (maxed ? '<span class="rp-lock">MAX</span>'
+            : '<button type="button" class="lt-btn' + (can ? "" : " disabled") + '" data-runeperk="' + p.id + '"' + (can ? "" : " disabled") + '>🔮 ' + cost + '</button>') +
+        '</div>';
+    });
+    el.runeShopList.innerHTML = html;
+    el.runeShopList.querySelectorAll("[data-runeperk]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        const r = Sys.buyRuneShopPerk(b.dataset.runeperk);
+        if (r) { SFX.upgrade(); UI.toast("🔮 " + r.name + " Lv " + r.level + "!", 2200); }
+        else SFX.error();
+        UI.refreshLoot();
+      });
+    });
   };
 
   UI.refreshItemDetail = function () {
@@ -969,6 +1159,34 @@
       }
     }
     let html = "";
+    // Daily raid chest: clear villages today to fill it and claim.
+    const rc = (window.Sys && Sys.raidChestStatus) ? Sys.raidChestStatus() : null;
+    if (rc) {
+      if (rc.challenge) {
+        html += '<div class="daily-bounty done">🪙 <b>Daily Raid Chest</b> · Off in the Weekly Challenge.</div>';
+      } else if (rc.locked) {
+        html += '<div class="daily-bounty done">🔒 <b>Daily Raid Chest</b> · Unlocks at level ' + rc.unlockLevel + '.</div>';
+      } else {
+        const rw = Sys.raidChestReward(s);
+        const pct = Math.round((rc.cleared / rc.goal) * 100);
+        const gemDay = window.CONFIG && CONFIG.DAILY_CHEST_GEM_DAY;
+        html +=
+          '<div class="daily-chest' + (rc.ready ? " ready" : (rc.claimed ? " claimed" : "")) + '">' +
+            '<div class="dc-head"><b>🪙 Daily Raid Chest</b><span class="dq-reward">+🪙' + fmt(rw.gold) + '  +🔮' + rw.runes + '</span></div>' +
+            '<div class="dc-sub">Clear ' + rc.goal + ' villages today · chest streak ' + rc.streak + (gemDay ? ' · gems every ' + gemDay + 'th day' : '') + '</div>' +
+            '<div class="dq-bar"><div class="dq-fill" style="width:' + pct + '%"></div><span class="dq-text">' + rc.cleared + '/' + rc.goal + '</span></div>' +
+            (rc.claimed
+              ? '<button class="dc-claim done" disabled>✓ Chest claimed today</button>'
+              : '<button id="raidChestBtn" class="dc-claim' + (rc.ready ? "" : " disabled") + '" type="button"' + (rc.ready ? "" : " disabled") + '>' + (rc.ready ? "🎁 Claim chest" : "Clear " + rc.goal + " villages to fill") + '</button>') +
+          '</div>';
+      }
+    }
+    // Boss bounty of the day.
+    const bb = (window.Sys && Sys.bountyStatus) ? Sys.bountyStatus() : null;
+    if (bb) {
+      html += '<div class="daily-bounty' + (bb.available ? "" : " done") + '">' + (bb.locked && !bb.challenge ? "🔒 " : "🎯 ") + '<b>Boss Bounty</b> · ' +
+        (bb.challenge ? "Off in the Weekly Challenge." : (bb.locked ? "Unlocks at level " + bb.unlockLevel + "." : (bb.available ? "First boss lair today pays ×" + bb.mult + " runes." : "Claimed today — back tomorrow."))) + '</div>';
+    }
     d.quests.forEach(function (q, i) {
       const prog = Math.min(q.goal, q.progress || 0);
       const done = prog >= q.goal;
@@ -993,12 +1211,23 @@
         UI.refreshDailies();
       });
     });
+    const cb = el.dailyList.querySelector("#raidChestBtn");
+    if (cb) cb.addEventListener("click", function () {
+      const r = Sys.claimRaidChest();
+      if (r) {
+        SFX.level();
+        UI.toast("🪙 Daily Raid Chest! +🪙" + fmt(r.gold) + " · +🔮" + r.runes + (r.gems ? " · +💎" + r.gems : "") + " · Streak " + r.streak, 3200);
+      } else SFX.error();
+      UI.refreshDailies();
+      updateDailyBadge();
+    });
   };
 
   function updateDailyBadge() {
     const s = G.state;
     if (!s || !s.dailies || !el.dailyBtn) { if (el.dailyBtn) el.dailyBtn.classList.remove("badge"); return; }
-    const any = s.dailies.quests.some(function (q) { return !q.claimed && (q.progress || 0) >= q.goal; }) ||
+    const chestReady = !!(window.Sys && Sys.raidChestStatus && Sys.raidChestStatus().ready);
+    const any = chestReady || s.dailies.quests.some(function (q) { return !q.claimed && (q.progress || 0) >= q.goal; }) ||
       (!!s.dailies.repair && Sys.streakRepairsLeft() > 0);
     el.dailyBtn.classList.toggle("badge", any);
   }
@@ -1138,7 +1367,7 @@
     { icon: "🧔", title: "Level Up & Loot", text: "Earn XP, then spend stat points in the Hero tab. Villages and Bosses drop gear: equip it, salvage the rest for runes, and Enchant your favourites." },
     { icon: "🧭", title: "Routes, Oaths & Storms", text: "Each new region asks you to pick a route and an oath. Routes trade safety for gold; oaths change a rule. On weekends a Rune Storm adds a bonus." },
     { icon: "🌀", title: "Endless Saga", text: "Each region ends at a Jarl's fortress, and each land is harder than the last. Reach Region 3 to Set Sail and earn permanent Saga Shards. Much later, Ascend to Valhalla for boons that never reset." },
-    { icon: "🏁", title: "Weekly Challenge", text: "The Saga tab holds the Weekly Challenge: the same start for everyone. Finish a run, then paste a friend's score code to race them." },
+    { icon: "🏁", title: "Weekly Challenge", text: "The Saga tab holds the Weekly Challenge: the same start for everyone. Finish a run, then paste a friend's score code to race them. Share your score once a week for a small reward, and in the Google Play app your score also posts to the Play Games leaderboard." },
     { icon: "📖", title: "Your Summary", text: "Tap Summary any time for a plain view of what the game is about, how your saga is going, and your next goal." },
   ];
   OB.show = function () {
@@ -1381,7 +1610,8 @@
       if (G.challengeActive) {
         const wk = State.weekKey();
         el.challengeBar.style.display = "flex";
-        el.challengeBarText.textContent = "⚔ WEEKLY CHALLENGE · " + State.weekLabel(wk) + " · Region " + (s.region + 1) + " · Village " + (s.villageIndex + 1);
+        const cMut = (window.Sys && Sys.challengeMutator) ? Sys.challengeMutator(wk) : null;
+        el.challengeBarText.textContent = "⚔ WEEKLY CHALLENGE · " + State.weekLabel(wk) + " · Region " + (s.region + 1) + " · Village " + (s.villageIndex + 1) + (cMut ? " · " + cMut.icon + " " + cMut.name : "");
         if (State.checkRivalBeaten) {
           const beaten = State.checkRivalBeaten(wk, Sys.challengeResult(s));
           if (beaten) { SFX.level(); UI.toast("🏁 You passed your rival! Region " + (s.highestRegion + 1) + " · Village " + (s.villageIndex + 1) + ".", 3400); }
@@ -1701,6 +1931,42 @@
       el.hallRival.innerHTML = '<span class="hr-icon">' + rv.icon + '</span><div class="hr-body"><b>' + rv.name + '</b>' +
         '<span>Sworn rival · defeated ' + defeats + ' time' + (defeats === 1 ? "" : "s") + ' · "' + line + '"</span></div>';
     }
+    // collection rewards: one-time milestone claims
+    if (el.hallRewards) {
+      const claimed = G.state.collectionRewards || [];
+      const rewards = DATA.COLLECTION_REWARDS || [];
+      const ready = rewards.filter(function (r) { return claimed.indexOf(r.id) < 0 && Sys.collectionRewardAvailable(r.id); }).length;
+      if (el.hallRewardCount) el.hallRewardCount.textContent = claimed.length + "/" + rewards.length + (ready ? " · " + ready + " ready" : "");
+      let rwh = "";
+      rewards.forEach(function (r) {
+        const got = claimed.indexOf(r.id) >= 0;
+        const can = !got && Sys.collectionRewardAvailable(r.id);
+        const parts = [];
+        if (r.reward && r.reward.gold) parts.push("🪙" + r.reward.gold);
+        if (r.reward && r.reward.runes) parts.push("🔮" + r.reward.runes);
+        if (r.reward && r.reward.gems) parts.push("💎" + r.reward.gems);
+        const titleName = (r.title && DATA.TITLE_BY_ID[r.title]) ? " + title " + DATA.TITLE_BY_ID[r.title].name : "";
+        rwh += '<div class="hall-reward' + (got ? " claimed" : "") + (can ? " ready" : "") + '">' +
+          '<span class="hrw-ico">' + r.icon + '</span>' +
+          '<div class="hrw-body"><b>' + r.name + '</b><span>' + (got ? "✓ Claimed" + titleName : r.need + " · " + parts.join(" ")) + '</span></div>' +
+          (got ? '' : (can
+            ? '<button class="dq-claim hrw-btn" type="button" data-colreward="' + r.id + '">Claim</button>'
+            : '<span class="hrw-lock">🔒</span>')) +
+        '</div>';
+      });
+      el.hallRewards.innerHTML = rwh;
+      el.hallRewards.querySelectorAll("[data-colreward]").forEach(function (b) {
+        b.addEventListener("click", function () {
+          const res = Sys.claimCollectionReward(b.dataset.colreward);
+          if (res) {
+            SFX.level();
+            const tn = (res.title && DATA.TITLE_BY_ID[res.title]) ? " · Title: " + DATA.TITLE_BY_ID[res.title].name : "";
+            UI.toast("🎁 " + res.name + " reward! +🔮" + res.runes + (res.gems ? " · +💎" + res.gems : "") + tn, 3400);
+            UI.showHall();
+          } else SFX.error();
+        });
+      });
+    }
     // unique relics found
     const ownedU = c.uniques || {};
     const uniqFound = DATA.UNIQUE_RELICS.filter(function (u) { return ownedU[u.id]; }).length;
@@ -1916,6 +2182,17 @@
     });
     h += '</div>';
 
+    const unlocks = (window.Sys && Sys.unlockList) ? Sys.unlockList(s) : [];
+    if (unlocks.length) {
+      h += '<h3 class="sub-head">Unlocks by level</h3><div class="unlock-list">';
+      unlocks.forEach(function (u) {
+        h += '<div class="unlock-row' + (u.unlocked ? " on" : " off") + '">' +
+          '<span class="unlock-ico">' + (u.unlocked ? u.icon : "🔒") + '</span>' +
+          '<b>' + u.name + '</b><span>' + (u.unlocked ? "Open · " + u.where : "Level " + u.level + " · " + u.where) + '</span></div>';
+      });
+      h += '</div>';
+    }
+
     if (d.goal) {
       h += '<h3 class="sub-head">Next goal</h3>' +
         '<div class="sum-next">' +
@@ -1925,31 +2202,94 @@
         '</div>';
     }
 
-    h += '<button class="btn-ghost sum-share" type="button" data-sum-act="share">📤 Share my saga</button>';
+    let shareLabel = "📤 Share my saga";
+    if (!d.challenge && window.Sys && Sys.shareReward) {
+      const rw = Sys.shareReward(s);
+      if (rw && rw.available) shareLabel = "📤 Share my saga — claim weekly reward (+🔮" + rw.runes + ")";
+    }
+    h += '<button class="btn-ghost sum-share" type="button" data-sum-act="share">' + shareLabel + '</button>';
+    if (!d.challenge && s.lastBoss) {
+      h += '<button class="btn-ghost sum-share" type="button" data-sum-act="boss">🏆 Share my last boss kill</button>';
+    }
 
     body.innerHTML = h;
   };
 
+  // Store link added to share text (empty when CONFIG.SHARE_URL is blank).
+  function shareLink() {
+    const url = String((window.CONFIG && CONFIG.SHARE_URL) || "").trim();
+    return url ? "\n" + url : "";
+  }
+  UI.shareLink = shareLink;
   UI.summaryShareText = function (s, inChallenge) {
     const d = UI.summaryData(s, inChallenge);
     if (!d) return "";
     return "Viking Raid - my saga: " + d.rank + ". Region " + (d.region + 1) + " (" + d.regionName + ")" +
       ", Level " + d.level + ", " + d.bosses + " boss lair" + (d.bosses === 1 ? "" : "s") + " sacked, " +
-      d.achievements + "/" + d.achTotal + " achievements. Can you raid deeper?";
+      d.achievements + "/" + d.achTotal + " achievements. Can you raid deeper?" + shareLink();
   };
 
+  // Claim the once-a-week share reward after a share or a copy. Returns the
+  // reward object when paid, or null when it was already claimed (or the
+  // Weekly Challenge is active, where rewards stay off).
+  function claimShareReward(doneMsg) {
+    const r = (window.Sys && Sys.claimShareReward) ? Sys.claimShareReward() : null;
+    if (r) {
+      State.save(G.state);
+      if (SFX.achievement) SFX.achievement();
+      UI.toast(doneMsg + " Weekly reward: 🔮" + r.runes + " runes + " + r.gold + " gold!", 3600);
+    } else {
+      UI.toast(doneMsg, 2200);
+    }
+    if (UI.refreshChallenge) UI.refreshChallenge();
+    if (UI.refreshSaga) UI.refreshSaga();
+    return r;
+  }
   UI.shareSummary = function () {
     const text = UI.summaryShareText(G.state, G.challengeActive);
     if (!text) return;
     if (SFX.upgrade) SFX.upgrade();
     const copyFallback = function () {
       const copied = copyText(text);
-      UI.toast(copied ? "Saga summary copied. Paste it to a friend!" : text, copied ? 2600 : 4200);
+      if (copied) claimShareReward("Saga summary copied. Paste it to a friend!");
+      else UI.toast(text, 4200);
     };
     if (navigator.share) {
       try {
         navigator.share({ title: "Viking Raid - My Saga", text: text }).then(function () {
-          UI.toast("Saga shared!", 2200);
+          claimShareReward("Saga shared!");
+        }).catch(function (err) {
+          if (err && err.name === "AbortError") return;
+          copyFallback();
+        });
+        return;
+      } catch (e) { /* fall through to copy */ }
+    }
+    copyFallback();
+  };
+
+  // Battle card for the last boss lair sacked. No reward is paid for this share.
+  UI.bossShareText = function (s) {
+    const b = s && s.lastBoss;
+    if (!b || !b.name) return "";
+    const secs = Math.max(1, Math.round(b.timeS || 1));
+    const timeTxt = secs >= 60 ? (Math.floor(secs / 60) + "m " + (secs % 60) + "s") : (secs + "s");
+    return "Viking Raid - I sacked " + b.name + " in Region " + ((b.region || 0) + 1) + " at level " + (b.level || 1) + " in " + timeTxt + ". Can you raid deeper?" + shareLink();
+  };
+  UI.shareBossKill = function () {
+    const s = G.state;
+    if (!s || !s.lastBoss) { UI.toast("Sack a boss lair first to earn a battle card.", 2600); return; }
+    const text = UI.bossShareText(s);
+    if (!text) return;
+    if (SFX.upgrade) SFX.upgrade();
+    const copyFallback = function () {
+      const copied = copyText(text);
+      UI.toast(copied ? "Battle card copied. Share it with a friend!" : text, copied ? 2800 : 4200);
+    };
+    if (navigator.share) {
+      try {
+        navigator.share({ title: "Viking Raid - Boss Kill", text: text }).then(function () {
+          UI.toast("Battle card shared!");
         }).catch(function (err) {
           if (err && err.name === "AbortError") return;
           copyFallback();
@@ -2214,6 +2554,12 @@
     const saved = State.loadChallenge(week);
     const best = State.challengeBest(week);
     el.challengeSummary.innerHTML = "Week of <b>" + State.weekLabel(week) + "</b>. Everyone gets the same starting gold and the same seeded world. Reach the deepest region by Sunday night (UTC). No offline progress and no prestige.";
+    if (el.challengeMutator && window.Sys && Sys.challengeMutator) {
+      const mut = Sys.challengeMutator(week);
+      el.challengeMutator.innerHTML = mut
+        ? '<span class="cm-ico">' + mut.icon + '</span><div class="cm-body"><b>This week\'s twist: ' + mut.name + '</b><span>' + mut.desc + ' Same for every player.</span></div>'
+        : "";
+    }
     if (G.challengeActive) {
       const cur = Sys.challengeResult(G.state);
       el.challengeSummary.innerHTML += " <b>Your run: Region " + (cur.highestRegion + 1) + ", Village " + (cur.villageIndex + 1) + ", Level " + cur.level + ".</b>";
@@ -2238,13 +2584,55 @@
       el.rivalNote.textContent = note;
     }
     if (el.rivalClear) el.rivalClear.style.display = rival ? "" : "none";
+    // Share button: claim the weekly share reward from the main saga.
+    const rw = (!G.challengeActive && window.Sys && Sys.shareReward) ? Sys.shareReward(G.state, week) : null;
+    const rewardReady = !!(best && rw && rw.available);
     if (best) {
       el.challengeCodeBox.style.display = "block";
       el.challengeCodeBox.innerHTML = '<span>Best score code</span><b>' + best.code + '</b>';
       el.challengeShare.style.display = "block";
+      el.challengeShare.textContent = rewardReady
+        ? "📤 Share Score Code — claim weekly reward (+🔮" + rw.runes + ")"
+        : "📤 Share Score Code";
+      if (el.challengeShareNote) {
+        el.challengeShareNote.style.display = rewardReady ? "block" : "none";
+        el.challengeShareNote.textContent = rewardReady
+          ? "Share your score once this week to claim 🔮" + rw.runes + " runes + " + rw.gold + " gold."
+          : "";
+      }
     } else {
       el.challengeCodeBox.style.display = "none";
       el.challengeShare.style.display = "none";
+      if (el.challengeShareNote) { el.challengeShareNote.style.display = "none"; el.challengeShareNote.textContent = ""; }
+    }
+    // Global Play Games leaderboards (Google Play app only).
+    if (el.challengeBoards && window.Leaderboard) {
+      const LB = Leaderboard;
+      const native = LB.available();
+      const wkReady = LB.nativeBoard("weekly");
+      const atReady = LB.nativeBoard("allTime");
+      if (el.lbWeekly) el.lbWeekly.style.display = wkReady ? "" : "none";
+      if (el.lbAllTime) el.lbAllTime.style.display = atReady ? "" : "none";
+      if (el.lbSignIn) el.lbSignIn.style.display = ((wkReady || atReady) && !LB.authenticated()) ? "" : "none";
+      if (el.lbNote) {
+        if (!native) el.lbNote.textContent = "Global leaderboards open in the Google Play app.";
+        else if (!wkReady && !atReady) el.lbNote.textContent = "Global leaderboards are not set up yet.";
+        else el.lbNote.textContent = "Global boards live in Play Games. Your best scores post automatically.";
+      }
+    }
+    // Hall of Champions: your past weekly bests, newest first.
+    if (el.challengeChampions) {
+      const hist = State.challengeHistory ? State.challengeHistory() : [];
+      let h = "";
+      hist.forEach(function (e) {
+        const cur = e.week === week;
+        h += '<div class="champ-row' + (cur ? " current" : "") + '">' +
+          '<span class="champ-rank">' + (cur ? "⚔" : "🏅") + '</span>' +
+          '<div class="champ-body"><b>' + State.weekLabel(e.week) + (cur ? " · this week" : "") + '</b>' +
+          '<span>Region ' + (e.highestRegion + 1) + ' · Village ' + (e.villageIndex + 1) + ' · Lv ' + e.level + ' · ' + e.code + '</span></div></div>';
+      });
+      if (!hist.length) h = '<div class="hall-empty">No weekly runs yet. Start this week\'s challenge to carve your name here.</div>';
+      el.challengeChampions.innerHTML = h;
     }
     if (G.challengeActive) {
       el.challengeGo.style.display = "none";
@@ -2289,13 +2677,28 @@
       G.state.totals.challenges = (G.state.totals.challenges || 0) + 1;
       if (Sys.addChronicle) Sys.addChronicle("Fought in the Weekly Saga — Region " + (res.highestRegion + 1) + ", Village " + (res.villageIndex + 1));
     }
+    const seasonPts = (res.raids > 0 && Sys.claimSeasonWeekly) ? Sys.claimSeasonWeekly(res.week) : 0;
+    const seasonTxt = seasonPts ? " · +" + seasonPts + " Season Pass points" : "";
     State.save(G.state);
     UI.closeModal("modalChallenge");
     UI.setTab("raid");
     UI.refreshHero();
     UI.refreshSaga();
     if (window.Notify) Notify.sync(G.state);
-    UI.toast(best ? "⚔ Challenge saved. Best: Region " + (best.highestRegion + 1) + " · " + best.code : "Challenge saved.", 3400);
+    if (best) {
+      const rw = Sys.shareReward ? Sys.shareReward(G.state, res.week) : null;
+      const hint = (rw && rw.available) ? " Share it from the Weekly Challenge to claim this week's reward." : "";
+      UI.toast("⚔ Challenge saved. Best: Region " + (best.highestRegion + 1) + " · " + best.code + hint + seasonTxt, (hint || seasonTxt) ? 4200 : 3400);
+      if (window.Leaderboard && Leaderboard.submitWeekly) {
+        Leaderboard.submitWeekly(best).then(function (r) {
+          if (r && r.ok && !r.skipped) {
+            UI.toast("🌍 Weekly score posted to the Play Games leaderboard!", 3000);
+          }
+        }).catch(function () {});
+      }
+    } else {
+      UI.toast("Challenge saved." + seasonTxt, 3400);
+    }
   };
   function copyText(text) {
     try {
@@ -2321,7 +2724,8 @@
     const where = "Region " + (best.highestRegion + 1) + ", Village " + (best.villageIndex + 1) + ", Level " + best.level;
     const copyFallback = function () {
       const copied = copyText(best.code);
-      UI.toast(copied ? "Score code copied: " + best.code : "Score code: " + best.code, 3600);
+      if (copied) claimShareReward("Score code copied: " + best.code);
+      else UI.toast("Score code: " + best.code, 3600);
     };
     SFX.upgrade();
     // native share sheet where the device has one; copy the code otherwise
@@ -2329,9 +2733,9 @@
       try {
         navigator.share({
           title: "Viking Raid - Weekly Saga",
-          text: "I reached " + where + " in Viking Raid's Weekly Saga. Race me with code " + best.code,
+          text: "I reached " + where + " in Viking Raid's Weekly Saga. Race me with code " + best.code + shareLink(),
         }).then(function () {
-          UI.toast("Score shared!", 2200);
+          claimShareReward("Score shared!");
         }).catch(function (err) {
           if (err && err.name === "AbortError") return;
           copyFallback();
@@ -2374,14 +2778,402 @@
     const ci = $("cloudCode");
     if (ci && !ci.value && window.Cloud) ci.value = Cloud.getCode();
     const sec = $("cloudSection");
-    if (!window.Cloud) { if (sec) sec.style.display = "none"; cs.textContent = "Cloud save unavailable."; return; }
+    if (!window.Cloud) { if (sec) sec.style.display = "none"; cs.textContent = "Cloud save unavailable."; if (UI.refreshInvite) UI.refreshInvite(false); return; }
     let configured = Cloud.configured();
     if (!configured) { try { configured = await Cloud.ensureConfig(); } catch (e) { configured = false; } }
     // Cloud Save is optional: keep the section hidden until it is set up.
     if (sec) sec.style.display = configured ? "" : "none";
+    if (UI.refreshInvite) UI.refreshInvite(configured);
     if (!configured) { cs.textContent = "Not set up — add js/cloud-config.js (see README)."; return; }
     if (Cloud.remoteNewer) cs.textContent = "Newer cloud save ready — tap Download first (auto-upload paused). Linked · code " + Cloud.getCode();
     else cs.textContent = Cloud.isLinked() ? "Linked · code " + Cloud.getCode() + " · auto-upload on" : "Not linked · enter a code or create one.";
+    if (UI.checkInvites) UI.checkInvites().catch(function () {});
+  };
+
+  // ============================================================
+  //  INVITE A FRIEND
+  // ============================================================
+  UI.refreshInvite = function (configured) {
+    const s = G.state;
+    if (!s || !window.Sys || !Sys.ensureInviteCode) return;
+    if (configured == null) configured = !!(window.Cloud && Cloud.configured());
+    const code = Sys.ensureInviteCode();
+    const ci = $("inviteCode");
+    if (ci) ci.value = code;
+    const status = $("inviteStatus");
+    const note = $("inviteNote");
+    const claimNote = $("inviteClaimNote");
+    const claimBtn = $("inviteClaim");
+    const copyBtn = $("inviteCopy");
+    const shareBtn = $("inviteShare");
+    const inCh = !!(G.challengeActive);
+    const usedLocal = !!(window.State && State.inviteUsed && State.inviteUsed());
+    if (copyBtn) copyBtn.disabled = inCh;
+    if (shareBtn) shareBtn.disabled = inCh || !configured;
+    if (claimBtn) claimBtn.disabled = inCh || !configured || usedLocal || !Sys.canClaimInvite();
+    if (status) {
+      if (!configured) status.textContent = "Invites need cloud sync (Firebase) set up. See README.";
+      else if (inCh) status.textContent = "Invites are off in the Weekly Challenge.";
+      else if (s.invite.invitedBy) status.textContent = "Friend code entered · " + s.invite.invitedBy;
+      else if (usedLocal) status.textContent = "This device already entered a friend's invite code.";
+      else {
+        const paid = (s.invite.claimed || []).length;
+        status.textContent = "Your invite code · " + paid + " friend" + (paid === 1 ? "" : "s") + " paid (max " + (CONFIG.INVITE_MAX_REWARDS || 0) + ")";
+      }
+    }
+    if (note) {
+      const r = Sys.inviteReward(s);
+      note.textContent = (configured && r)
+        ? "A friend enters your code in their game. Both of you get 🪙" + fmt(r.gold) + " gold and 🔮" + r.runes + " runes. Each save can enter one friend's code."
+        : "A friend enters your code in their game. Both of you get gold and runes. Each save can enter one friend's code.";
+    }
+    if (claimBtn) claimBtn.textContent = s.invite.invitedBy ? "Friend code already entered" : (usedLocal ? "Invite code already used on this device" : "🎁 Enter Friend's Code");
+    if (claimNote) {
+      if (!configured) claimNote.textContent = "Add js/cloud-config.js (Firebase) to turn invites on.";
+      else if (inCh) claimNote.textContent = "Exit the Weekly Challenge to use invites.";
+      else if (s.invite.invitedBy) claimNote.textContent = "You already entered " + s.invite.invitedBy + ".";
+      else if (usedLocal) claimNote.textContent = "One invite code per device. Wiping the save does not reset it.";
+      else claimNote.textContent = "";
+    }
+    if (UI.refreshFriends) UI.refreshFriends(configured);
+    if (UI.refreshGuild) UI.refreshGuild(configured);
+  };
+
+  // ============================================================
+  //  FRIENDS LIST + GUILD LONGSHIP
+  // ============================================================
+  function cleanSocialName(name, fallback) {
+    const t = String(name == null ? "" : name).replace(/[<>&"]/g, "").slice(0, 32);
+    return t || fallback || "Raider";
+  }
+  UI.refreshFriends = function (configured) {
+    const s = G.state;
+    if (!s) return;
+    if (configured == null) configured = !!(window.Cloud && Cloud.configured());
+    const inCh = !!G.challengeActive;
+    const locked = !!(window.Sys && Sys.unlocked && !Sys.unlocked("friends", s));
+    const unlockAt = (window.Sys && Sys.unlockLevel) ? Sys.unlockLevel("friends") : 5;
+    const st = $("friendsStatus"), list = $("friendsList"), note = $("friendsNote"), btn = $("friendsRefresh");
+    if (btn) btn.disabled = inCh || locked || !configured;
+    const arr = locked ? [] : (Array.isArray(s.friends) ? s.friends : []);
+    if (st) {
+      if (inCh) st.textContent = "Friends are off in the Weekly Challenge.";
+      else if (locked) st.textContent = "Friends unlock at level " + unlockAt + ".";
+      else if (!configured) st.textContent = "Friends need cloud sync (Firebase) set up. See README.";
+      else st.textContent = arr.length ? ("Your friends · " + arr.length) : "No friends yet.";
+    }
+    if (list) {
+      let html = "";
+      arr.forEach(function (f) {
+        html += '<div class="friend-row"><b>' + cleanSocialName(f.name) + '</b><span>Region ' + (Math.max(0, f.region || 0) + 1) + ' · Level ' + (f.level || 1) + '</span></div>';
+      });
+      list.innerHTML = html;
+    }
+    if (note) {
+      note.textContent = (locked || inCh) ? ""
+        : (!configured ? "Add js/cloud-config.js (Firebase) to turn friends on."
+          : "Friends are players who entered your invite code, or whose code you entered. Tap Refresh to update.");
+    }
+  };
+  UI.refreshFriendsCloud = async function () {
+    if (G.challengeActive) return null;
+    if (window.Sys && Sys.unlocked && !Sys.unlocked("friends")) {
+      UI.toast("Friends unlock at level " + Sys.unlockLevel("friends") + ".", 3000);
+      return null;
+    }
+    if (!window.Cloud || typeof Cloud.syncFriends !== "function") return null;
+    if (!(await Cloud.ensureConfig())) return null;
+    try {
+      UI.toast("🛡 Syncing friends…");
+      const list = await Cloud.syncFriends(G.state);
+      const n = Sys.setFriends(list);
+      if (n == null) return null;
+      State.save(G.state);
+      SFX.upgrade();
+      UI.refreshFriends(true);
+      UI.toast(n ? ("🛡 Friends updated · " + n) : "No friends yet. Share your invite code!", 2800);
+      return list;
+    } catch (e) { return null; }
+  };
+  function guildError(e) {
+    const m = e && e.message;
+    if (m === "cloud-not-configured") return "Cloud sync is not set up yet. Add js/cloud-config.js (see README).";
+    if (m === "cloud-auth-failed") return "Cloud sign-in failed. Enable Anonymous auth in Firebase.";
+    if (m === "bad-code") return "Enter a valid Longship code (XXXX-XXXX-XXXX-XXXX).";
+    if (m === "guild-not-found") return "No Longship found for that code.";
+    if (m === "guild-full") return "That Longship is full.";
+    return "Guild sync failed. Check your internet connection and Firebase setup.";
+  }
+  UI.refreshGuild = function (configured) {
+    const s = G.state;
+    if (!s || !Sys.guildStatus) return;
+    if (configured == null) configured = !!(window.Cloud && Cloud.configured());
+    const inCh = !!G.challengeActive;
+    const st = $("guildStatus"), prog = $("guildProgress"), note = $("guildNote");
+    const codeInput = $("guildCode");
+    const bCreate = $("guildCreate"), bJoin = $("guildJoin"), bSync = $("guildSync");
+    const bClaim = $("guildClaim"), bLeave = $("guildLeave");
+    const gs = Sys.guildStatus();
+    const locked = !!(gs && gs.locked) || !!(window.Sys && Sys.unlocked && !Sys.unlocked("guild", s));
+    const unlockAt = (gs && gs.unlockLevel) || ((window.Sys && Sys.unlockLevel) ? Sys.unlockLevel("guild") : 10);
+    const inGuild = !!(gs && gs.active);
+    const info = UI._guildInfo;
+    const wk = State.weekKey();
+    const claimedLocal = !!(s.guild && s.guild.claimedWeek === wk);
+    if (codeInput && inGuild) codeInput.value = s.guild.code;
+    if (bCreate) bCreate.disabled = inCh || locked || !configured || inGuild;
+    if (bJoin) bJoin.disabled = inCh || locked || !configured || inGuild;
+    if (bSync) bSync.disabled = inCh || locked || !configured || !inGuild;
+    if (bLeave) bLeave.disabled = inCh || locked || !inGuild;
+    const goal = (info && info.goal) || (gs && gs.goal) || CONFIG.GUILD_WEEKLY_GOAL || 0;
+    const total = (info && info.week === wk) ? (Number(info.total) || 0) : null;
+    const canClaim = !inCh && !locked && configured && inGuild && !claimedLocal && total != null && total >= goal && !(info && info.claimed);
+    if (bClaim) bClaim.disabled = !canClaim;
+    if (st) {
+      if (inCh) st.textContent = "Guild Longships are off in the Weekly Challenge.";
+      else if (locked) st.textContent = "Guild Longship unlocks at level " + unlockAt + ".";
+      else if (!configured) st.textContent = "Guilds need cloud sync (Firebase) set up. See README.";
+      else if (!inGuild) st.textContent = "No Longship yet. Create one or join with a code.";
+      else st.textContent = (s.guild.name || "Longship") + " · " + s.guild.code + " · you cleared " + (gs ? gs.cleared : 0) + " this week";
+    }
+    if (prog) {
+      if (!inGuild || inCh || locked) prog.innerHTML = "";
+      else {
+        const pct = total != null ? Math.min(100, Math.round((total / goal) * 100)) : 0;
+        let members = "";
+        if (info && Array.isArray(info.members)) {
+          members = info.members.slice().sort(function (a, b) { return (b.raids || 0) - (a.raids || 0); }).map(function (m) {
+            return '<span class="guild-chip"><b>' + cleanSocialName(m.name) + '</b> · ' + (m.raids || 0) + '</span>';
+          }).join(" ");
+        }
+        prog.innerHTML =
+          '<div class="guild-line">⛵ Weekly goal: <b>' + (total != null ? total : "?") + '/' + goal + '</b> villages cleared by the crew' +
+            ((claimedLocal || (info && info.claimed)) ? ' · <b>Chest claimed this week</b>' : '') + '</div>' +
+          '<div class="dq-bar"><div class="dq-fill" style="width:' + pct + '%"></div></div>' +
+          (members ? '<div class="guild-members">' + members + '</div>' : '') +
+          (total == null ? '<div class="cloud-note">Tap Sync to update the crew total.</div>' : '');
+      }
+    }
+    if (note) {
+      if (inCh) note.textContent = "Exit the Weekly Challenge to use a Guild Longship.";
+      else if (locked) note.textContent = "Reach level " + unlockAt + " to create or join a Guild Longship.";
+      else if (!configured) note.textContent = "Add js/cloud-config.js (Firebase) and the new rules to turn guilds on.";
+      else if (!inGuild) note.textContent = "Up to " + (CONFIG.GUILD_MAX_MEMBERS || 12) + " raiders share one weekly goal: clear " + (CONFIG.GUILD_WEEKLY_GOAL || 50) + " villages together. Each member can claim the shared chest once a week.";
+      else {
+        const r = Sys.guildReward ? Sys.guildReward(s) : null;
+        note.textContent = r ? ("Shared chest: 🪙" + fmt(r.gold) + " gold and 🔮" + r.runes + " runes for each member once the crew clears " + (CONFIG.GUILD_WEEKLY_GOAL || 50) + " villages this week.") : "";
+      }
+    }
+  };
+  UI.guildCreate = async function () {
+    if (G.challengeActive) { UI.toast("Exit the Weekly Challenge first."); return null; }
+    if (!Sys.unlocked("guild")) { UI.toast("Guild Longship unlocks at level " + Sys.unlockLevel("guild") + ".", 3000); return null; }
+    if (!window.Cloud || typeof Cloud.createGuild !== "function") { UI.toast("Guilds need cloud sync (Firebase) set up. See README.", 3200); return null; }
+    try {
+      if (!(await Cloud.ensureConfig())) { UI.toast("Guilds need cloud sync (Firebase) set up. See README.", 3200); return null; }
+      UI.toast("⛵ Building your Longship…");
+      const g = await Cloud.createGuild(G.state);
+      if (!g || !Sys.joinGuild(g.code, g.name)) { SFX.error(); return null; }
+      UI._guildInfo = null;
+      State.save(G.state);
+      SFX.upgrade();
+      UI.toast("⛵ " + G.state.guild.name + " is ready! Share code " + G.state.guild.code + " with friends.", 4200);
+      UI.refreshGuild(true);
+      UI.guildSync();
+      return g;
+    } catch (e) { SFX.error(); UI.toast(guildError(e), 3600); return null; }
+  };
+  UI.guildJoin = async function () {
+    if (G.challengeActive) { UI.toast("Exit the Weekly Challenge first."); return null; }
+    if (!Sys.unlocked("guild")) { UI.toast("Guild Longship unlocks at level " + Sys.unlockLevel("guild") + ".", 3000); return null; }
+    if (!window.Cloud || typeof Cloud.findGuild !== "function") { UI.toast("Guilds need cloud sync (Firebase) set up. See README.", 3200); return null; }
+    const input = $("guildCode");
+    const raw = input ? input.value : "";
+    const code = Cloud.normalizeCode ? Cloud.normalizeCode(raw) : String(raw || "").toUpperCase();
+    if (!code || code.replace(/-/g, "").length < 8) { SFX.error(); UI.toast("Enter a valid Longship code (XXXX-XXXX-XXXX-XXXX).", 3000); return null; }
+    if (G.state.guild && G.state.guild.code) { SFX.error(); UI.toast("Leave your current Longship first.", 2800); return null; }
+    try {
+      if (!(await Cloud.ensureConfig())) { UI.toast("Guilds need cloud sync (Firebase) set up. See README.", 3200); return null; }
+      UI.toast("🔎 Looking for the Longship…");
+      const info = await Cloud.findGuild(code);
+      if (!info || !info.found) { SFX.error(); UI.toast("No Longship found for " + code + ".", 3200); return null; }
+      if (!Sys.joinGuild(info.code || code, info.name)) { SFX.error(); return null; }
+      let sync = null;
+      try { sync = await Cloud.syncGuild(G.state); }
+      catch (e) {
+        Sys.leaveGuild(); State.save(G.state); UI.refreshGuild(true);
+        SFX.error(); UI.toast(guildError(e), 3400); return null;
+      }
+      UI._guildInfo = sync;
+      State.save(G.state);
+      SFX.upgrade();
+      UI.refreshGuild(true);
+      UI.toast("⛵ Joined " + (info.name || "the Longship") + "!", 3200);
+      return sync;
+    } catch (e) { SFX.error(); UI.toast(guildError(e), 3600); return null; }
+  };
+  UI.guildSync = async function () {
+    if (G.challengeActive || !G.state.guild || !G.state.guild.code) return null;
+    if (!Sys.unlocked("guild")) return null;
+    if (!window.Cloud || typeof Cloud.syncGuild !== "function") return null;
+    try {
+      if (!(await Cloud.ensureConfig())) return null;
+      const info = await Cloud.syncGuild(G.state);
+      UI._guildInfo = info;
+      State.save(G.state);
+      UI.refreshGuild(true);
+      return info;
+    } catch (e) {
+      SFX.error();
+      if (e && e.message === "guild-not-found") { UI._guildInfo = null; UI.toast("That Longship no longer exists.", 3200); }
+      else UI.toast(guildError(e), 3400);
+      UI.refreshGuild(true);
+      return null;
+    }
+  };
+  UI.guildClaim = async function () {
+    if (G.challengeActive) { UI.toast("Exit the Weekly Challenge first."); return null; }
+    if (!Sys.unlocked("guild")) { UI.toast("Guild Longship unlocks at level " + Sys.unlockLevel("guild") + ".", 3000); return null; }
+    const s = G.state;
+    if (!s || !s.guild || !s.guild.code) return null;
+    const wk = State.weekKey();
+    if (s.guild.claimedWeek === wk) { UI.toast("Crew chest already claimed this week. Back next week!", 2800); return null; }
+    if (!window.Cloud || typeof Cloud.claimGuildChest !== "function") { UI.toast("Guilds need cloud sync (Firebase) set up. See README.", 3200); return null; }
+    try {
+      if (!(await Cloud.ensureConfig())) { UI.toast("Guilds need cloud sync (Firebase) set up. See README.", 3200); return null; }
+      UI.toast("🎁 Opening the crew chest…");
+      const ok = await Cloud.claimGuildChest(s.guild.code, wk);
+      if (!ok) { SFX.error(); UI.toast("The crew chest is not ready yet, or you already claimed it.", 3200); UI.refreshGuild(true); return null; }
+      const r = Sys.claimGuildReward(wk);
+      if (!r) { SFX.error(); return null; }
+      State.save(s);
+      SFX.level();
+      if (UI._guildInfo) UI._guildInfo.claimed = true;
+      UI.toast("🎁 Crew chest! +🪙" + fmt(r.gold) + " gold and +🔮" + r.runes + " runes.", 4200);
+      UI.refreshGuild(true);
+      return r;
+    } catch (e) { SFX.error(); UI.toast(guildError(e), 3600); return null; }
+  };
+  UI.guildLeave = function () {
+    const s = G.state;
+    if (!s || G.challengeActive) return false;
+    if (window.confirm && !confirm("Leave your Guild Longship? Your weekly guild clears stop counting.")) return false;
+    if (!Sys.leaveGuild()) return false;
+    UI._guildInfo = null;
+    State.save(s);
+    const input = $("guildCode"); if (input) input.value = "";
+    UI.refreshGuild(true);
+    UI.toast("Left the Longship.", 2200);
+    return true;
+  };
+  function inviteText() {
+    const code = (window.Sys && Sys.ensureInviteCode) ? Sys.ensureInviteCode() : "";
+    return "Join me in Viking Raid! Enter my invite code " + code + " in Settings → Invite a Friend. We both get gold and runes!" + shareLink();
+  }
+  UI.inviteText = inviteText;
+  UI.inviteCopy = function () {
+    if (G.challengeActive) { UI.toast("Exit the Weekly Challenge first."); return; }
+    if (window.Sys && Sys.ensureInviteCode) Sys.ensureInviteCode();
+    const code = G.state.invite.code;
+    const copied = copyText(code);
+    SFX.upgrade();
+    UI.toast(copied ? "Invite code copied: " + code : "Your invite code: " + code, 3000);
+    State.save(G.state);
+    UI.refreshInvite();
+  };
+  UI.inviteShare = function () {
+    if (G.challengeActive) { UI.toast("Exit the Weekly Challenge first."); return; }
+    if (!window.Cloud || !Cloud.configured()) { UI.toast("Invites need cloud sync (Firebase) set up. See README.", 3200); return; }
+    const text = inviteText();
+    const doneMsg = "Invite copied. Send it to a friend!";
+    if (navigator.share) {
+      try {
+        navigator.share({ title: "Viking Raid - Invite a Friend", text: text }).then(function () {
+          State.save(G.state);
+          UI.toast("Invite shared!");
+        }).catch(function (err) {
+          if (err && err.name === "AbortError") return;
+          const copied = copyText(text);
+          UI.toast(copied ? doneMsg : text, 3600);
+        });
+        return;
+      } catch (e) { /* fall through to copy */ }
+    }
+    const copied = copyText(text);
+    State.save(G.state);
+    UI.toast(copied ? doneMsg : text, copied ? 2800 : 4200);
+  };
+  UI.inviteClaim = async function () {
+    if (G.challengeActive) { UI.toast("Exit the Weekly Challenge first."); return null; }
+    if (!window.Cloud || !window.Sys || typeof Cloud.sendInvite !== "function") { UI.toast("Invites need cloud sync (Firebase) set up. See README.", 3200); return null; }
+    const s = G.state;
+    if (window.State && State.inviteUsed && State.inviteUsed()) {
+      SFX.error();
+      UI.toast("This device already entered an invite code. One code per device.", 3000);
+      return null;
+    }
+    if (!Sys.canClaimInvite()) {
+      SFX.error();
+      UI.toast("This save already entered a friend's invite code.", 2800);
+      return null;
+    }
+    const input = $("inviteFriendCode");
+    const typed = input ? input.value : "";
+    const code = Cloud.normalizeCode(typed);
+    if (!code || code.replace(/-/g, "").length < 8) { SFX.error(); UI.toast("Enter a valid invite code (XXXX-XXXX-XXXX-XXXX).", 3000); return null; }
+    const own = Sys.ensureInviteCode();
+    if (code === own) { SFX.error(); UI.toast("That is your own invite code. Ask a friend for theirs.", 3000); return null; }
+    try {
+      if (!(await Cloud.ensureConfig())) { SFX.error(); UI.toast("Invites need cloud sync (Firebase) set up. See README.", 3200); return null; }
+      UI.toast("🤝 Entering invite code…");
+      await Cloud.sendInvite(code);
+      const r = Sys.claimInviteReward(code);
+      if (!r) { SFX.error(); return null; }
+      if (window.State && State.markInviteUsed) State.markInviteUsed(code);
+      if (input) input.value = "";
+      State.save(s);
+      SFX.upgrade();
+      UI.toast("🎉 Invite accepted! You got 🪙" + fmt(r.gold) + " gold and 🔮" + r.runes + " runes. Your friend gets a reward too!", 4600);
+      UI.refreshInvite();
+      return r;
+    } catch (e) {
+      SFX.error();
+      if (e && e.message === "invite-used") {
+        if (window.State && State.markInviteUsed) State.markInviteUsed("used");
+        UI.toast("This device already entered an invite code. One code per device.", 3600);
+        UI.refreshInvite();
+        return null;
+      }
+      UI.toast("Invite failed. Check your internet connection and Firebase setup.", 3600);
+      return null;
+    }
+  };
+  UI.checkInvites = async function (opts) {
+    if (G.challengeActive || !window.Cloud || !Cloud.configured()) return null;
+    const s = G.state;
+    if (!s || !window.Sys || !Sys.ensureInviteCode) return null;
+    if (!opts || !opts.force) {
+      if (Date.now() - (UI._inviteCheckAt || 0) < 15000) return null;
+    }
+    UI._inviteCheckAt = Date.now();
+    try {
+      const code = Sys.ensureInviteCode();
+      const paid = (s.invite.claimed || []).slice();
+      // Atomic claim: picks and marks new friends as paid in one Firestore
+      // transaction. Only the device whose transaction commits pays out.
+      const fresh = await Cloud.claimInvites(code, paid, CONFIG.INVITE_MAX_REWARDS || 0);
+      const ids = Array.isArray(fresh) ? fresh : [];
+      if (!ids.length) return { count: 0 };
+      const r = Sys.claimInviteRewards(ids.length);
+      if (!r) return null;
+      ids.forEach(function (id) { if (s.invite.claimed.indexOf(id) < 0) s.invite.claimed.push(id); });
+      if (s.invite.claimed.length > 100) s.invite.claimed = s.invite.claimed.slice(-100);
+      State.save(s);
+      SFX.upgrade();
+      UI.toast("🤝 " + ids.length + " friend" + (ids.length > 1 ? "s" : "") + " joined! You got 🪙" + fmt(r.gold) + " gold and 🔮" + r.runes + " runes.", 4600);
+      UI.refreshInvite();
+      return { count: ids.length, gold: r.gold, runes: r.runes };
+    } catch (e) { return null; }
   };
   function cloudError(e) {
     const m = e && e.message;
