@@ -289,7 +289,7 @@ The Play release build does **not** include `REQUEST_INSTALL_PACKAGES` or the AP
 
 ### Local build (optional)
 
-With JDK 17 and Android SDK platform 35 + build-tools 35.0.0 installed and `ANDROID_HOME` set:
+With JDK 17 and Android SDK platform 36 + build-tools 36.0.0 installed and `ANDROID_HOME` set:
 
 ```bash
 npm run build:web
