@@ -1,5 +1,7 @@
 # Rewarded video ads and Google AdMob
 
+> **Not part of Viking Raid v1.13.0.** The default release ships without AdMob or Google UMP, hides the ad box and collects no ad data. Keep this page for a future update that adds rewarded ads. Before that update, restore the native plugin and SDKs, update `docs/privacy.html`, and update the Play Console **Ads** and **Data safety** answers.
+
 _Last updated: January 2, 2027_
 
 Viking Raid is free to play. The Google Play app includes an optional reward video ad. You see an ad only when you tap the watch button in the game. You can watch a limited number of videos each day to get in-game gems. Gems can be spent on stat points for your character. If you do not tap the watch button, the app does not ask for an ad. The browser version of the game does not show ads.

@@ -52,7 +52,8 @@ Legend: ✅ already done in this repo · 🔲 your action · 💰 may cost money
 | Tests (`npm test` → 858 checks: 735 logic + 123 DOM, 0 errors; `npm run test:firebase` → 140 emulator checks: 68 Firestore rules + 72 live calls covering friends, guild, invite claiming, cloud saves and multi-device sync, 0 errors) | ✅ |
 | Weekly share reward (first share each week pays runes + gold), Hall of Champions, Play Games leaderboard bridge (weekly + all-time; hidden until set up) | ✅ |
 | Weekly reset reminder (Monday 00:05 UTC), Google Play link in share text, ready-to-host landing + privacy pages (`docs/`), release build check (`assembleRelease`) in the debug APK workflow | ✅ |
-| Rewarded video ad reward (up to 3 videos a day pay gems; gems buy stat points; AdMob) + native plugin with UMP consent (hidden until set up) | ✅ |
+| Gem reward loop (Daily Raid Chest every 7th day, Hall collection rewards and Season Pass tiers pay gems; gems buy stat points) | ✅ |
+| AdMob stripped from the v1.13.0 release: no AdMob/UMP SDK, no sample App ID, no native `RewardedAds` plugin; ad box hidden and no advertising-ID permission | ✅ |
 | Invite a Friend (personal invite code, both players get gold + runes, max 10 paid friends per code, off until Firebase is set up) | ✅ |
 | Daily Raid Chest (3 villages a day, streak + gem every 7th day), Boss Bounty (first boss lair each UTC day pays ×2 runes), Hall collection rewards + titles, Weekly Challenge twist each week, boss kill share card | ✅ |
 | Local wave 2: Rune Shop permanent perks (tap/gold/away cap), two gear loadouts (Raid Set, Gold Set), free 30-day Season Pass with 10 tiers and Season Champion title | ✅ |
@@ -98,7 +99,7 @@ The Android project is already in `android/`. The **Release AAB** workflow build
 
 | # | Task | Where | What you need | Notes |
 |---|---|---|---|---|
-| 3.1 | ✅ Build pipeline ready | `.github/workflows/release-aab.yml` | — | Runs tests + balance gate, stamps version, runs `npm run build:web`, `npx cap sync android`, `./gradlew bundleRelease`, checks the AAB is signed and has no `REQUEST_INSTALL_PACKAGES`, then uploads the AAB artifact. |
+| 3.1 | ✅ Build pipeline ready | `.github/workflows/release-aab.yml` | — | Runs tests + balance gate, stamps version, runs `npm run build:web`, `npx cap sync android`, `./gradlew bundleRelease`, checks the AAB is signed, has no `REQUEST_INSTALL_PACKAGES` and no AdMob/UMP SDK, then uploads the AAB artifact. |
 | 3.2 | 🔲 Build the signed **AAB** | GitHub → Actions → **Release AAB** → Run workflow (or push a tag like `v1.13.0`) | Phase 2 secrets added (2.1–2.2) | Download `app-release.aab` from the run's **Artifacts** section. Without the secrets the workflow stops with a clear error. |
 | 3.3 | 🔲 (Optional) Test the **APK** on a real phone first | Debug APK workflow → release `debug-latest` | Android phone with install-from-unknown-apps allowed | Sideload test only. It uses the GitHub updater. Uninstall it before installing the Play build (signatures differ). |
 | 3.4 | 🔲 Local build (optional) | Terminal | JDK 17 + Android SDK 35 + `ANDROID_HOME` | `npm run build:web && npx cap sync android && cd android && ./gradlew bundleRelease --console=plain` → `android/app/build/outputs/bundle/release/app-release.aab`. Signed when `android/keystore.properties` exists. |
@@ -125,9 +126,9 @@ The Android project is already in `android/`. The **Release AAB** workflow build
 | 5.1 | 🔲 **Create app** | Play Console → "Create app" | App name "Viking Raid", paid/free (free), declarations | Free app with one in-app product (`yields_x3`, $0.99; see 5.9–5.11). |
 | 5.2 | 🔲 Upload first **AAB** | Play Console → app → Production → Create release | The signed `.aab` artifact from the Release AAB workflow (3.2) | Enable **Play App Signing** when prompted (recommended). Store copy + answers are in `STORE_LISTING.md`. |
 | 5.3 | 🔲 **Content rating** questionnaire | Play Console → App content → Content rating | Answer ~10 questions (violence = cartoon/fantasy, no gambling/real money) | Yields an ESRB/PEGI/etc. rating. Required to publish. |
-| 5.4 | 🔲 **Data safety** form | Play Console → App content → Data safety | Default setup (no cloud save, no leaderboards, no ads): **no data collected** (local saves). With the **Play Games leaderboards** (Phase 9) on, declare the data shared with Google Play Games: player ID and game scores/actions, used for gameplay features and not for ads. With **AdMob rewarded ads** (Phase 10) on, declare the data the ads SDK collects and shares (IP address / approximate location, device and advertising ID, app interactions, diagnostics) for advertising, analytics and fraud prevention. If you enable the optional cloud save (Firebase anonymous auth + Firestore), also declare the saved game data and anonymous ID (this also covers Invite a Friend claims, public friend profiles with region/level, and Guild Longship member records). | Update this form whenever you add a service. |
-| 5.5 | 🔲 **Privacy Policy** URL 🔲 | Play Console → App content → Privacy Policy | A hosted privacy policy page (even a simple one) | Required. Ready in `docs/privacy.html` (full policy) with `docs/index.html` (landing page); placeholders are filled (New Era Studios LLC, January 2, 2027, newerastudiosllc@gmail.com). Host the `docs/` folder (GitHub Pages → Deploy from a branch → `main` → `/docs`), then paste `https://newerastudiosllc-maker.github.io/Viking-Raid/privacy.html` here and in AdMob → Privacy & messaging (10.5). The policy already covers local saves, optional cloud save, Play Games leaderboards, reminders, sharing, and ads (including ⚡ → Privacy options). The ads section alone is in `PRIVACY_ADMOB_SECTION.md`. Sharing a score code sends only that code (plus the public Play Store link) to the app the player picks. |
-| 5.6 | 🔲 Target audience & content | Play Console → App content | 13+ typically | Declared ads/no-ads, app category. |
+| 5.4 | 🔲 **Data safety** form | Play Console → App content → Data safety | Default setup (local saves only): **No data collected** and **No data shared** | The v1.13.0 release has no AdMob/UMP SDK, no Firebase config and Play Games leaderboards off, so do not select Ads = Yes. If a later update turns on Play Games leaderboards (Phase 9) or optional Firebase cloud save (Phase 7), declare player ID/scores or saved game data and anonymous ID as described in `STORE_LISTING.md`. Update this form whenever you add a service. |
+| 5.5 | 🔲 **Privacy Policy** URL | Play Console → App content → Privacy Policy | A hosted privacy policy page | Required. Ready in `docs/privacy.html` (full policy) with `docs/index.html` (landing page); placeholders are filled (New Era Studios LLC, January 2, 2027, newerastudiosllc@gmail.com). Host the `docs/` folder (GitHub Pages → Deploy from a branch → `main` → `/docs`), then paste `https://newerastudiosllc-maker.github.io/Viking-Raid/privacy.html` here. The policy covers local saves, optional cloud save, Play Games leaderboards, reminders and sharing, and states that this release has no ads. `PRIVACY_ADMOB_SECTION.md` is optional text for a future update that adds ads. Sharing a score code sends only that code (plus the public Play Store link) to the app the player picks. |
+| 5.6 | 🔲 Target audience & content | Play Console → App content | 13+ typically | Set Ads = No; choose the app category. |
 | 5.7 | 🔲 Government / news app declarations | App content | "No" for both | Standard for a game. |
 | 5.8 | 🔲 Select "Default app" for store | Store settings | Confirm | — |
 | 5.9 | 💰 **Payments profile** | Play Console → Setup → Payments profile | Merchant + bank details for New Era Studios LLC | Needed before you can sell in-app products. |
@@ -207,27 +208,16 @@ git push origin v1.14.0
 You can also start the workflow by hand: GitHub → Actions → **Release AAB** → **Run workflow**. Keep `versionCode` higher than the last Play release (the workflow computes it from the version).
 
 
-## Phase 10 — Rewarded video ads (Google AdMob, optional)
+## Phase 10 — Rewarded ads (not included in v1.13.0)
 
-> The game has the ad code (`js/ads.js` + `RewardedAdsPlugin.java`). The button stays off until you paste an ad unit ID. Ads run only in the Google Play app; the web build has none.
+> **No action for this release.** v1.13.0 ships without the AdMob SDK, Google UMP and the native `RewardedAds` plugin. Do not create AdMob IDs for this upload. In Play Console, set **Ads** = No and **Data safety** = No data collected.
 
-| # | Task | Where | What you need | Notes |
-|---|---|---|---|---|
-| 10.1 | 🔲 Create an AdMob account + app | https://apps.admob.com | Free AdMob account (same Google account is fine), app name and store link | After you add the app to AdMob, copy its **App ID** (`ca-app-pub-…~…`). |
-| 10.2 | 🔲 Paste the AdMob App ID | `android/app/src/main/res/values/strings.xml` → `admob_app_id` | Your AdMob App ID | Replace Google's sample test ID (`ca-app-pub-3940256099942544~3347511713`). Never ship the sample ID in a live release. |
-| 10.3 | 🔲 Create a **Rewarded** ad unit | AdMob → Apps → Ad units → Create ad unit → Rewarded | — | Copy the ad unit ID (`ca-app-pub-…/…`). |
-| 10.4 | 🔲 Paste the rewarded ad unit ID | `js/config.js` → `AD_REWARDED_UNIT_ID` | Your rewarded ad unit ID | Google's sample test unit `ca-app-pub-3940256099942544/5224354917` shows test ads only — use it while testing, then replace. |
-| 10.5 | 🔲 Create a consent message | AdMob → Privacy & messaging → EU regulations / US state regulations | — | Needed so the UMP consent form appears for EEA/UK and US-state users. Without a published message, `canRequestAds()` may hide ads or show non-personalised ads only. |
-| 10.6 | 🔲 Set ad content rating | AdMob → Apps → App settings → Content rating | A rating that fits a 13+ fantasy game (e.g. Teen) | All ads shown must fit the game's Play rating. |
-| 10.7 | 🔲 Update Data safety + Privacy Policy | Play Console → App content | See 5.4 and 5.5 | AdMob collects IP address, device/advertising ID, app interactions and diagnostics for ads, analytics, and fraud prevention. |
-| 10.8 | 🔲 Test on an internal-testing build | Internal testing track | Signed AAB, test account | Tap ⚡ → Watch video → check that you get 1 💎 gem, that the button shows X of 3 videos left today, that the Chieftain tab shows your gems, and that a gem buys a stat point. Watch 3 videos and check that the button shows "Daily limit reached" until the next UTC day. Check that videos are off during a Weekly Challenge run. Tap ⚡ → Privacy options and check that Google's consent form opens again (use a test EEA location with a debug build). Do not tap live ads on your own device. |
-
-Notes:
-- Reward: 1 💎 gem per video (`AD_GEMS_REWARD`), up to 3 videos a day (`AD_DAILY_LIMIT`; counted per UTC day, resets at 00:00 UTC). Gems are spent in the Chieftain tab: 1 gem buys 1 stat point (`GEM_STAT_COST`), which the player assigns with + to Strength, Leadership, Vitality or Fortune. Ads pay gems only, so yields stay ×1. Gems survive prestige and ascension. A video closed early or that fails to load pays nothing and uses no daily video. Weekly Challenge runs stay ×1, and ad videos and gem spending are off there.
-- The ads SDK raised the Android minimum to **minSdk 24 (Android 7.0+)** and needs **compileSdk 35** (`android/variables.gradle`). The project now uses **Android Gradle Plugin 8.7.3** and **Gradle 8.9** (`android/build.gradle`, `android/gradle/wrapper/gradle-wrapper.properties`), which support compileSdk 35. The CI workflow installs platform 35 and build-tools 35.0.0.
-- This build uses the standard `play-services-ads:25.6.0` SDK (supported through mid-2027). Google's newer GMA Next-Gen SDK is the planned replacement later.
-- The plugin asks for consent on each ad request (Google UMP), loads a rewarded ad, shows it, and pays the reward only when Google reports the reward was earned.
-- The ⚡ sheet has a small **Privacy options** button. It shows on Android when the ad unit ID is set. It opens Google's UMP privacy options form so players in the EEA/UK can change or withdraw their ad consent. In other regions it says that no choice is needed. Without a published privacy options message in AdMob, the button reports that the form is unavailable.
+If you add rewarded ads in a later update:
+1. Restore the native ads plugin and AdMob/UMP Gradle dependencies (removed in v1.13.0).
+2. Add a real AdMob App ID and rewarded ad unit ID. Never ship Google's sample App ID.
+3. Create an AdMob consent message in Privacy & messaging.
+4. Update `docs/privacy.html` (use `PRIVACY_ADMOB_SECTION.md`), Play Console **Ads** = Yes, and the **Data safety** form with the AdMob data types.
+5. Rebuild the signed AAB and test on an internal-testing build.
 
 ## What only YOU can do (can't be done from code)
 
@@ -235,9 +225,8 @@ Notes:
 - 🔐 Create and back up the upload keystore, and add the four signing secrets to GitHub (2.1–2.2)
 - 🏗 Run the Release AAB workflow and download the signed AAB (3.2)
 - 📸 Pick/upload store screenshots and paste the listing copy from `STORE_LISTING.md` (4.1–4.6)
-- 📄 Host the `docs/` folder (GitHub Pages) and paste the privacy policy URL in 5.5 and AdMob 10.5 (5.5)
+- 📄 Host the `docs/` folder (GitHub Pages) and paste the privacy policy URL in 5.5
 - ☁️ Create the Firebase / Play Games Services projects and paste their keys (Phase 7, 9)
-- 📺 Add your AdMob App ID, rewarded unit ID and consent message if using ads (Phase 10)
 - 💳 Complete the payments profile and create the `yields_x3` in-app product (5.9–5.11)
 - 🚀 Upload the signed AAB and submit for review (5.2, 6.3)
 

@@ -2317,7 +2317,7 @@ async function runAdFlowChecks() {
     nativeAds.showPrivacyOptions = () => { privacyCalls.push(1); return Promise.resolve(nextPrivacy); };
     ok("unconfigured ad unit blocks watching", A.configured() === false && A.blockReason() === "not-configured");
     ok("privacy options stay hidden until the ad unit is set", A.privacyAvailable() === false);
-    CONFIG.AD_REWARDED_UNIT_ID = "ca-app-pub-3940256099942544/5224354917";
+    CONFIG.AD_REWARDED_UNIT_ID = "test-rewarded-unit";
     ok("configured ad unit makes the reward ready", A.configured() === true && A.canWatch() === true && A.leftToday() === CONFIG.AD_DAILY_LIMIT);
     ok("configured ads show the privacy options button", A.privacyAvailable() === true);
     const p1 = await A.openPrivacyOptions();

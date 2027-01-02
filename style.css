@@ -783,6 +783,7 @@ img.px-ico.sm { width: 14px; height: 14px; vertical-align: middle; display: inli
 .challenge-code b { display: block; margin-top: 3px; font-size: 14px; color: var(--gold-bright); letter-spacing: 1px; word-break: break-all; }
 .challenge-share { width: 100%; margin: 8px 0 0; }
 .ad-box { margin-top: 12px; padding: 10px; border-radius: 10px; background: rgba(0,0,0,0.3); border: 1px solid var(--gold-soft); }
+.ad-box[hidden] { display: none; }
 .ad-head { font-size: 11.5px; font-weight: 800; color: var(--gold-bright); margin-bottom: 6px; text-align: center; }
 .ad-box .shop-status { margin-bottom: 0; text-align: center; }
 .ad-watch { width: 100%; margin: 8px 0 0; }

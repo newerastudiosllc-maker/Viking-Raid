@@ -28,12 +28,6 @@
         <meta-data
             android:name="com.google.android.gms.games.APP_ID"
             android:value="@string/game_services_project_id" />
-        <!-- Google AdMob app ID (rewarded video ads). Replace the sample test
-             app ID in res/values/strings.xml with your own AdMob app ID
-             before release. -->
-        <meta-data
-            android:name="com.google.android.gms.ads.APPLICATION_ID"
-            android:value="@string/admob_app_id" />
     </application>
 
     <!-- Permissions -->

@@ -137,7 +137,7 @@ jobs:
           chmod +x android/gradlew
           cd android && ./gradlew bundleRelease --console=plain
 
-      - name: Verify AAB is signed and has no install-packages permission
+      - name: Verify AAB is signed and has no install-packages or AdMob components
         run: |
           AAB=android/app/build/outputs/bundle/release/app-release.aab
           test -f "$AAB"
@@ -152,6 +152,19 @@ jobs:
             echo "::error::Release AAB is missing the Play Core update library."
             exit 1
           fi
+          if unzip -p "$AAB" base/manifest/AndroidManifest.xml | strings | grep -Eqi "com.google.android.gms.ads|admob_app_id|MobileAdsInitProvider|ACCESS_ADSERVICES|com.google.android.gms.permission.AD_ID"; then
+            echo "::error::Release AAB must not include AdMob/UMP components or the advertising-ID permission."
+            exit 1
+          fi
+          DEX_DIR=$(mktemp -d)
+          unzip -q -o "$AAB" 'base/dex/*' -d "$DEX_DIR"
+          if strings "$DEX_DIR"/base/dex/*.dex | grep -Eq "com/google/android/gms/ads|com/google/android/ump|ca-app-pub"; then
+            echo "::error::Release AAB code must not include the AdMob/UMP SDK or a sample AdMob ID."
+            rm -rf "$DEX_DIR"
+            exit 1
+          fi
+          rm -rf "$DEX_DIR"
+          echo "Ad check ok: no AdMob/UMP SDK, sample App ID or advertising-ID permission"
           ls -lh "$AAB"
           sha256sum "$AAB"
 

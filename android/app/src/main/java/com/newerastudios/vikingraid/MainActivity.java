@@ -15,7 +15,6 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(PlayUpdatePlugin.class);
         registerPlugin(PlayBillingPlugin.class);
         registerPlugin(PlayGamesPlugin.class);
-        registerPlugin(RewardedAdsPlugin.class);
         super.onCreate(savedInstanceState);
     }
 }

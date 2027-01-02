@@ -1,12 +1,10 @@
 /* ============================================================
    VIKING RAID — ads.js
-   Optional rewarded video (Google AdMob) in the Google Play app:
-   watch a short video to earn 💎 gems. Gems buy stat points in
-   the Chieftain tab. There is a daily video limit (UTC day), and
-   the reward is off during Weekly Challenge runs. The web build
-   has no ads. Every call fails soft, so the game always works
-   without ads. Players can change ad consent in ⚡ → Privacy
-   options (Google UMP).
+   Dormant rewarded-video bridge, kept for a future optional update.
+   The v1.13.0 release does not bundle AdMob, Google UMP or the native
+   RewardedAds plugin, so the ad box stays hidden and no ad SDK is
+   present. With no native plugin every call fails soft. The web build
+   has no ads.
    New Era Studios LLC
    ============================================================ */
 (function (global) {
@@ -73,6 +71,8 @@
 
   Ads.render = function () {
     if (!global.document) return;
+    const box = $("adBox");
+    if (box) box.hidden = !Ads.configured();
     const btn = $("adWatch");
     const statusEl = $("adStatus");
     const reason = Ads.blockReason();

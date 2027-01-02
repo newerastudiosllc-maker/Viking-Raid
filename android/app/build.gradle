@@ -86,9 +86,6 @@ dependencies {
     implementation 'com.google.android.play:app-update:2.1.0'
     // Google Play Games Services v2 for the global leaderboards (daily/weekly/all-time).
     implementation 'com.google.android.gms:play-services-games-v2:22.1.0'
-    // Google AdMob rewarded video ads + User Messaging Platform consent.
-    implementation 'com.google.android.gms:play-services-ads:25.6.0'
-    implementation 'com.google.android.ump:user-messaging-platform:4.0.0'
     testImplementation "junit:junit:$junitVersion"
     androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
     androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"

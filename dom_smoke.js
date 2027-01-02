@@ -1585,12 +1585,15 @@ async function runAsyncChecks() {
         if (status.textContent.indexOf("Google Play app") < 0) throw new Error("web ad note missing: " + status.textContent);
         const pbtn = doc.getElementById("adPrivacy");
         if (!pbtn || !pbtn.hidden) throw new Error("web privacy options button should be hidden");
-        window.CONFIG.AD_REWARDED_UNIT_ID = "ca-app-pub-3940256099942544/5224354917";
+        const adBox = doc.getElementById("adBox");
+        if (!adBox || !adBox.hidden) throw new Error("ad box should be hidden by default");
+        window.CONFIG.AD_REWARDED_UNIT_ID = "test-rewarded-unit";
         window.Capacitor = { isNativePlatform: () => true, Plugins: { RewardedAds: {
           showRewarded: () => Promise.resolve({ ok: true, shown: true, rewarded: true }),
           showPrivacyOptions: () => { privacyCalls++; return Promise.resolve({ ok: true, shown: true }); },
         } } };
         A.render();
+        if (adBox.hidden) throw new Error("ad box should show only when ads are configured");
         if (pbtn.hidden) throw new Error("native privacy options button should show when ads are set up");
         pbtn.click();
         await new Promise((r) => setTimeout(r, 0));

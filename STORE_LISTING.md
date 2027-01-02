@@ -9,7 +9,7 @@ Ready-to-paste copy and answers for Google Play Console. All assets are in the r
 - **Contact email:** newerastudiosllc@gmail.com
 - **Category:** Games → Role Playing (secondary: Strategy / Casual)
 - **Tags:** idle, incremental, RPG, Viking, clicker
-- **Price:** Free, with one optional in-app product (`yields_x3`, $0.99). Rewarded ads are off in the default build.
+- **Price:** Free, with one optional in-app product (`yields_x3`, $0.99). This release has no ads.
 - **Privacy Policy URL (after GitHub Pages is on):** `https://newerastudiosllc-maker.github.io/Viking-Raid/privacy.html`
 - **Landing page:** `https://newerastudiosllc-maker.github.io/Viking-Raid/`
 
@@ -56,8 +56,8 @@ Ready-to-paste copy and answers for Google Play Console. All assets are in the r
 > Viking Raid is free to play. It has one optional in-app purchase.
 
 Before publishing:
-- This copy matches the default build: ads off, Firebase off, Play Games leaderboards off. In Play Console, set **Ads** = No and **Data safety** = No data collected.
-- If you later turn on AdMob, Firebase or Play Games, update the copy, the Ads answer and the Data safety form before you release that update.
+- This copy matches the v1.13.0 release: no AdMob/UMP SDK, ads off, Firebase off, Play Games leaderboards off. In Play Console, set **Ads** = No and **Data safety** = No data collected.
+- If you later add AdMob, Firebase or Play Games, update the copy, the Ads answer and the Data safety form before you release that update.
 
 ## Graphics to upload
 
@@ -74,7 +74,7 @@ Recommended screenshot order: `02_raid.png`, `03_boss.png`, `04_forest.png`, `09
 
 **App access:** All functionality is available without special access. No login is required.
 
-**Ads:** Select **Yes, my app contains ads** only if you paste a real AdMob app ID and ad unit ID (`LAUNCH_CHECKLIST.md` Phase 10). Otherwise select **No**.
+**Ads:** Select **No**. This release does not include the AdMob SDK and shows no ads. If you add ads in a later update, select **Yes**, restore the AdMob plugin and SDKs, and update the Data safety form and privacy policy first.
 
 **Content rating questionnaire (typical answers):**
 - Category: Game
@@ -91,13 +91,14 @@ Expected rating: Teen / PEGI 12 / USK 12 (fantasy violence), not designed for ch
 
 **Target audience:** 13+ (not primarily child-directed). Do not opt in to Families.
 
-**Data safety (current default build: Firebase off, Play Games off, ads off):**
+**Data safety (v1.13.0 release: no AdMob/UMP SDK, Firebase off, Play Games leaderboards off):**
 - Data collected: **No**
 - Data shared: **No**
 - Data processed ephemerally: No
 - Security: No account; local save stays on device.
-- If you turn on optional services, update this form:
-  - **AdMob (Phase 10):** device or other IDs (advertising ID, app set ID), approximate location (IP), app interactions, diagnostics/crash logs; collected and shared for advertising, analytics and fraud prevention; encrypted in transit.
+- The release AAB contains no AdMob or User Messaging Platform SDK and does not declare the advertising-ID permission.
+- If you add optional services in a later update, update this form first:
+  - **AdMob (only if added later):** device or other IDs (advertising ID, app set ID), approximate location (IP), app interactions, diagnostics/crash logs; collected and shared for advertising, analytics and fraud prevention; encrypted in transit.
   - **Firebase cloud save / Invite a Friend / Friends / Guild Longship (Phase 7):** game save data and anonymous Firebase ID; collected for app functionality; not used for ads; encrypted in transit; user can disconnect in Settings.
   - **Google Play Games leaderboards (Phase 9):** player ID and scores/actions; collected/shared through Google Play Games for app functionality.
 

@@ -55,7 +55,7 @@ Every equipment bonus feeds directly back into the derived-stat formulas, so the
 - **🏴 Rival Jarl & Saga Chronicle** — every save has a recurring rival Jarl (Hrafn, Sigrun, or Bjarke) who taunts you at boss lairs and returns with a new line every time you slay him. From region 2, the Saga Chart also offers an optional **duel** with him once per region: each rival brings one rule (Hrafn's Unbroken: no crits unless Valkyrie's Wrath is active; Sigrun's Wolf Pack: the rival hits 30% harder; Bjarke's Iron Wall: the rival has 50% more health). A win pays runes, plunder and a Saga Chronicle line; a retreat spends the ambush for that region and writes a line too. Boss kills (in play or sacked by the crew while away) and finished Weekly runs write lines into the Saga Chronicle in the Hall of Legends. Unique relics are locked trophies: they cannot be sold or salvaged.
 - **🎨 Earned ship skins & titles** — five longship accent skins (Storm-Grey, Frostwolf, Ember-Tide, Goldenthane, Runebound) and six titles unlock from deeds (bosses, caches, prestige, unique relics, challenge runs, level 50). Equip them in the Hall; the skin accent recolours combat effects too. No purchases.
 - **⚡ Odin's Favor (24-hour in-app purchase)** — $0.99 through Google Play buys **24 hours** of ×3 gold, XP and rune yields from villages, boss lairs, treasure caches, the Jarl's Chest, rival duels and offline hauls. Tap the ⚡ button in the top bar; the HUD shows a ×3 badge and the sheet shows the time left. Buy again while active to add 24 more hours. The end time is saved so the timer runs offline, and Google Play restores unclaimed purchases on launch or with Restore Purchase. Cloud download, save import and upload keep the later end time, so time bought on one device is not lost when two saves meet. Weekly Challenge runs stay ×1 so every score is fair; Saga Shards and Marks of Valhalla are not multiplied. Product ID: `yields_x3`, a **consumable** in-app product (Google Play Billing 7.1.1 through the native `PlayBilling` plugin, which consumes each purchase so it can be bought again). The web build has no billing and shows the sheet as Play-only.
-- **🎬 Rewarded video ads (optional, Google AdMob)** — in the Google Play app, the ⚡ sheet offers a free option: watch a short video and get **1 💎 gem**, up to **3 videos a day** (`AD_DAILY_LIMIT`; the count resets at 00:00 UTC). Spend gems in the Chieftain tab to buy stat points for Strength, Leadership, Vitality or Fortune (`GEM_STAT_COST`). Ads pay gems only; gold and XP yields stay ×1. A video closed early or that fails to load pays nothing and does not use a daily video. Ad videos are off during Weekly Challenge runs (every score stays fair). Google's consent form (UMP) is shown when required, and players can change or withdraw ad consent in the game (⚡ → Privacy options). The web build hides the option with a short note, and every call fails soft. Product setup: see `LAUNCH_CHECKLIST.md` Phase 10. The Android build now needs minSdk 24 (Android 7.0+), compileSdk 35, Android Gradle Plugin 8.7.3 and Gradle 8.9 for the ads SDK.
+- **🎬 Rewarded video ads (not in this release)** — v1.13.0 ships without the AdMob SDK, Google UMP or the native ads plugin, so the release collects no ad data and has no advertising-ID permission. The dormant rewarded-video bridge in `js/ads.js`, gem stat purchases and tests remain for a future update, but the ad box stays hidden and no ad SDK is bundled. Adding ads later needs the native plugin and AdMob/UMP dependencies restored, a real AdMob App ID and ad unit, and updated Play **Ads**, **Data safety** and privacy policy answers. Gems still come from the Daily Raid Chest, Hall rewards and Season Pass.
 - **🤝 Invite a Friend (optional, uses the Firebase cloud setup)** — Settings → Invite a Friend gives each player a personal invite code. A friend enters it once per device. Both players get gold (equal to 10 villages at their own region) and 5 runes (`INVITE_REWARD_GOLD_FACTOR`, `INVITE_REWARD_RUNES`). One code per save, and one code per device (wiping the save does not reset it); up to 10 friends paid per invite code (`INVITE_MAX_REWARDS`). The inviter's payout is one Firestore transaction, so two linked devices cannot both get paid for the same friend. Invites are off during Weekly Challenge runs. The invite code is separate from the cloud sync code, so sharing it does not share your save. The section shows a note and stays off until Firebase is set up.
 - **🔓 Level unlocks** — optional features open in a gradual order of level: Daily Raid Chest (Lv 2), Boss Bounty (Lv 3), Rune Shop (Lv 4), Friends List (Lv 5), Gear Loadouts (Lv 6), Season Pass (Lv 8) and Guild Longship (Lv 10). A locked feature shows a short note with its level. The Summary tab lists every step. Unlocks use the best level ever reached, so Set Sail and Valhalla never lock a feature again. The Weekly Challenge runs at level 1, so all stay off there.
 - **🪙 Daily Raid Chest** — clear 3 villages in a UTC day (`DAILY_CHEST_GOAL`) to fill the chest, then claim it in Daily Quests for gold and runes. Claim on back-to-back days to grow the chest streak; every 7th day also pays a gem.
@@ -246,17 +246,18 @@ The game includes one Google Play in-app product: `yields_x3` — a $0.99 **cons
 
 A sideloaded debug APK cannot sell: the ⚡ sheet shows the Play-only note or "This item is not for sale yet" until the product is active for the installed build. The price shown in the button comes from Google Play; `$0.99` is only the fallback.
 
-## 🎬 Rewarded video ads setup (optional, Google AdMob)
+## 🎬 Rewarded video ads (not included in v1.13.0)
 
-The game ships one rewarded ad slot: watch a short video for 1 💎 gem, up to 3 videos a day (resets at 00:00 UTC). Gems buy stat points in the Chieftain tab. It needs Google AdMob and the Google Play app. Full steps are in `LAUNCH_CHECKLIST.md` **Phase 10**. The short version:
+The default release does not bundle AdMob, Google UMP or the native `RewardedAds` plugin. There is no sample App ID in `strings.xml`, no AdMob metadata in the manifest, and no advertising-ID permission. The ⚡ sheet hides the ad box, and the release collects no ad data.
 
-1. Create an AdMob account and app (`ca-app-pub-…~…` app ID) and one **Rewarded** ad unit (`ca-app-pub-…/…`).
-2. Paste the app ID into `android/app/src/main/res/values/strings.xml` → `admob_app_id` (replace Google's sample test ID).
-3. Paste the rewarded ad unit ID into `js/config.js` → `AD_REWARDED_UNIT_ID`.
-4. In AdMob → **Privacy & messaging**, create a consent message (needed for EEA users). The app shows Google's UMP consent form automatically when required.
-5. Update the Play Console **Data safety** form and your privacy policy for ads (see Phase 10).
+The dormant bridge (`js/ads.js`), gem stat purchase and tests remain for a future optional update. If you add rewarded ads later:
 
-Until the unit ID is set, the ad button stays hidden/disabled with a short note. The test unit ID `ca-app-pub-3940256099942544/5224354917` shows test ads only and pays nothing.
+1. Restore the native `RewardedAds` plugin and the AdMob/UMP Gradle dependencies.
+2. Add a real AdMob App ID and rewarded ad unit ID. Never use Google's sample App ID.
+3. Create an AdMob consent message in Privacy & messaging.
+4. Update the privacy policy, Play Console **Ads** answer and **Data safety** form **before** you release that update.
+
+The old ad wording stays in `PRIVACY_ADMOB_SECTION.md` and `LAUNCH_CHECKLIST.md` Phase 10 as a future checklist only.
 
 ## 📦 Build for the Google Play Store (Android AAB)
 
@@ -315,9 +316,9 @@ The debug APK workflow checks `assembleRelease` (unsigned) for minify/R8 errors 
 `docs/` holds two plain HTML pages with no build step:
 
 - `docs/index.html` — landing page with the Google Play button and a link to the policy.
-- `docs/privacy.html` — full privacy policy (local saves, optional cloud save, Play Games leaderboards, reminders, sharing, and ads with the consent choices).
+- `docs/privacy.html` — full privacy policy (local saves, optional cloud save, Play Games leaderboards, reminders and sharing; it states that this release has no ads).
 
-The placeholders are filled in: **New Era Studios LLC**, **January 2, 2027**, **2027**, contact **newerastudiosllc@gmail.com**. Turn on GitHub Pages for the `main` branch `/docs` folder (Settings → Pages → Deploy from a branch → `main` → `/docs`), then paste `https://newerastudiosllc-maker.github.io/Viking-Raid/privacy.html` into Play Console (5.5) and AdMob → Privacy & messaging (10.5). The ads wording alone stays in `PRIVACY_ADMOB_SECTION.md`.
+The placeholders are filled in: **New Era Studios LLC**, **January 2, 2027**, **2027**, contact **newerastudiosllc@gmail.com**. Turn on GitHub Pages for the `main` branch `/docs` folder (Settings → Pages → Deploy from a branch → `main` → `/docs`), then paste `https://newerastudiosllc-maker.github.io/Viking-Raid/privacy.html` into Play Console (5.5). The optional future ads wording in `PRIVACY_ADMOB_SECTION.md` is not part of this release.
 
 ## 🗂️ Project structure
 
@@ -344,7 +345,7 @@ Viking-Raid/
 │  ├─ notify.js             # Local reminders (Capacitor Local Notifications / Web Notifications)
 │  ├─ cloud.js              # Optional Firebase cloud save sync + invite-a-friend claims
 │  ├─ leaderboard.js        # Optional Play Games leaderboards (weekly + all-time) bridge
-│  ├─ ads.js                # Optional rewarded video ads (gems + daily limit) bridge
+│  ├─ ads.js                # Dormant rewarded-video bridge (hidden; no AdMob SDK in this release)
 │  ├─ app-update.js         # Update check: Google Play (release), GitHub APK (debug sideload), web
 │  ├─ cloud-config.example.js # Copy to js/cloud-config.js (gitignored) to enable cloud save
 │  ├─ ui.js                 # DOM UI controller (HUD, panels, modals, Back handling)
@@ -432,6 +433,7 @@ save always faces the same sequence — fair and reproducible.
 - ✅ Firestore rules + live emulator tests (friends, guild, invite claiming, cloud saves, multi-device sync); fixed invite and guild document ID collisions (all codes hashed to one doc) + v1.11.0 / build 12
 - ✅ Tighter /invites rules: own entry only, owner set once, owner-only paid claims; claim transaction sets owner once + emulator tests + v1.12.0 / build 13
 - ✅ Google Play updates: Play In-App Updates in release builds, Open Google Play fallback, Play release manifest drops install-packages permission, signed AAB workflow + v1.13.0 (Play code 1013000)
+- ✅ AdMob stripped from the v1.13.0 release: no AdMob/UMP SDK, no sample App ID, no native ads plugin, no advertising-ID permission; ad box hidden and Play data safety = No data collected
 
 **Planned next:**
 - Play Games Services achievements (leaderboards now ship; see the Play Console setup in `LAUNCH_CHECKLIST.md`)

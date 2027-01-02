@@ -350,13 +350,12 @@
     SHOP_YIELDS_X3_HOURS: 24,         // each purchase adds 24 hours of x3 yields
     SHOP_YIELDS_X3_MS: 24 * 3600 * 1000,
 
-    // --- Rewarded video ads (Google AdMob, Google Play app only) ---------
-    // Each completed video pays 💎 gems, up to a daily limit (resets at
-    // 00:00 UTC). Gems buy stat points in the Chieftain tab. Paste your AdMob
-    // rewarded ad unit ID (AdMob -> Apps -> Ad units). The comment shows
-    // Google's public TEST unit; it pays nothing — replace it before release.
-    // Leave empty to hide the ad reward.
-    AD_REWARDED_UNIT_ID: "",         // test: ca-app-pub-3940256099942544/5224354917
+    // --- Rewarded video ads (not in the v1.13.0 release) ----------------
+    // The default release ships without AdMob, Google UMP or the native
+    // RewardedAds plugin, so no ad SDK is bundled and the ad box stays hidden.
+    // Leave empty. Adding ads in a future update needs the native plugin and
+    // SDKs restored, plus updated Play Ads / Data safety / privacy answers.
+    AD_REWARDED_UNIT_ID: "",
     AD_DAILY_LIMIT: 3,                // videos per UTC day
     AD_GEMS_REWARD: 1,                // 💎 gems earned for each completed video
     GEM_STAT_COST: 1,                 // 💎 gems for one stat point

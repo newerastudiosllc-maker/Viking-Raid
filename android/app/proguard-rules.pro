@@ -20,12 +20,6 @@
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
 
-# Google Mobile Ads / UMP can pull in WorkManager + Room. Their classes are
-# created by reflection, so keep their no-argument constructors in release
-# (minified) builds.
--keep class * extends androidx.room.RoomDatabase { <init>(); }
--keep class * extends androidx.work.InputMerger { <init>(); }
-
 # Capacitor plugins are found by reflection (registerPlugin) and their
 # @PluginMethod / @ActivityCallback methods must keep their names in release.
 -keep public class * extends com.getcapacitor.Plugin { *; }
