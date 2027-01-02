@@ -2414,6 +2414,58 @@ async function runLeaderboardFlowChecks() {
   }
 }
 
+async function runAppUpdatePlayChecks() {
+  console.log("\n== Google Play app update ==");
+  const calls = [];
+  const origCap = global.Capacitor;
+  const origFetch = global.fetch;
+  let listenerCb = null;
+  let nextCheck = { available: false, downloaded: false, availableVersionCode: 0 };
+  const mock = {
+    getMode: function () { return Promise.resolve({ play: true }); },
+    addListener: function (ev, cb) { if (ev === "updateStatus") listenerCb = cb; },
+    check: function () { return Promise.resolve(nextCheck); },
+    startUpdate: function () { calls.push("start"); return Promise.resolve({ started: true, mode: "immediate" }); },
+    completeUpdate: function () { calls.push("complete"); return Promise.resolve({ ok: true }); },
+    openStore: function () { calls.push("store"); return Promise.resolve({ ok: true }); },
+  };
+  global.Capacitor = { isNativePlatform: function () { return true; }, Plugins: { PlayUpdate: mock } };
+  try {
+    await AppUpdate.detect();
+    ok("Play update mode is detected", AppUpdate.isPlayMode() === true);
+    let res = await AppUpdate.check();
+    ok("Play check with no newer version reports current", res.status === "current" && calls.length === 0);
+    nextCheck = { available: true, downloaded: false, availableVersionCode: 1014000 };
+    res = await AppUpdate.check();
+    ok("Play check reports an available update", res.status === "update" && res.remote === 1014000);
+    AppUpdate.openDownload();
+    await new Promise(function (r) { setTimeout(r, 0); });
+    ok("Play update starts the Google Play update flow", calls.join(",") === "start");
+    nextCheck = { available: true, downloaded: true, availableVersionCode: 1014000 };
+    res = await AppUpdate.check();
+    ok("Play check reports a downloaded update ready to restart", res.status === "ready");
+    AppUpdate.openDownload();
+    await new Promise(function (r) { setTimeout(r, 0); });
+    ok("Downloaded Play update calls completeUpdate", calls.join(",") === "start,complete");
+    if (listenerCb) listenerCb({ status: "downloaded" });
+    ok("Play update event marks the update downloaded", AppUpdate.isPlayMode() && calls.length === 2);
+    nextCheck = { available: true, downloaded: false, availableVersionCode: 1014000 };
+    mock.startUpdate = function () { return Promise.resolve({ started: false, reason: "not-allowed" }); };
+    await AppUpdate.check();
+    AppUpdate.openDownload();
+    await new Promise(function (r) { setTimeout(r, 0); });
+    ok("Play update falls back to the store page when Play cannot start", calls.indexOf("store") >= 0);
+    global.fetch = function () { throw new Error("Play mode must not fetch GitHub"); };
+    nextCheck = { available: false, downloaded: false };
+    res = await AppUpdate.check();
+    ok("Play update check does not call GitHub", res.status === "current" && calls.length >= 3);
+  } finally {
+    if (origCap === undefined) { try { delete global.Capacitor; } catch (e) {} } else global.Capacitor = origCap;
+    if (origFetch === undefined) { try { delete global.fetch; } catch (e) {} } else global.fetch = origFetch;
+    await AppUpdate.detect();
+  }
+}
+
 runAdFlowChecks().catch(function (e) {
   fail++;
   console.log("  ✗ FAIL: ad flow checks threw: " + ((e && e.stack) || e));
@@ -2423,6 +2475,9 @@ runAdFlowChecks().catch(function (e) {
 }).then(runShopFlowChecks).catch(function (e) {
   fail++;
   console.log("  ✗ FAIL: shop flow checks threw: " + ((e && e.stack) || e));
+}).then(runAppUpdatePlayChecks).catch(function (e) {
+  fail++;
+  console.log("  ✗ FAIL: play update checks threw: " + ((e && e.stack) || e));
 }).then(function () {
   console.log("\n== Level unlocks ==");
   const track = DATA.UNLOCK_TRACK || [];

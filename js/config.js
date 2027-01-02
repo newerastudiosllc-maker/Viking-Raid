@@ -9,7 +9,7 @@
 
   const CONFIG = {
     // --- Build / meta -------------------------------------------------
-    VERSION: "1.12.0",
+    VERSION: "1.13.0",
     SAVE_KEY: "vikingraid.save.v1",
     SAVE_INTERVAL_MS: 15000,        // autosave cadence
     AUTOSAVE_DIRTY: true,

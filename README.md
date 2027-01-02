@@ -44,6 +44,7 @@ Every equipment bonus feeds directly back into the derived-stat formulas, so the
 - **Returning-player catch-up** — a break of 24h or more grants a 30-minute **Welcome-back boost** (+50% gold and XP from raids); its timer starts when you begin play. **Mimir's Vigil** (Valhalla boon) adds +8h to the offline progress cap per rank, up to 32h, and raises offline rewards in step. You can also choose an **Away Goal** in Settings (Gold, Depth, or Loot) to steer what the crew does while you are gone. A broken daily streak can be repaired once per UTC week in the Daily Quests window; the offer stays open through that week until used, and the repair restores the streak you had before the break.
 - **Android Back button** — Back closes the onboarding coach, the top open window (Settings, Saga Chart, Daily Quests, and other modals), or a non-Raid tab. On the Raid screen, Back asks before leaving the app, then saves your progress. Uses `@capacitor/app` on Android.
 - **New version ready notice** — the game checks for a new offline cache at launch and whenever the app returns to the foreground. When one finishes installing, a "New version ready — Reload" bar stays in the HUD until you reload. Reload saves your progress, waits for the new service worker to take control, then reloads once. First installs show no notice. This notice is for the web/PWA build; native Android updates come from the Play Store.
+- **App updates** — Android builds installed from Google Play check Google Play for a newer version (Settings → Check for Updates, plus a silent check on launch and when you return to the app). Update via Google Play opens Google Play's update screen (immediate when allowed, otherwise flexible); Open Google Play opens the store page as a fallback. Google Play also updates the app automatically when the phone has automatic updates on. The Play build never downloads an update file itself and does not ask for the install-packages permission. Debug APK builds installed outside Google Play keep the GitHub updater: they check the newest debug release, download the APK in the app and open the phone installer. The browser/PWA version uses the service-worker reload notice above.
 - **Loot lock & comparison** — lock items so bulk salvage and auto-salvage skip them. Selecting an item shows the real change to Tap Damage, Crew DPS, Longship HP, Crit, Gold, Regen, and Damage Reduction before you equip it.
 - **⚔ Weekly Saga Challenge + rivals** — a fresh deterministic run each UTC week with the same starting gold and seeded world for everyone. No offline progress and no prestige: the score is how deep you raid. Best runs are kept per week and produce a shareable code such as `VRWC-261221-R4-V7-L18`. Paste a friend's code (current week only) to race their run on a two-lane track in the challenge window and the Saga Chart; a red rival flag shows their depth beside your faint personal-best flag. Share Score Code opens the device share sheet with your best result and code (it copies the code instead if the device has no share sheet). No server is needed. A run is a closed economy: Saga Path rewards and offline progress are off during the challenge, and only a run with at least one cleared village counts toward titles, achievements, and the Saga Path.
 - **📤 Weekly share reward** — the first share of a week pays a small reward in the main saga (4 runes plus gold equal to 3 villages at your region). Share the Weekly Challenge score code or the saga summary from the Summary tab; both work, and the reward can only be claimed once per UTC week. Weekly Challenge runs pay nothing, so every run stays fair. `CHALLENGE_SHARE_RUNES` and `CHALLENGE_SHARE_GOLD_FACTOR` in `config.js` set the amounts. Shared score codes and saga summaries also carry a link to the game on Google Play (`SHARE_URL` in `config.js`; set it to `""` to share text only).
@@ -145,8 +146,8 @@ python3 -m http.server 8080
 ```bash
 npm install            # pulls jsdom for the DOM test and the Firebase test tools
 npm test               # runs both suites
-#   • test_logic.js  — 726 core-simulation assertions (combat, leveling, upgrades, loot, runes, daily quests, combo, achievements, modifiers, Ragnarök, boss mechanics, boss tells/brace, warband units, expedition routes, region oaths, saga chart map, plunder frenzy, hall of legends, rune storms, valhalla ascension, returning-player catch-up, prestige, offline goals & march, save backup/recovery, loot locks/compare, unique relics & gear sets, weekly challenge, rival codes, rival Jarl & chronicle, skins & titles, challenge isolation & offline region crossing, weekly share reward, challenge history, Play Games leaderboard bridge, rewarded video gems & daily limit, gem stat points, invite a friend, daily chest, boss bounty, collection rewards, challenge twists, boss card, rune shop, gear loadouts, season pass, friends list, guild longship, cloud doc ids, level unlocks, ad privacy options)
-#   • dom_smoke.js   — 122 full-runtime checks in a real DOM (jsdom) with mocked canvas/audio
+#   • test_logic.js  — 735 core-simulation assertions (combat, leveling, upgrades, loot, runes, daily quests, combo, achievements, modifiers, Ragnarök, boss mechanics, boss tells/brace, warband units, expedition routes, region oaths, saga chart map, plunder frenzy, hall of legends, rune storms, valhalla ascension, returning-player catch-up, prestige, offline goals & march, save backup/recovery, loot locks/compare, unique relics & gear sets, weekly challenge, rival codes, rival Jarl & chronicle, skins & titles, challenge isolation & offline region crossing, weekly share reward, challenge history, Play Games leaderboard bridge, rewarded video gems & daily limit, gem stat points, invite a friend, daily chest, boss bounty, collection rewards, challenge twists, boss card, rune shop, gear loadouts, season pass, friends list, guild longship, cloud doc ids, level unlocks, ad privacy options, Google Play update flow)
+#   • dom_smoke.js   — 123 full-runtime checks in a real DOM (jsdom) with mocked canvas/audio
 npm run test:firebase  # Firestore rules + live friends/guild calls against the Firebase emulators (needs Java 11+ on PATH; the script checks Java, then .tools/)
 #   • test_firestore_rules.js — 68 Firestore rules checks (saves, invites, invitePlayers, profiles, guilds)
 #   • test_cloud_live.js      — 72 live checks driving js/cloud.js and State/Sys helpers for several players: friends list, Guild Longship, invite claiming, cloud save upload/download and multi-device sync
@@ -259,51 +260,51 @@ Until the unit ID is set, the ad button stays hidden/disabled with a short note.
 
 ## 📦 Build for the Google Play Store (Android AAB)
 
-The game ships as an **offline-first PWA**. To produce a Play Store **Android App Bundle**, we wrap it with [Capacitor](https://capacitorjs.com). One-time prerequisites: **Node 18+**, **Android Studio**, and the **Android SDK** (Java 17).
+The Android project is in `android/` (Capacitor + the native plugins). The release build is a **signed Android App Bundle** built by `.github/workflows/release-aab.yml`. Upload the AAB in **Google Play Console → Production → Create new release** under **New Era Studios LLC**. Store copy and Play Console answers are in [`STORE_LISTING.md`](STORE_LISTING.md).
+
+### One-time signing setup (do once, keep forever)
+
+1. Run `bash scripts/create-upload-keystore.sh` on your computer (needs JDK 17+). It creates `android/vikingraid-upload.keystore` and `android/keystore.properties` (both gitignored). Keep a secure backup: this key identifies your app. Turn on **Play App Signing** on the first upload so Google can help if the upload key is lost.
+2. Add four repository secrets in GitHub → **Settings → Secrets and variables → Actions**:
+   - `ANDROID_KEYSTORE_BASE64` — output of `base64 -w0 android/vikingraid-upload.keystore`
+   - `ANDROID_KEYSTORE_PASSWORD` — the keystore password
+   - `ANDROID_KEY_ALIAS` — `vikingraid`
+   - `ANDROID_KEY_PASSWORD` — the key password (same as the keystore password by default)
+
+The Play release build does **not** include `REQUEST_INSTALL_PACKAGES` or the APK updater; it updates through Google Play In-App Updates (`PlayUpdatePlugin.java`, `com.google.android.play:app-update:2.1.0`). The debug APK keeps the direct GitHub updater and is only for sideload testing.
+
+### Release an update
+
+1. Bump `"version"` in `package.json` (for example `1.13.0` → `1.14.0`) and add a `WHATS_NEW` entry in `js/data.js`.
+2. Commit and push. Then tag and push the tag:
+   ```bash
+   git tag v1.14.0
+   git push origin v1.14.0
+   ```
+3. The **Release AAB** workflow runs tests + balance gate, stamps the version, builds the web bundle, builds the signed AAB and checks that it is signed and has no install-packages permission.
+4. Download `app-release.aab` from the workflow run's **Artifacts** section and upload it in Play Console → Production → Create new release. You can also start the workflow by hand from **Actions → Release AAB → Run workflow**.
+
+`versionName` comes from `package.json`. The Play `versionCode` is computed as `major*1000000 + minor*1000 + patch` (`1.13.0` → `1013000`), so every version bump gives a higher code. The Debug APK workflow uses its own build numbers (`100 + run number`); uninstall a debug APK before installing the Play build because the signatures differ.
+
+### Local build (optional)
+
+With JDK 17 and Android SDK platform 35 + build-tools 35.0.0 installed and `ANDROID_HOME` set:
 
 ```bash
-# 1. Install dependencies (Capacitor + tooling)
-npm install
-
-# 2. Build the offline web bundle into ./www
-npm run build:web
-
-# 3. Generate native icons & splash screens (zero-config — the assets/ folder
-#    already contains icon-only/icon-foreground/icon-background/splash/splash-dark)
-npm install -D @capacitor/assets && npx capacitor-assets generate --android
-
-# 4. Add the Android platform (creates ./android)
-npx cap add android
-npx cap sync android
-
-# 5. Open in Android Studio and build the release AAB
-npx cap open android
-#    → Build ▸ Generate Signed Bundle / APK ▸ Android App Bundle
-```
-
-Then upload the `.aab` to the **Google Play Console** under your **New Era Studios LLC** developer account.
-
-**Command-line build (no Android Studio):** with JDK 17 and Android SDK platform 34 + build-tools 34.0.0 installed and `ANDROID_HOME` set:
-
-```bash
 npm run build:web
 npx cap sync android
-cd android && ./gradlew assembleDebug bundleRelease
-# → app/build/outputs/apk/debug/app-debug.apk        (debug-signed, sideload for device tests)
-# → app/build/outputs/bundle/release/app-release.aab (unsigned: sign with your upload keystore)
+cd android && ./gradlew bundleRelease --console=plain
+# → app/build/outputs/bundle/release/app-release.aab
+#   Signed when android/keystore.properties (or ANDROID_KEYSTORE_* env vars) is present; unsigned otherwise.
 ```
 
-The Android project is generated (gitignored), so run `npx cap add android` first on a fresh checkout. `dist/` is a scratch drop for built artifacts and is not committed. Release bundles from Gradle are **unsigned** until you add your upload keystore (`jarsigner -verify` reports "jar is unsigned"); the debug APK is only for test phones and emulators.
+The debug APK workflow checks `assembleRelease` (unsigned) for minify/R8 errors and publishes `app-debug.apk` to the `debug-latest` GitHub release for sideload testers. It is not the Play upload file.
 
 > **Old WebView compatibility:** Android WebView older than Chromium 87 ignores the CSS `inset` shorthand and older than 84 ignores flexbox `gap`. Keep explicit `top/right/bottom/left` edges on full-screen layers (`#stage`, `#splash`, `.modal`), and add plain margins where spacing matters.
 
-> **Local reminders:** `npm install` now includes `@capacitor/local-notifications`. `npx cap add android` / `npx cap sync android` registers it automatically. Reminders are local device notifications only — no Firebase Cloud Messaging or server is needed.
+> **Local reminders:** `npm install` includes `@capacitor/local-notifications`, registered by `npx cap sync android`. Reminders are local device notifications only — no Firebase Cloud Messaging or server is needed.
 
-**Before release, update the Android identity in `capacitor.config.json`:**
-- `appId` — `com.newerastudios.vikingraid` (reverse-DNS package name)
-- `appName` — `Viking Raid`
-- App version: set `versionName` (and bump `versionCode` for every upload) in `android/app/build.gradle`, and keep it in step with `package.json` → `version`. The native build does not read `package.json`.
-- Sign the AAB with your upload keystore (keep `*.keystore` / `keystore.properties` out of git — they're in `.gitignore`).
+**Android identity (`capacitor.config.json`):** `appId` `com.newerastudios.vikingraid`, `appName` `Viking Raid`.
 
 > The Capacitor WebView serves the bundled `www/` files locally, so the app is **fully offline** with no service-worker dependency.
 
@@ -316,7 +317,7 @@ The Android project is generated (gitignored), so run `npx cap add android` firs
 - `docs/index.html` — landing page with the Google Play button and a link to the policy.
 - `docs/privacy.html` — full privacy policy (local saves, optional cloud save, Play Games leaderboards, reminders, sharing, and ads with the consent choices).
 
-Before you host: replace `[LAST UPDATED DATE]`, `[STUDIO NAME]`, `[CONTACT EMAIL]` and `[YEAR]`. Then turn on GitHub Pages for the `main` branch `/docs` folder (or upload the folder to your site). Paste the policy URL into Play Console (5.5) and AdMob → Privacy & messaging (10.5). The ads wording alone stays in `PRIVACY_ADMOB_SECTION.md`.
+The placeholders are filled in: **New Era Studios LLC**, **January 2, 2027**, **2027**, contact **newerastudiosllc@gmail.com**. Turn on GitHub Pages for the `main` branch `/docs` folder (Settings → Pages → Deploy from a branch → `main` → `/docs`), then paste `https://newerastudiosllc-maker.github.io/Viking-Raid/privacy.html` into Play Console (5.5) and AdMob → Privacy & messaging (10.5). The ads wording alone stays in `PRIVACY_ADMOB_SECTION.md`.
 
 ## 🗂️ Project structure
 
@@ -332,6 +333,7 @@ Viking-Raid/
 │                           #   (icon-only/foreground/background, splash, splash-dark)
 ├─ assets/icons/            # Pixel UI icons: 5 ability, 3 unit, 3 route, 5 tab + 9 HUD glyphs
 │                           #   (Genesis versions generated by scripts/genesis-art.py; run it last)
+├─ STORE_LISTING.md          # Ready-to-paste Play Store copy, data safety and content rating answers
 ├─ js/
 │  ├─ config.js             # ⚙️ All balance constants & formula helpers (TUNE HERE)
 │  ├─ data.js               # Static defs: stats, upgrades, saga, regions, names
@@ -343,15 +345,20 @@ Viking-Raid/
 │  ├─ cloud.js              # Optional Firebase cloud save sync + invite-a-friend claims
 │  ├─ leaderboard.js        # Optional Play Games leaderboards (weekly + all-time) bridge
 │  ├─ ads.js                # Optional rewarded video ads (gems + daily limit) bridge
-├─ docs/                    # Ready-to-host landing page (index.html) + privacy policy (privacy.html) for GitHub Pages
+│  ├─ app-update.js         # Update check: Google Play (release), GitHub APK (debug sideload), web
 │  ├─ cloud-config.example.js # Copy to js/cloud-config.js (gitignored) to enable cloud save
 │  ├─ ui.js                 # DOM UI controller (HUD, panels, modals, Back handling)
 │  ├─ back.js               # Android Back button (Capacitor App plugin)
 │  ├─ update.js             # Service-worker update notice + safe reload
 │  └─ main.js               # Bootstrap, fixed-timestep loop, event wiring
 ├─ assets/fonts/            # Local OFL pixel fonts: Pixelify Sans + Silkscreen (with licences)
+├─ docs/                    # Ready-to-host landing page (index.html) + privacy policy (privacy.html) for GitHub Pages
+├─ android/                 # Capacitor Android project, native plugins and release manifest
 ├─ scripts/build-web.js     # Copies the game into ./www for Capacitor
+├─ scripts/create-upload-keystore.sh # Creates the Play upload key + gitignored keystore.properties
 ├─ scripts/balance-sim.js   # Automated balance bot / wall detector
+├─ .github/workflows/debug-apk.yml  # Sideload debug APK on every push
+├─ .github/workflows/release-aab.yml # Signed Play AAB on v* tags or manual run
 ├─ scripts/genesis-art.py   # Genesis art pass: quantises runtime art (from git commit f888bd7) to the Mega Drive 9-bit palette + HUD pixel icons
 ├─ firebase.json            # Firebase emulator ports (Firestore 8080, Auth 9099) + rules file
 ├─ firestore.rules          # Firestore security rules (same block as the README setup)
@@ -424,6 +431,7 @@ save always faces the same sequence — fair and reproducible.
 - ✅ Level unlock track (Lv 2 Daily Raid Chest to Lv 10 Guild Longship), best-level memory through Set Sail and Valhalla, party chest week-boundary fix, invite owner fix for two devices + v1.10.0 / build 11
 - ✅ Firestore rules + live emulator tests (friends, guild, invite claiming, cloud saves, multi-device sync); fixed invite and guild document ID collisions (all codes hashed to one doc) + v1.11.0 / build 12
 - ✅ Tighter /invites rules: own entry only, owner set once, owner-only paid claims; claim transaction sets owner once + emulator tests + v1.12.0 / build 13
+- ✅ Google Play updates: Play In-App Updates in release builds, Open Google Play fallback, Play release manifest drops install-packages permission, signed AAB workflow + v1.13.0 (Play code 1013000)
 
 **Planned next:**
 - Play Games Services achievements (leaderboards now ship; see the Play Console setup in `LAUNCH_CHECKLIST.md`)

@@ -630,6 +630,7 @@
 
     // --- What's New: shown once to returning players after an update ---
     WHATS_NEW: [
+      { icon: "🏪", title: "Google Play updates", text: "The Google Play version now uses Google Play in-app updates. Settings → Check for Updates shows when a new version is ready. Tap Update via Google Play to open Google Play's update screen, or Open Google Play for the store page. Updates install through Google Play and your save stays safe. Debug APK builds keep the direct download updater." },
       { icon: "🔒", title: "Safer invites", text: "Invite rules are tighter now. A signed-in player can add only its own entry, the invite owner is set once and cannot be changed, and only the owner can mark friends as paid. Update your Firestore rules to the new /invites block in the README." },
       { icon: "☁️", title: "Cloud ID fix", text: "Invite codes and Guild Longship codes now each map to their own Firestore document. Before, codes with the same first letters could share one document. Update your Firestore rules if you have not added the friends and guild rules yet. Your save version and progress stay the same." },
       { icon: "🔓", title: "Level unlocks", text: "Features now open as you level up: Daily Raid Chest (Lv 2), Boss Bounty (Lv 3), Rune Shop (Lv 4), Friends List (Lv 5), Gear Loadouts (Lv 6), Season Pass (Lv 8) and Guild Longship (Lv 10). The Summary tab lists them. Your best level is kept through Set Sail and Valhalla, so unlocked features stay open." },

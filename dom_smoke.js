@@ -1788,6 +1788,58 @@ async function runAsyncChecks() {
       }
     });
 
+    await acheck("app update: Play Store build shows Play update and store buttons", async () => {
+      const AU = window.AppUpdate;
+      const banner = doc.getElementById("apkUpdate");
+      const installBtn = doc.getElementById("updateInstall");
+      const browserBtn = doc.getElementById("updateBrowser");
+      const status = doc.getElementById("updateStatus");
+      const hadCap = window.Capacitor;
+      const calls = [];
+      let available = false, downloaded = false;
+      const mock = {
+        getMode: () => Promise.resolve({ play: true }),
+        addListener: () => {},
+        check: () => Promise.resolve({ available: available || downloaded, downloaded: downloaded, availableVersionCode: 1014000 }),
+        startUpdate: () => { calls.push("start"); return Promise.resolve({ started: true, mode: "immediate" }); },
+        completeUpdate: () => { calls.push("complete"); return Promise.resolve({ ok: true }); },
+        openStore: () => { calls.push("store"); return Promise.resolve({ ok: true }); },
+      };
+      window.Capacitor = { isNativePlatform: () => true, Plugins: { PlayUpdate: mock } };
+      try {
+        await AU.detect();
+        if (!AU.isPlayMode()) throw new Error("play mode not detected");
+        if (browserBtn.style.display === "none" || browserBtn.textContent.indexOf("Open Google Play") < 0) throw new Error("Play store button wrong: " + browserBtn.textContent);
+        const cur = await AU.check();
+        if (cur.status !== "current" || status.textContent.indexOf("Updates install through Google Play") < 0) throw new Error("current status wrong: " + status.textContent);
+        available = true;
+        const up = await AU.check();
+        if (up.status !== "update" || banner.hidden || installBtn.style.display === "none") throw new Error("update UI not shown");
+        if (installBtn.textContent.indexOf("Update via Google Play") < 0) throw new Error("install label wrong: " + installBtn.textContent);
+        click("#updateInstall");
+        await new Promise((r) => setTimeout(r, 0));
+        if (calls.join(",") !== "start") throw new Error("Play update not started: " + calls.join(","));
+        downloaded = true; available = false;
+        const ready = await AU.check();
+        if (ready.status !== "ready") throw new Error("downloaded check wrong: " + JSON.stringify(ready));
+        if (installBtn.textContent.indexOf("Restart") < 0) throw new Error("restart label missing: " + installBtn.textContent);
+        click("#updateInstall");
+        await new Promise((r) => setTimeout(r, 0));
+        if (calls.join(",") !== "start,complete") throw new Error("complete not called: " + calls.join(","));
+        click("#updateBrowser");
+        await new Promise((r) => setTimeout(r, 0));
+        if (calls.indexOf("store") < 0) throw new Error("store button did not open Google Play");
+      } finally {
+        available = false; downloaded = false;
+        if (hadCap === undefined) { try { delete window.Capacitor; } catch (e) {} } else window.Capacitor = hadCap;
+        await AU.detect();
+        banner.hidden = true;
+        installBtn.style.display = "none";
+        browserBtn.style.display = "none";
+        browserBtn.textContent = "🌐 Download in Browser";
+      }
+    });
+
     await acheck("native reminders schedule 14 daily + 8 storm + 4 weekly slots and offline", async () => {
       // Weekly reset reminder: Monday 00:05 UTC (next Monday when this week's passed).
       const wed = Date.UTC(2027, 0, 6, 12, 0, 0); // Wed Jan 6 2027

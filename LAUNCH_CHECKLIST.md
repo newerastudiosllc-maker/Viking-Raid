@@ -49,7 +49,7 @@ Legend: ✅ already done in this repo · 🔲 your action · 💰 may cost money
 | Recurring rival Jarl, Saga Chronicle, earned ship skins (5) and titles (6) | ✅ |
 | Optimized WebP runtime art (~1.6 MB vs ~27 MB PNG) | ✅ |
 | Automated balance bot (`npm run balance`) — plays to region 12 using abilities, enchanting, prestige, and Valhalla | ✅ |
-| Tests (`npm test` → 848 checks: 726 logic + 122 DOM, 0 errors; `npm run test:firebase` → 140 emulator checks: 68 Firestore rules + 72 live calls covering friends, guild, invite claiming, cloud saves and multi-device sync, 0 errors) | ✅ |
+| Tests (`npm test` → 858 checks: 735 logic + 123 DOM, 0 errors; `npm run test:firebase` → 140 emulator checks: 68 Firestore rules + 72 live calls covering friends, guild, invite claiming, cloud saves and multi-device sync, 0 errors) | ✅ |
 | Weekly share reward (first share each week pays runes + gold), Hall of Champions, Play Games leaderboard bridge (weekly + all-time; hidden until set up) | ✅ |
 | Weekly reset reminder (Monday 00:05 UTC), Google Play link in share text, ready-to-host landing + privacy pages (`docs/`), release build check (`assembleRelease`) in the debug APK workflow | ✅ |
 | Rewarded video ad reward (up to 3 videos a day pay gems; gems buy stat points; AdMob) + native plugin with UMP consent (hidden until set up) | ✅ |
@@ -61,6 +61,12 @@ Legend: ✅ already done in this repo · 🔲 your action · 💰 may cost money
 | Level unlocks: Daily Raid Chest (Lv 2), Boss Bounty (Lv 3), Rune Shop (Lv 4), Friends List (Lv 5), Gear Loadouts (Lv 6), Season Pass (Lv 8), Guild Longship (Lv 10); best level kept through prestiges; Summary tab list | ✅ |
 | Cloud document ID fix: invite codes and guild codes hash the full code (previously all codes shared one invite doc and guild docs shared by prefix) | ✅ |
 | Balance gate in CI (`npm run balance -- --strict`) | ✅ |
+| Google Play updates: release builds use Google Play In-App Updates (`PlayUpdatePlugin.java`, Play Core app-update 2.1.0); Settings → Check for Updates opens Google Play's update screen; Open Google Play is the fallback; Play build never downloads an APK | ✅ |
+| Release manifest split: `REQUEST_INSTALL_PACKAGES` + APK updater plugin are debug-only; release AAB keeps only Google Play updates | ✅ |
+| Signed Play AAB workflow (`.github/workflows/release-aab.yml`): tests, balance gate, version stamping, signed bundle, signature + permission checks, artifact download | ✅ |
+| Upload keystore helper (`scripts/create-upload-keystore.sh`) + release signing config from `android/keystore.properties` or `ANDROID_KEYSTORE_*` env vars | ✅ |
+| Store listing kit (`STORE_LISTING.md`): short/full description, category, data safety, content rating, product, asset paths | ✅ |
+| Privacy policy + landing page (`docs/`) filled: New Era Studios LLC, January 2, 2027, 2027, newerastudiosllc@gmail.com | ✅ |
 
 ---
 
@@ -79,31 +85,23 @@ Legend: ✅ already done in this repo · 🔲 your action · 💰 may cost money
 
 | # | Task | Where | What you need | Notes |
 |---|---|---|---|---|
-| 2.1 | 🔲 Generate a **release keystore** 🔐 | Terminal | Run once: <br>`keytool -genkeypair -v -keystore vikingraid.keystore -alias vikingraid -keyalg RSA -keysize 2048 -validity 10000` | Choose strong passwords. **This file IS your app's identity** — lose it and you can never update the app on Play. |
-| 2.2 | 🔲 Store the keystore **securely + backed up** 🔐 | Password manager + encrypted cloud backup + offline USB | `vikingraid.keystore`, its alias (`vikingraid`), and both passwords | Google also offers **Play App Signing** (recommended) — you upload with this key, Google re-signs with their key. Enable it during first upload. |
+| 2.1 | 🔲 Generate the **upload keystore** 🔐 | Terminal (project root) | Run once: <br>`bash scripts/create-upload-keystore.sh` (needs JDK 17+) | Creates `android/vikingraid-upload.keystore` + `android/keystore.properties` (both gitignored). Use strong passwords. **This key IS your app's upload identity** — keep a backup. Google Play App Signing (recommended) lets Google help if an upload key is lost. |
+| 2.2 | 🔲 Add **signing secrets to GitHub** 🔐 | GitHub repo → Settings → Secrets and variables → Actions | `ANDROID_KEYSTORE_BASE64` (output of `base64 -w0 android/vikingraid-upload.keystore`), `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` (`vikingraid`), `ANDROID_KEY_PASSWORD` | The Release AAB workflow reads these. Back up the keystore + passwords in a password manager and offline. Never commit them. Enable **Play App Signing** during first upload. |
 | 2.3 | ✅ Confirm package id | `capacitor.config.json` | `appId: "com.newerastudios.vikingraid"` | Change here **before** first build if you want a different id. Can't change after publishing. |
-| 2.4 | 🔲 Set version for first release | `package.json` → `"version"` | e.g. `"1.0.0"` | Bump for every update. Android also needs `versionCode` (integer) — set in `android/app/build.gradle` after `cap add`. |
+| 2.4 | ✅ Version scheme ready | `package.json` → "version" | `1.13.0` now | Bump `package.json` for each update. The Release AAB workflow stamps `versionName` from `package.json` and sets Play `versionCode = major*1000000 + minor*1000 + patch` (`1.13.0` → `1013000`). The Debug APK workflow uses `100 + run number` for sideload builds. |
 
 ---
 
 ## Phase 3 — Build the Android App Bundle (AAB)
 
-Run these in the project root:
-
-```bash
-npm install                      # Capacitor + tooling
-npm run build:web                # copies the game into ./www
-npx capacitor-assets generate --android   # icons + splash — sources already in assets/: icon-only, icon-foreground, icon-background, splash, splash-dark (run: npm i -D @capacitor/assets first)
-npx cap add android              # creates ./android  (first time only)
-npx cap sync android             # copies ./www + plugins into the native project
-npx cap open android             # opens the project in Android Studio
-```
+The Android project is already in `android/`. The **Release AAB** workflow builds the signed Play upload file in the cloud.
 
 | # | Task | Where | What you need | Notes |
 |---|---|---|---|---|
-| 3.1 | 🔲 Run the commands above | Terminal → Android Studio | Phase 1 + Phase 2 done | `npx cap add android` is one-time; for later updates use `npm run build:web && npx cap sync`. |
-| 3.2 | 🔲 Generate the signed **AAB** | Android Studio → **Build ▸ Generate Signed Bundle / APK ▸ Android App Bundle** | Your keystore (2.1) | Choose **release** variant. Output: `android/app/build/outputs/bundle/release/app-release.aab`. |
-| 3.3 | 🔲 (Optional) Test the **APK** on a real phone first | Android Studio → Build APK, or `adb install` | USB cable + dev mode | Validate offline play, tap feel, save/load on a real device before submitting. |
+| 3.1 | ✅ Build pipeline ready | `.github/workflows/release-aab.yml` | — | Runs tests + balance gate, stamps version, runs `npm run build:web`, `npx cap sync android`, `./gradlew bundleRelease`, checks the AAB is signed and has no `REQUEST_INSTALL_PACKAGES`, then uploads the AAB artifact. |
+| 3.2 | 🔲 Build the signed **AAB** | GitHub → Actions → **Release AAB** → Run workflow (or push a tag like `v1.13.0`) | Phase 2 secrets added (2.1–2.2) | Download `app-release.aab` from the run's **Artifacts** section. Without the secrets the workflow stops with a clear error. |
+| 3.3 | 🔲 (Optional) Test the **APK** on a real phone first | Debug APK workflow → release `debug-latest` | Android phone with install-from-unknown-apps allowed | Sideload test only. It uses the GitHub updater. Uninstall it before installing the Play build (signatures differ). |
+| 3.4 | 🔲 Local build (optional) | Terminal | JDK 17 + Android SDK 35 + `ANDROID_HOME` | `npm run build:web && npx cap sync android && cd android && ./gradlew bundleRelease --console=plain` → `android/app/build/outputs/bundle/release/app-release.aab`. Signed when `android/keystore.properties` exists. |
 
 ---
 
@@ -112,11 +110,11 @@ npx cap open android             # opens the project in Android Studio
 | # | Asset | Spec | Where to put it | How to make it |
 |---|---|---|---|---|
 | 4.1 | 🔲 App icon | 512×512 PNG, 32-bit, no alpha | Play Console → app → Main store listing | **Ready:** upload `assets/icon-512.png` (flatten alpha if Console complains). |
-| 4.2 | 🔲 **Screenshots** (min 2, rec 3–8) | Phone: 16:9 or 9:16, min 320px, max 3840px JPEG/PNG | Play Console → Main store listing | **Starter set included:** `screenshots/01_splash.png … 11_valhalla.png` (true 1080×2340 renders, unique art per region + boss lair). Regenerate any time with `npm i @napi-rs/canvas && node scripts/screenshot.js`. For live captures, run on a real device and use `adb exec-out screencap -p > shot.png`. |
+| 4.2 | 🔲 **Screenshots** (min 2, rec 3–8) | Phone: 16:9 or 9:16, min 320px, max 3840px JPEG/PNG | Play Console → Main store listing | **Starter set included:** `screenshots/01_splash.png … 11_valhalla.png` (true 1080×2340 renders, unique art per region + boss lair). Pick the best 8 in the order listed in `STORE_LISTING.md`. Regenerate any time with `npm i @napi-rs/canvas && node scripts/screenshot.js`. For live captures, run on a real device and use `adb exec-out screencap -p > shot.png`. |
 | 4.3 | 🔲 Feature graphic (optional but recommended) | 1024×500 PNG/JPEG | Play Console → Main store listing | **Ready:** upload `screenshots/feature_graphic.png` (longship key art + "Viking Raid" + tagline, exact 1024×500). |
-| 4.4 | 🔲 Short description | ≤ 80 chars | Main store listing | e.g. *"Plunder, level & set sail. An epic Viking raiding RPG."* |
-| 4.5 | 🔲 Full description | ≤ 4000 chars | Main store listing | Expand on features: loops, loot, runes, daily quests, prestige, offline play. |
-| 4.6 | 🔲 App category / tags | Game ▸ Role Playing (or Strategy) | Main store listing | Tags: idle, rpg, viking, clicker, incremental. |
+| 4.4 | 🔲 Short description | ≤ 80 chars | Main store listing | **Ready in `STORE_LISTING.md`:** *"Plunder, level and set sail in this epic Viking idle RPG."* (56 chars) |
+| 4.5 | 🔲 Full description | ≤ 4000 chars | Main store listing | **Ready in `STORE_LISTING.md`** — paste the full description. |
+| 4.6 | 🔲 App category / tags | Game ▸ Role Playing (or Strategy) | Main store listing | **Ready in `STORE_LISTING.md`** — tags: idle, rpg, viking, clicker, incremental. |
 
 ---
 
@@ -125,10 +123,10 @@ npx cap open android             # opens the project in Android Studio
 | # | Task | Where | What you need | Notes |
 |---|---|---|---|---|
 | 5.1 | 🔲 **Create app** | Play Console → "Create app" | App name "Viking Raid", paid/free (free), declarations | Free app with one in-app product (`yields_x3`, $0.99; see 5.9–5.11). |
-| 5.2 | 🔲 Upload first **AAB** | Play Console → app → Production → Create release | The `.aab` from 3.2 + signing | Enable **Play App Signing** when prompted (recommended). |
+| 5.2 | 🔲 Upload first **AAB** | Play Console → app → Production → Create release | The signed `.aab` artifact from the Release AAB workflow (3.2) | Enable **Play App Signing** when prompted (recommended). Store copy + answers are in `STORE_LISTING.md`. |
 | 5.3 | 🔲 **Content rating** questionnaire | Play Console → App content → Content rating | Answer ~10 questions (violence = cartoon/fantasy, no gambling/real money) | Yields an ESRB/PEGI/etc. rating. Required to publish. |
 | 5.4 | 🔲 **Data safety** form | Play Console → App content → Data safety | Default setup (no cloud save, no leaderboards, no ads): **no data collected** (local saves). With the **Play Games leaderboards** (Phase 9) on, declare the data shared with Google Play Games: player ID and game scores/actions, used for gameplay features and not for ads. With **AdMob rewarded ads** (Phase 10) on, declare the data the ads SDK collects and shares (IP address / approximate location, device and advertising ID, app interactions, diagnostics) for advertising, analytics and fraud prevention. If you enable the optional cloud save (Firebase anonymous auth + Firestore), also declare the saved game data and anonymous ID (this also covers Invite a Friend claims, public friend profiles with region/level, and Guild Longship member records). | Update this form whenever you add a service. |
-| 5.5 | 🔲 **Privacy Policy** URL 🔲 | Play Console → App content → Privacy Policy | A hosted privacy policy page (even a simple one) | Required. A ready draft is in `docs/privacy.html` (full policy) with `docs/index.html` (landing page). Replace `[LAST UPDATED DATE]`, `[STUDIO NAME]`, `[CONTACT EMAIL]` and `[YEAR]`, host the `docs/` folder (for example GitHub Pages → main branch → `/docs`), then paste the `privacy.html` URL here and in AdMob → Privacy & messaging (10.5). The policy already covers local saves, optional cloud save, Play Games leaderboards, reminders, sharing, and ads (including ⚡ → Privacy options). The ads section alone is in `PRIVACY_ADMOB_SECTION.md`. Sharing a score code sends only that code (plus the public Play Store link) to the app the player picks. |
+| 5.5 | 🔲 **Privacy Policy** URL 🔲 | Play Console → App content → Privacy Policy | A hosted privacy policy page (even a simple one) | Required. Ready in `docs/privacy.html` (full policy) with `docs/index.html` (landing page); placeholders are filled (New Era Studios LLC, January 2, 2027, newerastudiosllc@gmail.com). Host the `docs/` folder (GitHub Pages → Deploy from a branch → `main` → `/docs`), then paste `https://newerastudiosllc-maker.github.io/Viking-Raid/privacy.html` here and in AdMob → Privacy & messaging (10.5). The policy already covers local saves, optional cloud save, Play Games leaderboards, reminders, sharing, and ads (including ⚡ → Privacy options). The ads section alone is in `PRIVACY_ADMOB_SECTION.md`. Sharing a score code sends only that code (plus the public Play Store link) to the app the player picks. |
 | 5.6 | 🔲 Target audience & content | Play Console → App content | 13+ typically | Declared ads/no-ads, app category. |
 | 5.7 | 🔲 Government / news app declarations | App content | "No" for both | Standard for a game. |
 | 5.8 | 🔲 Select "Default app" for store | Store settings | Confirm | — |
@@ -189,20 +187,25 @@ Notes:
 |---|---|---|
 | 8.1 | 🔲 Monitor crashes / ANRs | Play Console → Quality → Android vitals | Watch for WebView issues on specific Android versions. |
 | 8.2 | 🔲 Read reviews & ratings | Play Console → Feedback | Reply to early reviews — boosts ranking. |
-| 8.3 | 🔲 Release updates | bump `package.json` version + Android `versionCode` → rebuild AAB → new Production release | The `seenIntro`/save system is forward-compatible; `State.heal()` migrates old saves. |
+| 8.3 | 🔲 Release updates | Bump `package.json` version + add `WHATS_NEW` → commit, tag `vX.Y.Z`, push tag → Release AAB workflow → download AAB → new Production release | The save system is forward-compatible; `State.heal()` migrates old saves. `versionCode` is computed automatically. Players on Play get the update through Google Play and Settings → Check for Updates. |
 | 8.4 | 🔲 Optional: Store Listing Experiments | Play Console → Grow | A/B test icons/descriptions. |
 
 ---
 
-## Quick reference — the one-command update loop (after first setup)
+## Quick reference — the update loop (after first setup)
 
 ```bash
-# 1. bump version in package.json (e.g. 1.0.0 -> 1.0.1)
-# 2. bump versionCode in android/app/build.gradle
-npm run build:web && npx cap sync android && npx cap open android
-# 3. in Android Studio: Build ▸ Generate Signed Bundle ▸ AAB (release)
-# 4. upload the new .aab to Play Console ▸ Production ▸ Create release
+# 1. Bump "version" in package.json (e.g. 1.13.0 -> 1.14.0) and add a WHATS_NEW entry in js/data.js
+# 2. Commit and push, then tag and push the tag:
+git tag v1.14.0
+git push origin v1.14.0
+# 3. GitHub Actions -> Release AAB runs tests, builds the signed AAB, checks it, and uploads the artifact
+# 4. Download app-release.aab from the run's Artifacts and upload it in Play Console -> Production -> Create new release
+# 5. Players update through Google Play (automatic updates) or in game: Settings -> Check for Updates
 ```
+
+You can also start the workflow by hand: GitHub → Actions → **Release AAB** → **Run workflow**. Keep `versionCode` higher than the last Play release (the workflow computes it from the version).
+
 
 ## Phase 10 — Rewarded video ads (Google AdMob, optional)
 
@@ -229,11 +232,13 @@ Notes:
 ## What only YOU can do (can't be done from code)
 
 - 💰 Pay the $25 Play developer fee & verify New Era Studios LLC (1.1–1.2)
-- 🔐 Create and safeguard the signing keystore (2.1–2.2)
-- 📸 Capture real-device screenshots (4.2)
-- 📄 Fill the placeholders in `docs/privacy.html` / `docs/index.html`, host the `docs/` folder and paste the URL in 5.5 (5.5, 10.5)
-- ☁️ Create the Firebase / Play Games Services projects and paste their keys (Phase 7)
+- 🔐 Create and back up the upload keystore, and add the four signing secrets to GitHub (2.1–2.2)
+- 🏗 Run the Release AAB workflow and download the signed AAB (3.2)
+- 📸 Pick/upload store screenshots and paste the listing copy from `STORE_LISTING.md` (4.1–4.6)
+- 📄 Host the `docs/` folder (GitHub Pages) and paste the privacy policy URL in 5.5 and AdMob 10.5 (5.5)
+- ☁️ Create the Firebase / Play Games Services projects and paste their keys (Phase 7, 9)
+- 📺 Add your AdMob App ID, rewarded unit ID and consent message if using ads (Phase 10)
 - 💳 Complete the payments profile and create the `yields_x3` in-app product (5.9–5.11)
-- 🚀 Upload the AAB and submit for review (5.2, 6.3)
+- 🚀 Upload the signed AAB and submit for review (5.2, 6.3)
 
 Everything else is already wired up in this repository.

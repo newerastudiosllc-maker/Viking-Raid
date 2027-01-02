@@ -1,6 +1,6 @@
 # Rewarded video ads and Google AdMob
 
-_Last updated: [LAST UPDATED DATE]_
+_Last updated: January 2, 2027_
 
 Viking Raid is free to play. The Google Play app includes an optional reward video ad. You see an ad only when you tap the watch button in the game. You can watch a limited number of videos each day to get in-game gems. Gems can be spent on stat points for your character. If you do not tap the watch button, the app does not ask for an ad. The browser version of the game does not show ads.
 
@@ -47,13 +47,13 @@ We do not receive your personal data from Google. We only see combined reports, 
 
 ## Contact us
 
-Questions about ads or privacy? Contact [STUDIO NAME] at [CONTACT EMAIL].
+Questions about ads or privacy? Contact New Era Studios LLC at newerastudiosllc@gmail.com.
 
 ---
 
 ## Notes for you (do not publish)
 
-1. Replace the placeholders: `[LAST UPDATED DATE]`, `[STUDIO NAME]`, and `[CONTACT EMAIL]`. A ready-to-host full policy page is in `docs/privacy.html`; keep its ads section in step with this file.
+1. The placeholders are filled with New Era Studios LLC, January 2, 2027 and newerastudiosllc@gmail.com. A ready-to-host full policy page is in `docs/privacy.html`; keep its ads section in step with this file.
 2. **Privacy options button.** The in-game **Privacy options** button (⚡ → Privacy options) shows on Android only, and only after you set the rewarded ad unit ID. It calls Google's UMP privacy options form. Check it on an internal-testing build with a test EEA location.
 3. **Age rule.** The draft says the game is not for children under 13. Check that this matches your Play Console target audience and content rating.
 4. **Consent refusal wording.** The draft says the form can offer a refusal option. Make sure your AdMob consent message (Privacy & messaging) includes the "Do not consent" choice, or edit the line to match the options you publish.
