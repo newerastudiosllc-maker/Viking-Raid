@@ -117,8 +117,8 @@ Expected rating: Teen / PEGI 12 / USK 12 (fantasy violence), not designed for ch
 ```
 v1.13.0
 - Google Play update check: Settings → Check for Updates opens Google Play's update screen
+- Odin's Favor: optional 24-hour ×3 yield boost
 - Daily Raid Chest, Boss Bounty, Rune Shop, Gear Loadouts and free Season Pass
 - Weekly Saga Challenge, Hall collection rewards and level unlocks
-- Level unlocks, Hall collection rewards and tighter invite rules
-- Save and progress stay safe through updates
+- No ads in this release; saves stay safe through updates
 ```

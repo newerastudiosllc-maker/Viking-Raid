@@ -422,9 +422,9 @@ save always faces the same sequence — fair and reproducible.
 - ✅ Brace-window cue (tick, vibration, white ring, BRACE hint) + reactive music tension
 - ✅ Warband battle actions (berserker lunge, archer arrows, shieldmaiden guard)
 - ✅ Text Size setting (Normal / Large) and native share for Weekly Saga scores
-- ✅ Weekly share reward, Hall of Champions, Play Games leaderboards (weekly + all-time), rewarded video ads (×2 yields for 2h) + v1.3.0 / build 4
+- ✅ Weekly share reward, Hall of Champions, Play Games leaderboards (weekly + all-time), rewarded video ads (×2 yields for 2h; ads later removed from the default release in v1.13.0) + v1.3.0 / build 4
 - ✅ Weekly reset reminder, Google Play link in shares, ready-to-host landing + privacy pages (`docs/`), release build check in the debug APK workflow + v1.4.0 / build 5
-- ✅ Rewarded video ads reworked: up to 3 videos a day pay gems, and gems buy stat points + v1.5.0 / build 6
+- ✅ Rewarded video ads reworked: up to 3 videos a day pay gems, and gems buy stat points (ads later removed from the default release in v1.13.0) + v1.5.0 / build 6
 - ✅ Invite a Friend: share a personal invite code, both players get gold and runes + v1.6.0 / build 7
 - ✅ Daily Raid Chest, Boss Bounty, Hall collection rewards, Weekly Challenge twists, boss kill battle card + v1.7.0 / build 8
 - ✅ Rune Shop perks, Raid/Gold gear loadouts, free 30-day Season Pass with Season Champion title + v1.8.0 / build 9

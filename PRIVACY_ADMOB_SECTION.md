@@ -55,7 +55,7 @@ Questions about ads or privacy? Contact New Era Studios LLC at newerastudiosllc@
 
 ## Notes for you (do not publish)
 
-1. The placeholders are filled with New Era Studios LLC, January 2, 2027 and newerastudiosllc@gmail.com. A ready-to-host full policy page is in `docs/privacy.html`; keep its ads section in step with this file.
+1. The policy page in `docs/privacy.html` is filled with New Era Studios LLC, January 2, 2027 and newerastudiosllc@gmail.com. It has no ads section for v1.13.0. When you add ads, add that section from this file and keep it in step with this file.
 2. **Privacy options button.** The in-game **Privacy options** button (⚡ → Privacy options) shows on Android only, and only after you set the rewarded ad unit ID. It calls Google's UMP privacy options form. Check it on an internal-testing build with a test EEA location.
 3. **Age rule.** The draft says the game is not for children under 13. Check that this matches your Play Console target audience and content rating.
 4. **Consent refusal wording.** The draft says the form can offer a refusal option. Make sure your AdMob consent message (Privacy & messaging) includes the "Do not consent" choice, or edit the line to match the options you publish.
