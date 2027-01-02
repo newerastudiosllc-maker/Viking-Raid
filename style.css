@@ -240,6 +240,7 @@ button { font-family: inherit; cursor: pointer; border: none; color: inherit; ba
   bottom: calc(120px + var(--safe-bottom));
   z-index: 20; display: none; flex-direction: column;
   max-height: 52vh;
+  max-height: min(52vh, calc(100vh - 206px - var(--safe-top) - var(--safe-bottom)));
   background: var(--panel);
   backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
   border-top: 2px solid var(--gold-soft);
@@ -1332,3 +1333,24 @@ body.text-large .toast { font-size: 13px !important; }
 .unlock-row b { flex: 1; }
 .unlock-row span:last-child { opacity: 0.75; font-size: 12px; }
 .unlock-row.off { opacity: 0.6; }
+
+/* ===================== SHORT LANDSCAPE ===================== */
+/* Keep the battle clear of the HUD, panel and controls on short screens. */
+@media (orientation: landscape) and (max-height: 500px) {
+  #nextGoal { display: none !important; }
+  #hud { padding-top: calc(4px + var(--safe-top)); padding-bottom: 4px; }
+  #hud .icon-btn { width: 26px !important; height: 24px !important; font-size: 13px !important; }
+  #hud .icon-btn .px-ico { width: 20px !important; height: 20px !important; }
+  .rb-sub { display: none; }
+  #hud .xp-track { margin: 3px 0 2px !important; height: 12px !important; }
+  #hud .hud-row.bot { margin-top: 3px; }
+  #tabs { height: calc(46px + var(--safe-bottom)) !important; }
+  #tabs .tab-ico { width: 20px !important; height: 20px !important; }
+  #tabs .tab-emoji { font-size: 18px; line-height: 20px; }
+  #tabs .tab span { margin-top: 1px; font-size: 9px; }
+  #abilities { bottom: calc(46px + var(--safe-bottom)) !important; gap: 6px; }
+  #abilities .ab-btn { width: 44px !important; height: 44px !important; }
+  #abilities .ab-btn .ab-art { width: 30px !important; height: 30px !important; }
+  #abilities .ab-btn .ab-lock { font-size: 8px !important; }
+  #panel { max-height: calc(100vh - 206px - var(--safe-top) - var(--safe-bottom)); }
+}

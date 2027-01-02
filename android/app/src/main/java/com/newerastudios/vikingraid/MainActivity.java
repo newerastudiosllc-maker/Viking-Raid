@@ -8,7 +8,9 @@ import android.webkit.WebView;
 
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
 
 import com.getcapacitor.BridgeActivity;
 import com.getcapacitor.WebViewListener;
@@ -29,6 +31,19 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(PlayBillingPlugin.class);
         registerPlugin(PlayGamesPlugin.class);
         super.onCreate(savedInstanceState);
+
+        // Keep light status/navigation icons on the always-dark game, including
+        // the 3-button navigation bar on Android 15/16.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            // The page paints its own navigation-bar padding, so skip the system
+            // contrast scrim and keep the 3-button bar clear.
+            getWindow().setNavigationBarContrastEnforced(false);
+        }
+        WindowInsetsControllerCompat bars = WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
+        if (bars != null) {
+            bars.setAppearanceLightStatusBars(false);
+            bars.setAppearanceLightNavigationBars(false);
+        }
 
         // Android 15+ draws the WebView behind the status and navigation bars.
         // Capacitor 6 has no safe-area bridge, and older WebViews report zero

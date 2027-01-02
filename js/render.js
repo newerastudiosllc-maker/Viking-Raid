@@ -475,16 +475,19 @@
     if (!(abTop > 0)) abTop = H * 0.814;
     hudBottom = Math.max(0, Math.min(H * 0.38, hudBottom));
     abTop = Math.min(H, Math.max(hudBottom + 140, abTop));
-    const U = Math.max(0.85, Math.min(1.3, W / 360));
-    const nameY = Math.round(hudBottom + 13 * U);
+    // short landscape hides the Next Goal card and uses a compact plate so the
+    // village name, fighters and deck fit between the HUD and the ability row
+    const shortLand = H < 500 && W > H;
+    const U = shortLand ? 1 : Math.max(0.85, Math.min(1.3, W / 360));
+    const nameY = Math.round(hudBottom + (shortLand ? 10 : 13 * U));
     const barH = 16;
     const barW = Math.min(Math.round(W * 0.56), 270);
-    const barY = Math.round(hudBottom + 23 * U);
-    const plateBottom = Math.round(barY + barH + 10);
+    const barY = Math.round(hudBottom + (shortLand ? 21 : 23 * U));
+    const plateBottom = Math.round(barY + barH + (shortLand ? 6 : 10));
     // keep clear of the Next Goal card (its slot is 65px above the ability row:
     // gap 8 + card 57); when the card is hidden, reserve its slot anyway so
     // the battle does not jump around.
-    const bottomLimit = Math.round(ngTop > 0 && ngTop <= abTop ? ngTop : abTop - 65);
+    const bottomLimit = shortLand ? Math.round(abTop) : Math.round(ngTop > 0 && ngTop <= abTop ? ngTop : abTop - 65);
     const shipBy = Math.round(bottomLimit - 25);
     // quiet "tap deck": the bottom band is where the thumb rests and taps, so
     // only the tap sigil and the longship bar sit there; the fighters and the
