@@ -102,7 +102,7 @@ The Android project is already in `android/`. The **Release AAB** workflow build
 | 3.1 | ✅ Build pipeline ready | `.github/workflows/release-aab.yml` | — | Runs tests + balance gate, stamps version, runs `npm run build:web`, `npx cap sync android`, `./gradlew bundleRelease`, checks the AAB is signed, has no `REQUEST_INSTALL_PACKAGES` and no AdMob/UMP SDK, then uploads the AAB artifact. |
 | 3.2 | 🔲 Build the signed **AAB** | GitHub → Actions → **Release AAB** → Run workflow (or push a tag like `v1.13.0`) | Phase 2 secrets added (2.1–2.2) | Download `app-release.aab` from the run's **Artifacts** section. Without the secrets the workflow stops with a clear error. |
 | 3.3 | 🔲 (Optional) Test the **APK** on a real phone first | Debug APK workflow → release `debug-latest` | Android phone with install-from-unknown-apps allowed | Sideload test only. It uses the GitHub updater. Uninstall it before installing the Play build (signatures differ). |
-| 3.4 | 🔲 Local build (optional) | Terminal | JDK 17 + Android SDK 35 + `ANDROID_HOME` | `npm run build:web && npx cap sync android && cd android && ./gradlew bundleRelease --console=plain` → `android/app/build/outputs/bundle/release/app-release.aab`. Signed when `android/keystore.properties` exists. |
+| 3.4 | 🔲 Local build (optional) | Terminal | JDK 17 + Android SDK 36 + `ANDROID_HOME` | `npm run build:web && npx cap sync android && cd android && ./gradlew bundleRelease --console=plain` → `android/app/build/outputs/bundle/release/app-release.aab`. Signed when `android/keystore.properties` exists. |
 
 ---
 
