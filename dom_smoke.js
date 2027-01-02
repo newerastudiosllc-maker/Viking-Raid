@@ -39,7 +39,7 @@ let errors = [];
 window.addEventListener("error", (e) => errors.push("window.error: " + (e.error ? e.error.stack : e.message)));
 
 // ---- inject scripts in order ----
-const files = ["js/config.js", "js/roster.js", "js/data.js", "js/state.js", "js/systems.js", "js/render.js", "js/audio.js", "js/notify.js", "js/cloud.js", "js/ui.js", "js/back.js", "js/update.js", "js/build-info.js", "js/app-update.js", "js/shop.js", "js/main.js"];
+const files = ["js/config.js", "js/roster.js", "js/data.js", "js/state.js", "js/systems.js", "js/render.js", "js/audio.js", "js/notify.js", "js/cloud.js", "js/ui.js", "js/back.js", "js/update.js", "js/build-info.js", "js/app-update.js", "js/shop.js", "js/ads.js", "js/leaderboard.js", "js/main.js"];
 for (const f of files) {
   const s = window.document.createElement("script");
   s.textContent = fs.readFileSync(f, "utf8");
@@ -472,6 +472,21 @@ check("weekly challenge start + exit restores main save", () => {
   window.confirm = () => false;
 });
 
+check("new feature UI hooks exist", () => {
+  if (!doc.getElementById("hallRewards") || !doc.getElementById("hallRewardCount")) throw new Error("hall rewards UI missing");
+  if (!doc.getElementById("challengeMutator")) throw new Error("challenge mutator UI missing");
+  if (!doc.getElementById("loadoutRow") || !doc.getElementById("runeShopList") || !doc.getElementById("seasonBox")) throw new Error("rune shop / loadout / season UI missing");
+});
+check("invite a friend UI exists", () => {
+  ["inviteSection", "inviteStatus", "inviteCode", "inviteCopy", "inviteShare", "inviteNote", "inviteFriendCode", "inviteClaim", "inviteClaimNote"].forEach(function (id) {
+    if (!doc.getElementById(id)) throw new Error("invite UI missing: " + id);
+  });
+});
+check("friends and guild UI exists", () => {
+  ["friendsBox", "friendsStatus", "friendsList", "friendsRefresh", "friendsNote", "guildSection", "guildStatus", "guildCode", "guildCreate", "guildJoin", "guildSync", "guildClaim", "guildLeave", "guildProgress", "guildNote"].forEach(function (id) {
+    if (!doc.getElementById(id)) throw new Error("friends/guild UI missing: " + id);
+  });
+});
 check("cloud save + backup UI exists", () => {
   if (!doc.getElementById("cloudStatus") || !doc.getElementById("cloudCode")) throw new Error("cloud UI missing");
   if (!doc.getElementById("backupInfo")) throw new Error("backup info missing");
@@ -494,18 +509,22 @@ check("cloud doc ids are stable and sync codes use the full alphabet", () => {
   if (seen.size < 19) throw new Error("codes repeat too often");
 });
 
-check("reminder plan lays out recurring daily + storm slots", () => {
+check("reminder plan lays out recurring daily + storm + weekly slots", () => {
   const t = Date.UTC(2026, 11, 27, 12, 0, 0); // Sunday
   const plan = window.Notify._plan(t);
-  if (plan.length !== 22) throw new Error("plan size " + plan.length);
+  if (plan.length !== 26) throw new Error("plan size " + plan.length);
   const daily = plan.filter((p) => p.kind === "daily");
   const storm = plan.filter((p) => p.kind === "storm");
-  if (daily.length !== 14 || storm.length !== 8) throw new Error("daily=" + daily.length + " storm=" + storm.length);
+  const weekly = plan.filter((p) => p.kind === "weekly");
+  if (daily.length !== 14 || storm.length !== 8 || weekly.length !== 4) throw new Error("daily=" + daily.length + " storm=" + storm.length + " weekly=" + weekly.length);
   if (daily[0].at.getTime() !== Date.UTC(2026, 11, 28, 0, 1, 0)) throw new Error("first daily time wrong: " + daily[0].at.toISOString());
   if (daily[13].at.getTime() !== daily[0].at.getTime() + 13 * 86400000) throw new Error("daily spacing wrong");
   if (storm[0].at.getTime() !== Date.UTC(2027, 0, 1, 0, 5, 0)) throw new Error("first storm time wrong: " + storm[0].at.toISOString());
   if (storm[7].at.getTime() !== storm[0].at.getTime() + 49 * 86400000) throw new Error("storm spacing wrong");
-  if (new Set(plan.map((p) => p.id)).size !== 22) throw new Error("reminder ids are not unique");
+  if (weekly[0].at.getTime() !== Date.UTC(2026, 11, 28, 0, 5, 0)) throw new Error("first weekly time wrong: " + weekly[0].at.toISOString());
+  if (weekly[3].at.getTime() !== weekly[0].at.getTime() + 21 * 86400000) throw new Error("weekly spacing wrong");
+  if (weekly[0].title.indexOf("Weekly Saga") < 0) throw new Error("weekly title wrong: " + weekly[0].title);
+  if (new Set(plan.map((p) => p.id)).size !== 26) throw new Error("reminder ids are not unique");
   const off = window.Notify._offlineAt(t);
   if (off.getTime() - t !== window.CONFIG.NOTIFY_OFFLINE_READY_MIN * 60000) throw new Error("offline reminder delay wrong");
 });
@@ -902,6 +921,116 @@ check("weekly challenge rival code adds race markers, note and map flag", () => 
     window.UI.closeModal("modalMap");
     const wk = window.State.weekKey();
     if (window.State.challengeRival(wk)) window.State.clearChallengeRival(wk);
+    G().state = real;
+    window.Sys.init(real);
+    window.UI.setTab("raid");
+    window.UI.update();
+  }
+});
+
+check("weekly share reward: hint, claim once per week, champions hall and web leaderboard note", () => {
+  const real = G().state;
+  const st = window.State.defaults();
+  window.Sys.init(st);
+  const origExec = doc.execCommand;
+  const keys = Object.values(window.State.KEYS);
+  const savedKeys = {};
+  keys.forEach((k) => { savedKeys[k] = window.localStorage.getItem(k); });
+  const hadShare = Object.getOwnPropertyDescriptor(window.navigator, "share");
+  try {
+    Object.defineProperty(window.navigator, "share", { value: undefined, configurable: true });
+    const week = window.State.weekKey();
+    window.State.recordChallengeBest(week, { highestRegion: 2, villageIndex: 4, level: 12 });
+    window.State.recordChallengeBest("2025-06-09", { highestRegion: 1, villageIndex: 1, level: 5 });
+    window.State.recordChallengeBest("2025-06-02", { highestRegion: 0, villageIndex: 7, level: 3 });
+    doc.execCommand = () => true;
+    window.UI.openModal("modalChallenge");
+    window.UI.refreshChallenge();
+    const shareBtn = doc.getElementById("challengeShare");
+    if (shareBtn.style.display === "none") throw new Error("share button hidden with a best score");
+    if (shareBtn.textContent.indexOf("weekly reward") < 0) throw new Error("share reward hint missing from button: " + shareBtn.textContent);
+    const note = doc.getElementById("challengeShareNote");
+    if (note.style.display === "none" || note.textContent.indexOf("Share your score once this week") < 0) throw new Error("share note missing: " + note.textContent);
+    // Hall of Champions lists the recorded weeks, newest first.
+    const rows = doc.querySelectorAll("#challengeChampions .champ-row");
+    if (rows.length < 3) throw new Error("champions rows missing: " + rows.length);
+    if (rows[0].textContent.indexOf("this week") < 0 || !rows[0].classList.contains("current")) throw new Error("current week row wrong: " + rows[0].textContent);
+    if (rows[1].textContent.indexOf("Jun 9, 2025") < 0) throw new Error("older week row wrong: " + rows[1].textContent);
+    if (doc.getElementById("challengeChampions").textContent.indexOf("Region 3") < 0) throw new Error("champion score missing");
+    // Web build: global boards are hidden and the note explains where they live.
+    if (doc.getElementById("lbWeekly").style.display !== "none") throw new Error("weekly board button shown on web");
+    if (doc.getElementById("lbNote").textContent.indexOf("Google Play app") < 0) throw new Error("web leaderboard note wrong: " + doc.getElementById("lbNote").textContent);
+    // Share claims the reward once.
+    const gold0 = st.gold, runes0 = st.loot.runes;
+    const rw = window.Sys.shareReward(st, week);
+    const shareText = shareBtn.textContent;
+    click("#challengeShare");
+    if (st.meta.sharedWeek !== week) throw new Error("share reward not recorded: " + st.meta.sharedWeek);
+    if (st.loot.runes !== runes0 + window.CONFIG.CHALLENGE_SHARE_RUNES) throw new Error("runes not paid: " + st.loot.runes);
+    if (st.gold !== gold0 + rw.gold) throw new Error("gold not paid: got " + st.gold + " expected " + (gold0 + rw.gold));
+    if (shareBtn.textContent !== "📤 Share Score Code") throw new Error("reward hint still shown after claim: " + shareBtn.textContent);
+    if (doc.getElementById("challengeShareNote").style.display !== "none") throw new Error("share note still visible after claim");
+    if (shareText.indexOf("weekly reward") < 0) throw new Error("reward text was not shown before claim");
+    // Second share in the same week pays nothing more.
+    const gold1 = st.gold, runes1 = st.loot.runes;
+    click("#challengeShare");
+    if (st.gold !== gold1 || st.loot.runes !== runes1) throw new Error("second share paid again");
+    if (window.Sys.shareReward(st, week).available) throw new Error("reward should be marked claimed");
+    // Share sheet text carries the score code and the store link; saga summary too.
+    let sharedText = "";
+    Object.defineProperty(window.navigator, "share", { value: (o) => { sharedText = o.text || ""; return Promise.resolve(); }, configurable: true });
+    click("#challengeShare");
+    if (sharedText.indexOf("VRWC-") < 0 || sharedText.indexOf(window.CONFIG.SHARE_URL) < 0) throw new Error("shared challenge text missing code or link: " + sharedText);
+    const sagaText = window.UI.summaryShareText(st, false);
+    if (sagaText.indexOf("Can you raid deeper?") < 0 || sagaText.indexOf(window.CONFIG.SHARE_URL) < 0) throw new Error("summary share text missing link: " + sagaText);
+    const savedUrl = window.CONFIG.SHARE_URL;
+    window.CONFIG.SHARE_URL = "";
+    if (window.UI.summaryShareText(st, false).indexOf("http") >= 0) throw new Error("blank SHARE_URL should share text only");
+    window.CONFIG.SHARE_URL = savedUrl;
+  } finally {
+    doc.execCommand = origExec;
+    if (hadShare) Object.defineProperty(window.navigator, "share", hadShare); else { try { delete window.navigator.share; } catch (e) {} }
+    keys.forEach((k) => { if (savedKeys[k] == null) window.localStorage.removeItem(k); else window.localStorage.setItem(k, savedKeys[k]); });
+    window.UI.closeModal("modalChallenge");
+    G().state = real;
+    window.Sys.init(real);
+    window.UI.setTab("raid");
+    window.UI.update();
+  }
+});
+
+check("leaderboards: native buttons appear and open Play Games", () => {
+  const real = G().state;
+  const st = window.State.defaults();
+  window.Sys.init(st);
+  const origCap = window.Capacitor;
+  const origWk = window.CONFIG.PGS_LEADERBOARD_WEEKLY_ID;
+  const origAt = window.CONFIG.PGS_LEADERBOARD_ALLTIME_ID;
+  const shown = [];
+  const embedded = [];
+  try {
+    window.CONFIG.PGS_LEADERBOARD_WEEKLY_ID = "CgkIweekly";
+    window.CONFIG.PGS_LEADERBOARD_ALLTIME_ID = "CgkIalltime";
+    window.Capacitor = { isNativePlatform: () => true, Plugins: { PlayGames: {
+      status: () => Promise.resolve({ ok: true, authenticated: true }),
+      signIn: () => Promise.resolve({ ok: true, authenticated: true }),
+      submitScore: (o) => { embedded.push(o); return Promise.resolve({ ok: true }); },
+      showLeaderboard: (o) => { shown.push(o); return Promise.resolve({ ok: true }); },
+    } } };
+    if (!window.Leaderboard.available()) throw new Error("native plugin not detected");
+    window.UI.refreshChallenge();
+    if (doc.getElementById("lbWeekly").style.display === "none") throw new Error("weekly board button hidden on native");
+    if (doc.getElementById("lbAllTime").style.display === "none") throw new Error("all-time board button hidden on native");
+    click("#lbWeekly");
+    click("#lbAllTime");
+    if (shown.length !== 2 || shown[0].leaderboardId !== "CgkIweekly" || shown[0].board !== "weekly" || shown[1].leaderboardId !== "CgkIalltime" || shown[1].board !== "allTime") throw new Error("leaderboard show calls wrong: " + JSON.stringify(shown));
+    window.Leaderboard.submitWeekly({ highestRegion: 1, villageIndex: 2, level: 3 });
+    if (embedded.length !== 1 || embedded[0].leaderboardId !== "CgkIweekly" || embedded[0].score !== window.State.challengeScoreOf({ highestRegion: 1, villageIndex: 2, level: 3 })) throw new Error("weekly submit wrong: " + JSON.stringify(embedded));
+  } finally {
+    window.UI.closeModal("modalChallenge");
+    window.CONFIG.PGS_LEADERBOARD_WEEKLY_ID = origWk;
+    window.CONFIG.PGS_LEADERBOARD_ALLTIME_ID = origAt;
+    if (origCap === undefined) { try { delete window.Capacitor; } catch (e) {} } else window.Capacitor = origCap;
     G().state = real;
     window.Sys.init(real);
     window.UI.setTab("raid");
@@ -1435,6 +1564,80 @@ async function runAsyncChecks() {
   const input = doc.getElementById("cloudCode");
 
   try {
+    await acheck("rewarded ad: web hides it, native pays gems with a daily limit and gems buy stat points", async () => {
+      const A = window.Ads;
+      const st = G().state;
+      const origUnit = window.CONFIG.AD_REWARDED_UNIT_ID;
+      const had = window.Capacitor;
+      let privacyCalls = 0;
+      const origGems = st.gems, origAdDaily = st.adDaily, origPaid = st.purchases.yieldsX3Until;
+      const origPts = st.unspentStatPoints, origStr = st.stats.str;
+      const origLimit = window.CONFIG.AD_DAILY_LIMIT, origGemsReward = window.CONFIG.AD_GEMS_REWARD, origCost = window.CONFIG.GEM_STAT_COST;
+      try {
+        st.gems = 0; st.adDaily = { day: "", count: 0 }; st.purchases.yieldsX3Until = 0;
+        window.CONFIG.AD_DAILY_LIMIT = 3; window.CONFIG.AD_GEMS_REWARD = 2; window.CONFIG.GEM_STAT_COST = 2;
+        delete window.Capacitor;
+        window.Shop.render();
+        A.render();
+        const btn = doc.getElementById("adWatch");
+        const status = doc.getElementById("adStatus");
+        if (!btn.disabled || btn.textContent.indexOf("Only on Google Play") < 0) throw new Error("web ad button wrong: " + btn.textContent + " disabled=" + btn.disabled);
+        if (status.textContent.indexOf("Google Play app") < 0) throw new Error("web ad note missing: " + status.textContent);
+        const pbtn = doc.getElementById("adPrivacy");
+        if (!pbtn || !pbtn.hidden) throw new Error("web privacy options button should be hidden");
+        const adBox = doc.getElementById("adBox");
+        if (!adBox || !adBox.hidden) throw new Error("ad box should be hidden by default");
+        window.CONFIG.AD_REWARDED_UNIT_ID = "test-rewarded-unit";
+        window.Capacitor = { isNativePlatform: () => true, Plugins: { RewardedAds: {
+          showRewarded: () => Promise.resolve({ ok: true, shown: true, rewarded: true }),
+          showPrivacyOptions: () => { privacyCalls++; return Promise.resolve({ ok: true, shown: true }); },
+        } } };
+        A.render();
+        if (adBox.hidden) throw new Error("ad box should show only when ads are configured");
+        if (pbtn.hidden) throw new Error("native privacy options button should show when ads are set up");
+        pbtn.click();
+        await new Promise((r) => setTimeout(r, 0));
+        if (privacyCalls !== 1) throw new Error("privacy options button did not call the native plugin: " + privacyCalls);
+        const pres = await A.openPrivacyOptions();
+        if (!pres.ok || !pres.shown || privacyCalls !== 2) throw new Error("privacy options call failed: " + JSON.stringify(pres) + " calls=" + privacyCalls);
+        if (btn.disabled) throw new Error("native ad button should be enabled");
+        if (btn.textContent.indexOf("Watch video") < 0 || btn.textContent.indexOf("2 💎 gems") < 0 || btn.textContent.indexOf("3/3") < 0) throw new Error("native ad label wrong: " + btn.textContent);
+        if (status.textContent.indexOf("2 💎 gems") < 0 || status.textContent.indexOf("3 of 3 videos left") < 0) throw new Error("ad status wrong: " + status.textContent);
+        const badge = doc.getElementById("yieldBoostBadge");
+        if (!badge.hidden) throw new Error("ad videos must not show the ×3 badge");
+        const res = await A.watch();
+        if (!res.ok || !res.granted || res.granted.gems !== 2 || st.gems !== 2) throw new Error("gem reward not granted: " + JSON.stringify(res) + " gems=" + st.gems);
+        if (window.Sys.yieldMult() !== 1) throw new Error("ad gems must not change yields: " + window.Sys.yieldMult());
+        if (!badge.hidden) throw new Error("×3 badge should stay hidden after an ad");
+        // Chieftain tab: gems shown; buy a stat point, then assign it.
+        window.UI.setTab("hero");
+        const gemBtn = doc.getElementById("gemBuyBtn");
+        if (gemBtn.disabled) throw new Error("gem buy button should be enabled with 2 gems");
+        if (gemBtn.textContent.indexOf("2 gems") < 0 || gemBtn.textContent.indexOf("Buy +1 stat point") < 0) throw new Error("gem button label wrong: " + gemBtn.textContent);
+        gemBtn.click();
+        if (st.gems !== 0 || st.unspentStatPoints !== origPts + 1) throw new Error("gem stat point not bought: gems=" + st.gems + " pts=" + st.unspentStatPoints + " origPts=" + origPts);
+        if (!gemBtn.disabled) throw new Error("gem button should disable at 0 gems");
+        const addBtn = doc.querySelector('#statList .stat[data-id="str"] [data-add]');
+        addBtn.click();
+        if (st.stats.str !== origStr + 1 || st.unspentStatPoints !== origPts) throw new Error("bought point not assigned: str=" + st.stats.str);
+        // Watch the rest of today's videos, then the daily limit closes the button.
+        await A.watch();
+        await A.watch();
+        if (st.gems !== 4 || A.leftToday() !== 0) throw new Error("daily gem rewards wrong: gems=" + st.gems + " left=" + A.leftToday());
+        if (!btn.disabled || btn.textContent.indexOf("Daily limit reached") < 0) throw new Error("daily limit should disable the ad button: " + btn.textContent);
+        if (doc.getElementById("adStatus").textContent.indexOf("Daily limit reached") < 0) throw new Error("daily limit note missing: " + doc.getElementById("adStatus").textContent);
+        if (gemBtn.textContent.indexOf("4 gems") < 0) throw new Error("hero gem count not refreshed: " + gemBtn.textContent);
+      } finally {
+        st.gems = origGems; st.adDaily = origAdDaily; st.purchases.yieldsX3Until = origPaid;
+        st.unspentStatPoints = origPts; st.stats.str = origStr;
+        window.CONFIG.AD_REWARDED_UNIT_ID = origUnit;
+        window.CONFIG.AD_DAILY_LIMIT = origLimit; window.CONFIG.AD_GEMS_REWARD = origGemsReward; window.CONFIG.GEM_STAT_COST = origCost;
+        if (had === undefined) { try { delete window.Capacitor; } catch (e) {} } else window.Capacitor = had;
+        window.UI.setTab("raid");
+        window.Shop.render(); A.render(); window.UI.refreshHero();
+      }
+    });
+
     await acheck("app update: build number parse and version compare", async () => {
       const AU = window.AppUpdate;
       if (!AU) throw new Error("AppUpdate missing");
@@ -1588,7 +1791,66 @@ async function runAsyncChecks() {
       }
     });
 
-    await acheck("native reminders schedule 14 daily + 8 storm slots and offline", async () => {
+    await acheck("app update: Play Store build shows Play update and store buttons", async () => {
+      const AU = window.AppUpdate;
+      const banner = doc.getElementById("apkUpdate");
+      const installBtn = doc.getElementById("updateInstall");
+      const browserBtn = doc.getElementById("updateBrowser");
+      const status = doc.getElementById("updateStatus");
+      const hadCap = window.Capacitor;
+      const calls = [];
+      let available = false, downloaded = false;
+      const mock = {
+        getMode: () => Promise.resolve({ play: true }),
+        addListener: () => {},
+        check: () => Promise.resolve({ available: available || downloaded, downloaded: downloaded, availableVersionCode: 1014000 }),
+        startUpdate: () => { calls.push("start"); return Promise.resolve({ started: true, mode: "immediate" }); },
+        completeUpdate: () => { calls.push("complete"); return Promise.resolve({ ok: true }); },
+        openStore: () => { calls.push("store"); return Promise.resolve({ ok: true }); },
+      };
+      window.Capacitor = { isNativePlatform: () => true, Plugins: { PlayUpdate: mock } };
+      try {
+        await AU.detect();
+        if (!AU.isPlayMode()) throw new Error("play mode not detected");
+        if (browserBtn.style.display === "none" || browserBtn.textContent.indexOf("Open Google Play") < 0) throw new Error("Play store button wrong: " + browserBtn.textContent);
+        const cur = await AU.check();
+        if (cur.status !== "current" || status.textContent.indexOf("Updates install through Google Play") < 0) throw new Error("current status wrong: " + status.textContent);
+        available = true;
+        const up = await AU.check();
+        if (up.status !== "update" || banner.hidden || installBtn.style.display === "none") throw new Error("update UI not shown");
+        if (installBtn.textContent.indexOf("Update via Google Play") < 0) throw new Error("install label wrong: " + installBtn.textContent);
+        click("#updateInstall");
+        await new Promise((r) => setTimeout(r, 0));
+        if (calls.join(",") !== "start") throw new Error("Play update not started: " + calls.join(","));
+        downloaded = true; available = false;
+        const ready = await AU.check();
+        if (ready.status !== "ready") throw new Error("downloaded check wrong: " + JSON.stringify(ready));
+        if (installBtn.textContent.indexOf("Restart") < 0) throw new Error("restart label missing: " + installBtn.textContent);
+        click("#updateInstall");
+        await new Promise((r) => setTimeout(r, 0));
+        if (calls.join(",") !== "start,complete") throw new Error("complete not called: " + calls.join(","));
+        click("#updateBrowser");
+        await new Promise((r) => setTimeout(r, 0));
+        if (calls.indexOf("store") < 0) throw new Error("store button did not open Google Play");
+      } finally {
+        available = false; downloaded = false;
+        if (hadCap === undefined) { try { delete window.Capacitor; } catch (e) {} } else window.Capacitor = hadCap;
+        await AU.detect();
+        banner.hidden = true;
+        installBtn.style.display = "none";
+        browserBtn.style.display = "none";
+        browserBtn.textContent = "🌐 Download in Browser";
+      }
+    });
+
+    await acheck("native reminders schedule 14 daily + 8 storm + 4 weekly slots and offline", async () => {
+      // Weekly reset reminder: Monday 00:05 UTC (next Monday when this week's passed).
+      const wed = Date.UTC(2027, 0, 6, 12, 0, 0); // Wed Jan 6 2027
+      const wkAt = window.Notify._nextWeeklyReset(wed);
+      if (wkAt.getTime() !== Date.UTC(2027, 0, 11, 0, 5, 0)) throw new Error("weekly reset target wrong: " + wkAt.toISOString());
+      const monEarly = Date.UTC(2027, 0, 11, 0, 2, 0); // Monday 00:02 UTC
+      if (window.Notify._nextWeeklyReset(monEarly).getTime() !== Date.UTC(2027, 0, 11, 0, 5, 0)) throw new Error("weekly reset same-day target wrong");
+      if (window.Notify._nextWeeklyReset(Date.UTC(2027, 0, 11, 0, 6, 0)).getTime() !== Date.UTC(2027, 0, 18, 0, 5, 0)) throw new Error("weekly reset after-passed target wrong");
       const scheduled = [], cancelled = [];
       window.Capacitor = {
         isNativePlatform: () => true,
@@ -1603,7 +1865,10 @@ async function runAsyncChecks() {
       await window.Notify.sync(st);
       const daily = scheduled.filter((n) => n.id >= 1100 && n.id < 1200);
       const storm = scheduled.filter((n) => n.id >= 1200 && n.id < 1300);
-      if (daily.length !== 14 || storm.length !== 8) throw new Error("scheduled daily=" + daily.length + " storm=" + storm.length);
+      const weekly = scheduled.filter((n) => n.id >= 1300 && n.id < 1400);
+      if (daily.length !== 14 || storm.length !== 8 || weekly.length !== 4) throw new Error("scheduled daily=" + daily.length + " storm=" + storm.length + " weekly=" + weekly.length);
+      if (weekly[0].title.indexOf("Weekly Saga") < 0 || weekly[0].body.indexOf("Weekly Challenge") < 0) throw new Error("weekly reminder text wrong: " + weekly[0].title + " / " + weekly[0].body);
+      if (weekly[0].schedule.at.getTime() !== window.Notify._nextWeeklyReset(Date.now()).getTime()) throw new Error("weekly reminder time wrong");
       if (!scheduled.every((n) => n.schedule && n.schedule.at.getTime() > Date.now() && n.channelId === "vikingraid_reminders")) throw new Error("bad reminder payload");
       scheduled.length = 0;
       await window.Notify.scheduleOffline(st);
@@ -1614,8 +1879,347 @@ async function runAsyncChecks() {
       if (scheduled.length !== 0) throw new Error("offline reminder scheduled during challenge");
       scheduled.length = 0;
       await window.Notify.sync({ settings: { notifications: false }, meta: {} });
-      if (scheduled.length !== 0 || !cancelled.includes(1100) || !cancelled.includes(1200) || !cancelled.includes(1003)) throw new Error("disable did not cancel all ids");
+      if (scheduled.length !== 0 || !cancelled.includes(1100) || !cancelled.includes(1200) || !cancelled.includes(1300) || !cancelled.includes(1003)) throw new Error("disable did not cancel all ids");
       delete window.Capacitor;
+    });
+
+    await acheck("invite a friend: code, friend claim pays both, device limit and atomic inviter cap", async () => {
+      const st = G().state;
+      const origInvite = st.invite;
+      const origGold = st.gold, origRunes = st.loot.runes, origTotal = st.loot.totalRunes, origEarned = st.totals.goldEarned;
+      const origSend = C.sendInvite, origClaim = C.claimInvites;
+      const origMax = window.CONFIG.INVITE_MAX_REWARDS;
+      const origAt = U._inviteCheckAt;
+      const codeInput = doc.getElementById("inviteCode");
+      const friendInput = doc.getElementById("inviteFriendCode");
+      const claimBtn = doc.getElementById("inviteClaim");
+      const status = doc.getElementById("inviteStatus");
+      const sent = [], claimCalls = [];
+      let docState = { entries: {}, claimed: {} };
+      try {
+        window.State.clearInviteUsed();
+        st.invite = { code: "", invitedBy: "", claimed: [] };
+        st.gold = 0; st.loot.runes = 0;
+        window.CONFIG.INVITE_MAX_REWARDS = 2;
+        // Not set up: claim/share stay off with a clear note.
+        C.configured = () => false;
+        U.refreshInvite(false);
+        if (!claimBtn.disabled || !doc.getElementById("inviteShare").disabled) throw new Error("invite buttons should be off without Firebase setup");
+        if (status.textContent.indexOf("Firebase") < 0) throw new Error("missing setup note: " + status.textContent);
+        // Configured: own code shows, claim and share turn on.
+        C.configured = () => true;
+        C.ensureConfig = async () => true;
+        U.refreshInvite(true);
+        const own = codeInput.value;
+        if (!/^[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}$/.test(own)) throw new Error("own invite code wrong: " + own);
+        if (own !== st.invite.code) throw new Error("invite code not saved in state");
+        if (claimBtn.disabled) throw new Error("claim button should be on");
+        if (U.inviteText().indexOf(own) < 0) throw new Error("share text missing the code: " + U.inviteText());
+        // Own code is rejected.
+        C.sendInvite = async (c) => { sent.push(c); docState.entries["uid-new"] = 1; return "uid-new"; };
+        friendInput.value = own;
+        const ownRes = await U.inviteClaim();
+        if (ownRes !== null || sent.length !== 0 || st.invite.invitedBy !== "") throw new Error("own invite code should be rejected");
+        // A friend's code pays the invitee once, records the claim and marks the device.
+        friendInput.value = "frnd-2345-abcd-6789";
+        const inviteeGold = window.Sys.inviteReward(st).gold;
+        const res = await U.inviteClaim();
+        if (!res || sent.length !== 1 || sent[0] !== "FRND-2345-ABCD-6789" || st.invite.invitedBy !== "FRND-2345-ABCD-6789") throw new Error("friend code claim failed: " + JSON.stringify(res) + " sent=" + JSON.stringify(sent));
+        if (st.gold !== inviteeGold || st.loot.runes !== window.CONFIG.INVITE_REWARD_RUNES) throw new Error("invitee reward wrong: gold=" + st.gold + " runes=" + st.loot.runes);
+        if (!claimBtn.disabled || status.textContent.indexOf("FRND-2345-ABCD-6789") < 0) throw new Error("friend code should disable the claim button and show in status");
+        if (window.State.inviteUsed() !== true) throw new Error("device invite flag not set after a claim");
+        const again = await U.inviteClaim();
+        if (again !== null || sent.length !== 1) throw new Error("a save must not enter a second invite code");
+        // Wipe test: a fresh save on the same device must not enter a new code.
+        st.invite = { code: own, invitedBy: "", claimed: [] };
+        st.gold = 0; st.loot.runes = 0;
+        U.refreshInvite(true);
+        if (!claimBtn.disabled) throw new Error("wiped save on a used device must not claim again");
+        if (status.textContent.indexOf("already entered") < 0) throw new Error("used-device status missing: " + status.textContent);
+        friendInput.value = "WXYZ-2345-ABCD-6789";
+        const wipeRes = await U.inviteClaim();
+        if (wipeRes !== null || st.gold !== 0 || st.invite.invitedBy !== "" || sent.length !== 1) throw new Error("wiped save must not claim another invite");
+        // Server check: a used anonymous ID reports invite-used and marks the device.
+        window.State.clearInviteUsed();
+        C.sendInvite = async () => { const err = new Error("invite-used"); throw err; };
+        friendInput.value = "ZZZZ-2345-ABCD-6789";
+        const usedRes = await U.inviteClaim();
+        if (usedRes !== null || st.invite.invitedBy !== "" || st.gold !== 0 || window.State.inviteUsed() !== true) throw new Error("server invite-used should block with no reward and mark the device: " + JSON.stringify(usedRes));
+        // Inviter: one atomic claim call picks, marks and caps new friends.
+        window.State.clearInviteUsed();
+        st.invite = { code: "OWN1-2345-ABCD-6789", invitedBy: "", claimed: [] };
+        st.gold = 0; st.loot.runes = 0;
+        docState = { entries: { uidA: 1, uidB: 2, uidC: 3 }, claimed: {} };
+        C.claimInvites = async (code, skip, max) => {
+          claimCalls.push({ code: code, skip: (skip || []).slice(), max: max });
+          const claimed = docState.claimed;
+          const already = Object.keys(claimed).filter(function (k) { return claimed[k]; }).length;
+          const room = Math.max(0, max - already);
+          const skipList = skip || [];
+          const pick = Object.keys(docState.entries).filter(function (id) { return !claimed[id] && skipList.indexOf(id) < 0; }).slice(0, room);
+          pick.forEach(function (id) { claimed[id] = true; });
+          return pick;
+        };
+        const paidGold = window.Sys.inviteReward(st).gold;
+        const out = await U.checkInvites({ force: true });
+        if (!out || out.count !== 2 || claimCalls.length !== 1 || docState.claimed.uidA !== true || docState.claimed.uidB !== true || docState.claimed.uidC) throw new Error("inviter claim wrong: " + JSON.stringify(out) + " docState=" + JSON.stringify(docState));
+        if (st.gold !== paidGold * 2 || st.loot.runes !== window.CONFIG.INVITE_REWARD_RUNES * 2) throw new Error("inviter reward wrong: gold=" + st.gold + " runes=" + st.loot.runes);
+        if (st.invite.claimed.join(",") !== "uidA,uidB") throw new Error("paid invite list wrong: " + JSON.stringify(st.invite.claimed));
+        // Cap reached (max 2): the third friend is not paid, and a second claim returns nothing.
+        const afterGold = st.gold;
+        const capOut = await U.checkInvites({ force: true });
+        if (!capOut || capOut.count !== 0 || claimCalls.length !== 2 || st.gold !== afterGold) throw new Error("invite cap or paid list failed: " + JSON.stringify(capOut));
+        if (claimCalls[1].skip.join(",") !== "uidA,uidB") throw new Error("paid list not sent to the claim: " + JSON.stringify(claimCalls[1]));
+        U.refreshInvite(true);
+        if (status.textContent.indexOf("2 friends paid") < 0) throw new Error("status should show the paid count: " + status.textContent);
+        if (U.inviteText().indexOf(st.invite.code) < 0) throw new Error("share text lost the own code");
+      } finally {
+        C.configured = orig.configured; C.ensureConfig = orig.ensureConfig;
+        C.sendInvite = origSend; C.claimInvites = origClaim;
+        window.CONFIG.INVITE_MAX_REWARDS = origMax;
+        U._inviteCheckAt = origAt;
+        window.State.clearInviteUsed();
+        st.invite = origInvite; st.gold = origGold; st.loot.runes = origRunes; st.loot.totalRunes = origTotal; st.totals.goldEarned = origEarned;
+        friendInput.value = "";
+        U.refreshInvite();
+      }
+    });
+
+    await acheck("friends list and guild longship UI", async () => {
+      const st = G().state;
+      const origBestLv = st.meta.bestLevel;
+      st.meta.bestLevel = 60;
+      const origFriends = st.friends, origGuild = st.guild;
+      const origGold = st.gold, origRunes = st.loot.runes, origTotalRunes = st.loot.totalRunes, origEarned = st.totals.goldEarned;
+      const orig = {
+        configured: C.configured, ensureConfig: C.ensureConfig, syncFriends: C.syncFriends,
+        createGuild: C.createGuild, findGuild: C.findGuild, syncGuild: C.syncGuild, claimGuildChest: C.claimGuildChest,
+        guildInfo: U._guildInfo, confirm: window.confirm,
+      };
+      try {
+        st.friends = []; st.guild = { code: "", name: "", week: "", cleared: 0, claimedWeek: "" };
+        st.gold = 0; st.loot.runes = 0;
+        U._guildInfo = null;
+        C.configured = () => true;
+        C.ensureConfig = async () => true;
+        C.syncFriends = async () => [
+          { uid: "u1", name: "Raider AAA1", region: 2, level: 7, at: 1000 },
+          { uid: "u2", name: "<b>Pal</b>", region: 0, level: 3, at: 900 },
+        ];
+        U.refreshInvite(true);
+        const refreshBtn = doc.getElementById("friendsRefresh");
+        if (!refreshBtn || refreshBtn.disabled) throw new Error("friends refresh should be on");
+        const fl = await U.refreshFriendsCloud();
+        if (!fl || fl.length !== 2 || st.friends.length !== 2) throw new Error("friends sync failed: " + JSON.stringify(st.friends));
+        const row = doc.querySelector("#friendsList .friend-row");
+        if (!row || row.textContent.indexOf("Raider AAA1") < 0 || row.textContent.indexOf("Region 3") < 0) throw new Error("friend row wrong: " + (row && row.textContent));
+        if (doc.getElementById("friendsList").innerHTML.indexOf("<b>Pal</b>") >= 0) throw new Error("friend name not cleaned");
+        // Guild: create, sync, claim once, leave, join, full guild undo.
+        let created = null, claimedCalls = 0;
+        C.createGuild = async () => { created = { code: "GULD-2345-ABCD-6789", name: "Longship 6789" }; return created; };
+        C.syncGuild = async (state) => ({
+          code: state.guild.code, name: state.guild.name, week: window.State.weekKey(), total: 50, goal: window.CONFIG.GUILD_WEEKLY_GOAL,
+          members: [{ uid: "me", name: "Raider ME", raids: 20 }, { uid: "u1", name: "Raider AAA1", raids: 30 }], claimed: false,
+        });
+        C.claimGuildChest = async () => { claimedCalls++; return claimedCalls === 1; };
+        const g = await U.guildCreate();
+        if (!g || !created || st.guild.code !== "GULD-2345-ABCD-6789" || st.guild.name !== "Longship 6789") throw new Error("guild create failed: " + JSON.stringify(st.guild));
+        await U.guildSync();
+        const prog = doc.getElementById("guildProgress").textContent;
+        if (prog.indexOf("50/") < 0 || prog.indexOf("Raider AAA1") < 0) throw new Error("guild progress wrong: " + prog);
+        const claimBtn = doc.getElementById("guildClaim");
+        if (!claimBtn || claimBtn.disabled) throw new Error("guild chest claim should be ready");
+        const grw = window.Sys.guildReward(st);
+        const c1 = await U.guildClaim();
+        if (!c1 || st.guild.claimedWeek !== window.State.weekKey() || st.gold !== grw.gold || st.loot.runes !== grw.runes) throw new Error("guild chest payout wrong: " + JSON.stringify(c1));
+        if (!doc.getElementById("guildClaim").disabled) throw new Error("guild claim should turn off after claiming");
+        const c2 = await U.guildClaim();
+        if (c2 !== null || claimedCalls !== 1) throw new Error("guild chest paid twice: claims=" + claimedCalls);
+        window.confirm = () => true;
+        if (!U.guildLeave() || st.guild.code !== "") throw new Error("guild leave failed");
+        const codeEl = doc.getElementById("guildCode");
+        codeEl.value = "guld-2345-abcd-6789";
+        const realFind = C.findGuild;
+        C.findGuild = async () => ({ found: false });
+        if ((await U.guildJoin()) !== null || st.guild.code !== "") throw new Error("missing guild should not join");
+        C.findGuild = async (code) => ({ found: true, code: code, name: "Longship 6789" });
+        const j = await U.guildJoin();
+        if (!j || st.guild.code !== "GULD-2345-ABCD-6789") throw new Error("guild join failed: " + JSON.stringify(st.guild));
+        U.guildLeave();
+        C.syncGuild = async () => { throw new Error("guild-full"); };
+        if ((await U.guildJoin()) !== null || st.guild.code !== "") throw new Error("full guild should undo join");
+        C.findGuild = realFind;
+      } finally {
+        C.configured = orig.configured; C.ensureConfig = orig.ensureConfig; C.syncFriends = orig.syncFriends;
+        C.createGuild = orig.createGuild; C.findGuild = orig.findGuild; C.syncGuild = orig.syncGuild; C.claimGuildChest = orig.claimGuildChest;
+        window.confirm = orig.confirm;
+        U._guildInfo = orig.guildInfo;
+        st.meta.bestLevel = origBestLv;
+        st.friends = origFriends; st.guild = origGuild;
+        st.gold = origGold; st.loot.runes = origRunes; st.loot.totalRunes = origTotalRunes; st.totals.goldEarned = origEarned;
+        const gi = doc.getElementById("guildCode"); if (gi) gi.value = "";
+        U.refreshInvite();
+      }
+    });
+
+    await acheck("new local features: daily chest, boss bounty, hall rewards, weekly twist, boss card", async () => {
+      const st = G().state;
+      const orig = {
+        gold: st.gold, runes: st.loot.runes, gems: st.gems, xp: st.xp,
+        dailyChest: st.dailyChest, bounty: st.bounty, collectionRewards: st.collectionRewards.slice(),
+        lastBoss: st.lastBoss, collection: JSON.parse(JSON.stringify(st.collection)),
+        bestLevel: st.meta.bestLevel,
+      };
+      st.meta.bestLevel = 60;
+      try {
+        // Daily chest card + claim.
+        st.gold = 0; st.loot.runes = 0;
+        st.dailyChest = { day: window.Sys.todayKey(), cleared: window.CONFIG.DAILY_CHEST_GOAL, claimed: false, streak: 0, streakDay: "" };
+        U.refreshDailies();
+        U.openModal("modalDaily");
+        const chest = doc.querySelector(".daily-chest");
+        if (!chest) throw new Error("daily chest card missing");
+        const cbtn = doc.getElementById("raidChestBtn");
+        if (!cbtn || cbtn.disabled || cbtn.textContent.indexOf("Claim chest") < 0) throw new Error("daily chest claim not ready: " + (cbtn && cbtn.textContent));
+        const chestGold = window.Sys.raidChestReward(st).gold;
+        cbtn.click();
+        if (st.gold !== chestGold || st.loot.runes !== window.CONFIG.DAILY_CHEST_RUNES || !st.dailyChest.claimed) throw new Error("daily chest claim failed: gold=" + st.gold + " runes=" + st.loot.runes);
+        if (!doc.querySelector(".daily-chest").classList.contains("claimed")) throw new Error("daily chest should show claimed");
+        // Bounty card shows the state.
+        st.bounty = { day: "", claimed: false };
+        U.refreshDailies();
+        const bountyEl = doc.querySelector(".daily-bounty");
+        if (!bountyEl || bountyEl.textContent.indexOf("First boss lair") < 0) throw new Error("bounty card missing: " + (bountyEl && bountyEl.textContent));
+        st.bounty = { day: window.Sys.todayKey(), claimed: true };
+        U.refreshDailies();
+        if (doc.querySelector(".daily-bounty").textContent.indexOf("Claimed today") < 0) throw new Error("bounty done text missing: " + doc.querySelector(".daily-bounty").textContent);
+        U.closeModal("modalDaily");
+        // Hall collection reward claim.
+        st.collection.uniques = { fenrir_fang: true, gjallarhorn: true, aegishjalmur: true };
+        st.collectionRewards = [];
+        const runesBefore = st.loot.runes, gemsBefore = st.gems || 0;
+        U.showHall();
+        const rbtn = doc.querySelector('#hallRewards [data-colreward="relics_3"]');
+        if (!rbtn) throw new Error("hall reward claim button missing");
+        rbtn.click();
+        if (st.collectionRewards.indexOf("relics_3") < 0 || !window.Sys.titleUnlocked("relics")) throw new Error("hall reward not claimed");
+        if (st.loot.runes !== runesBefore + window.DATA.COLLECTION_REWARD_BY_ID.relics_3.reward.runes || (st.gems || 0) !== gemsBefore + window.DATA.COLLECTION_REWARD_BY_ID.relics_3.reward.gems) throw new Error("hall reward payout wrong");
+        if (doc.querySelector('#hallRewards [data-colreward="relics_3"]')) throw new Error("claimed hall reward should no longer show Claim");
+        U.closeModal("modalHall");
+        // Challenge twist shows in the modal.
+        U.openChallenge();
+        const mutEl = doc.getElementById("challengeMutator");
+        if (!mutEl || mutEl.textContent.indexOf("twist") < 0) throw new Error("challenge twist missing: " + (mutEl && mutEl.textContent));
+        U.closeModal("modalChallenge");
+        // Boss battle card share button + text.
+        st.lastBoss = { name: "Ragnar's Lair", region: 2, timeS: 125, level: 12, at: Date.now() };
+        U.setTab("summary");
+        U.refreshSummary();
+        const bbtn = doc.querySelector('#summaryBody [data-sum-act="boss"]');
+        if (!bbtn) throw new Error("boss share button missing");
+        const text = U.bossShareText(st);
+        if (text.indexOf("Ragnar's Lair") < 0 || text.indexOf("Region 3") < 0 || text.indexOf("2m 5s") < 0 || text.indexOf("level 12") < 0) throw new Error("boss card text wrong: " + text);
+      } finally {
+        st.gold = orig.gold; st.loot.runes = orig.runes; st.gems = orig.gems; st.xp = orig.xp;
+        st.dailyChest = orig.dailyChest; st.bounty = orig.bounty; st.collectionRewards = orig.collectionRewards;
+        st.lastBoss = orig.lastBoss; st.collection = orig.collection; st.meta.bestLevel = orig.bestLevel;
+        U.closeModal("modalDaily"); U.closeModal("modalHall"); U.closeModal("modalChallenge");
+        U.setTab("raid");
+        U.refreshDailies(); U.refreshSummary();
+      }
+    });
+
+    await acheck("rune shop, gear loadouts and season pass UI", async () => {
+      const st = G().state;
+      const orig = {
+        gold: st.gold, gems: st.gems || 0,
+        loot: JSON.parse(JSON.stringify(st.loot)),
+        runeShop: JSON.parse(JSON.stringify(st.runeShop)),
+        loadouts: JSON.parse(JSON.stringify(st.loadouts)),
+        seasonPass: JSON.parse(JSON.stringify(st.seasonPass)),
+        bestLevel: st.meta.bestLevel,
+      };
+      st.meta.bestLevel = 60;
+      try {
+        // Rune shop: buy Rune Edge with runes.
+        st.loot.runes = 50; st.runeShop = {};
+        window.Sys.recompute();
+        U.setTab("loot");
+        const perkBtn = doc.querySelector('#runeShopList [data-runeperk="tap"]');
+        if (!perkBtn || perkBtn.disabled) throw new Error("rune shop buy button missing");
+        const cost = window.Sys.runeShopCost("tap");
+        perkBtn.click();
+        if (st.runeShop.tap !== 1 || st.loot.runes !== 50 - cost) throw new Error("rune perk not bought: lvl=" + st.runeShop.tap + " runes=" + st.loot.runes);
+        const lvEl = doc.querySelector(".rune-perk .rp-lv");
+        if (!lvEl || lvEl.textContent.indexOf("Lv 1") < 0) throw new Error("rune perk level not shown: " + (lvEl && lvEl.textContent));
+        // Gear loadouts: equip A, save Raid Set, equip B, use Raid Set.
+        const wA = window.Sys.genItem(0, {}); wA.slot = "weapon"; wA.uid = 8801;
+        const wB = window.Sys.genItem(0, {}); wB.slot = "weapon"; wB.uid = 8802;
+        st.loot.inventory.push(wA, wB);
+        window.Sys.equipItem(wA.uid);
+        U.refreshLoot();
+        const saveBtn = doc.querySelector('#loadoutRow [data-loadout-save="raid"]');
+        if (!saveBtn) throw new Error("loadout save button missing");
+        saveBtn.click();
+        if (st.loadouts[0].items.weapon !== 8801) throw new Error("loadout not saved: " + st.loadouts[0].items.weapon);
+        window.Sys.equipItem(wB.uid);
+        U.refreshLoot();
+        const useBtn = doc.querySelector('#loadoutRow [data-loadout-use="raid"]');
+        if (!useBtn || useBtn.disabled) throw new Error("loadout equip button missing");
+        useBtn.click();
+        if (!st.loot.equipped.weapon || st.loot.equipped.weapon.uid !== 8801) throw new Error("loadout not equipped");
+        // Season pass: unlock tier 1 and claim it in the Saga tab.
+        st.seasonPass = { key: "", xp: 0, claimed: [], titleEarned: false, weeklyWeek: "" };
+        window.Sys.ensureSeason();
+        st.seasonPass.xp = window.DATA.SEASON_TIERS[0].points;
+        U.setTab("saga");
+        const sbtn = doc.querySelector('#seasonBox [data-season="1"]');
+        if (!sbtn) throw new Error("season claim button missing");
+        const rw1 = window.Sys.seasonTierReward(1, st);
+        const gold0 = st.gold;
+        sbtn.click();
+        if (st.seasonPass.claimed.indexOf(1) < 0 || st.gold !== gold0 + rw1.gold) throw new Error("season tier not claimed: gold=" + st.gold + " expected=" + (gold0 + rw1.gold));
+        if (doc.querySelector('#seasonBox [data-season="1"]')) throw new Error("claimed season tier still shows Claim");
+      } finally {
+        st.gold = orig.gold; st.gems = orig.gems; st.loot = orig.loot;
+        st.runeShop = orig.runeShop; st.loadouts = orig.loadouts; st.seasonPass = orig.seasonPass; st.meta.bestLevel = orig.bestLevel;
+        window.Sys.recompute();
+        U.setTab("raid");
+      }
+    });
+
+    await acheck("level unlock UI shows locked steps and the Summary list", async () => {
+      const st = G().state;
+      const origBest = st.meta.bestLevel;
+      const origLevel = st.level;
+      try {
+        st.level = 1; st.meta.bestLevel = 1; window.G.dirty = true;
+        U.refreshDailies();
+        const dhtml = doc.getElementById("dailyList").innerHTML;
+        if (dhtml.indexOf("Daily Raid Chest") < 0 || dhtml.indexOf("Unlocks at level 2") < 0) throw new Error("locked chest note missing: " + dhtml.slice(0, 200));
+        if (dhtml.indexOf("Boss Bounty") < 0 || dhtml.indexOf("Unlocks at level 3") < 0) throw new Error("locked bounty note missing");
+        const list = window.Sys.unlockList(st);
+        if (list.length !== 7 || list.some(function (u) { return u.unlocked; })) throw new Error("level 1 unlock list should be all locked");
+        U.setTab("loot");
+        if (doc.getElementById("runeShopList").innerHTML.indexOf("Unlocks at level 4") < 0) throw new Error("locked rune shop note missing");
+        if (doc.getElementById("loadoutRow").innerHTML.indexOf("Unlocks at level 6") < 0) throw new Error("locked loadout note missing");
+        U.setTab("saga");
+        if (doc.getElementById("seasonBox").innerHTML.indexOf("Unlocks at level 8") < 0) throw new Error("locked season note missing");
+        U.setTab("summary");
+        const sum = doc.getElementById("summaryBody").innerHTML;
+        if (sum.indexOf("Unlocks by level") < 0 || doc.querySelectorAll("#summaryBody .unlock-row").length !== 7) throw new Error("summary unlock list missing");
+        if (sum.indexOf("Off in the Weekly Challenge") >= 0) throw new Error("unexpected challenge note in main saga summary");
+        // Friends and guild show their level lock at level 1.
+        U.refreshFriends(false);
+        if (doc.getElementById("friendsStatus").textContent.indexOf("unlock at level 5") < 0) throw new Error("locked friends status wrong: " + doc.getElementById("friendsStatus").textContent);
+        if (!doc.getElementById("friendsRefresh").disabled) throw new Error("friends refresh should be off while locked");
+        U.refreshGuild(false);
+        if (doc.getElementById("guildStatus").textContent.indexOf("unlocks at level 10") < 0) throw new Error("locked guild status wrong: " + doc.getElementById("guildStatus").textContent);
+        if (!doc.getElementById("guildCreate").disabled) throw new Error("guild create should be off while locked");
+      } finally {
+        st.meta.bestLevel = origBest; st.level = origLevel; window.G.dirty = true;
+        U.setTab("raid"); U.refreshDailies(); U.refreshFriends(); U.refreshGuild();
+      }
     });
 
     await acheck("declined cloud connect keeps device unlinked", async () => {

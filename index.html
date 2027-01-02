@@ -112,6 +112,7 @@
         <button id="hallBtn" class="icon-btn small" aria-label="Hall of Legends">🏛️</button>
         <button id="statsBtn" class="icon-btn small" aria-label="Statistics">📊</button>
         <button id="achBtn" class="icon-btn small" aria-label="Achievements">🏆</button></div>
+      <button id="gemBuyBtn" class="gem-buy" type="button" disabled>💎 0 gems · Buy +1 stat point (1 💎)</button>
       <div id="statList" class="list"></div>
       <div id="presetRow" class="preset-row"></div>
       <h3 class="sub-head">Battle Stats</h3>
@@ -130,6 +131,10 @@
         <button id="ltSalvage" class="lt-btn">♻ Salvage &lt; Rare</button>
         <button id="ltAutoToggle" class="lt-btn">🔁 Auto-equip new: <b id="ltAutoState">Off</b></button>
       </div>
+      <h3 class="sub-head">🎒 Gear Loadouts</h3>
+      <div id="loadoutRow" class="loadout-row"></div>
+      <h3 class="sub-head">🔮 Rune Shop</h3>
+      <div id="runeShopList" class="rune-shop"></div>
       <h3 class="sub-head">Inventory (<span id="invCount">0</span>/<span id="invCap">40</span>)</h3>
       <div id="invList" class="inv-list"></div>
     </div>
@@ -143,6 +148,7 @@
         </div>
         <button id="challengeOpen" class="btn-ghost">Open</button>
       </div>
+      <div id="seasonBox" class="season-box"></div>
       <div class="saga-banner">
         <p>Sail beyond the known world to begin a new saga. Earn <b>💎 Saga Shards</b> for permanent power.</p>
         <div class="saga-stats">
@@ -212,6 +218,8 @@
       <h2>🏛️ Hall of Legends <span id="hallScore" class="ach-count"></span></h2>
       <div class="hall-sub">Your saga, carved in stone. Every jarl slain, every treasure claimed.</div>
       <div id="hallRival" class="hall-rival"></div>
+      <h3>🎁 Collection Rewards <span id="hallRewardCount" class="hall-count"></span></h3>
+      <div id="hallRewards" class="hall-row"></div>
       <h3>💠 Unique Relics <span id="hallUniqueCount" class="hall-count"></span></h3>
       <div id="hallUniques" class="hall-row"></div>
       <h3>☠ Jarls Slain <span id="hallJarlCount" class="hall-count"></span></h3>
@@ -316,6 +324,12 @@
       <button id="shopBuy" class="btn-primary shop-buy" type="button">Unlock 24h ×3 — $0.99</button>
       <button id="shopRestore" class="btn-ghost shop-restore" type="button">Restore Purchase</button>
       <div class="cloud-note shop-note">Each purchase adds 24 hours of ×3 yields through Google Play. The timer keeps running while you are away. Buy again while active to add 24 more hours. Weekly Challenge runs stay ×1 so every score is fair. Does not change Saga Shards or Marks of Valhalla.</div>
+      <div class="ad-box" id="adBox" hidden>
+        <div class="ad-head">🎬 Free — watch a short video</div>
+        <div id="adStatus" class="shop-status" role="status" aria-live="polite">Rewarded videos play inside the Google Play app.</div>
+        <button id="adWatch" class="btn-ghost ad-watch" type="button" disabled>▶ Watch video</button>
+        <button id="adPrivacy" class="ad-privacy" type="button" hidden>Privacy options</button>
+      </div>
       <button id="shopClose" class="btn-ghost" type="button">Close</button>
     </div>
   </div>
@@ -379,8 +393,48 @@
       </div>
       <div class="cloud-note">Optional. Use the same code on two devices to sync progress. Needs internet and your Firebase setup.</div>
       </div>
+      <div id="inviteSection">
+      <h3>🤝 Invite a Friend</h3>
+      <div id="inviteStatus" class="cloud-status">Share your invite code.</div>
+      <input id="inviteCode" class="cloud-input" readonly placeholder="Your invite code" />
+      <div class="set-row">
+        <button id="inviteCopy" class="btn-ghost">📋 Copy Invite</button>
+        <button id="inviteShare" class="btn-ghost">📤 Share Invite</button>
+      </div>
+      <div id="inviteNote" class="cloud-note">A friend enters your code in their game. Both of you get gold and runes. Each save can enter one friend's code.</div>
+      <input id="inviteFriendCode" class="cloud-input" maxlength="19" placeholder="Friend's invite code: XXXX-XXXX-XXXX-XXXX" autocomplete="off" autocapitalize="characters" spellcheck="false" />
+      <div class="set-row">
+        <button id="inviteClaim" class="btn-ghost">🎁 Enter Friend's Code</button>
+      </div>
+      <div id="inviteClaimNote" class="cloud-note"></div>
+      </div>
+      <div id="friendsBox">
+      <h3>🛡 Friends</h3>
+      <div id="friendsStatus" class="cloud-status">No friends yet.</div>
+      <div id="friendsList" class="friends-list"></div>
+      <div class="set-row">
+        <button id="friendsRefresh" class="btn-ghost">🔄 Refresh Friends</button>
+      </div>
+      <div id="friendsNote" class="cloud-note"></div>
+      </div>
+      <div id="guildSection">
+      <h3>⛵ Guild Longship</h3>
+      <div id="guildStatus" class="cloud-status">Start or join a Longship.</div>
+      <input id="guildCode" class="cloud-input" maxlength="19" placeholder="Longship code: XXXX-XXXX-XXXX-XXXX" autocomplete="off" autocapitalize="characters" spellcheck="false" />
+      <div class="set-row">
+        <button id="guildCreate" class="btn-ghost">⛵ Create Longship</button>
+        <button id="guildJoin" class="btn-ghost">Join</button>
+      </div>
+      <div class="set-row">
+        <button id="guildSync" class="btn-ghost">🔄 Sync</button>
+        <button id="guildClaim" class="btn-ghost">🎁 Claim Chest</button>
+        <button id="guildLeave" class="btn-ghost">Leave</button>
+      </div>
+      <div id="guildProgress" class="cloud-note"></div>
+      <div id="guildNote" class="cloud-note"></div>
+      </div>
       <h3>Updates</h3>
-      <div id="updateStatus" class="cloud-note">Installed: v1.1.0 · build 2</div>
+      <div id="updateStatus" class="cloud-note">Installed: v1.13.0 · build 1013000</div>
       <div class="set-row">
         <button id="updateCheck" class="btn-ghost">🔄 Check for Updates</button>
       </div>
@@ -395,6 +449,7 @@
     <div class="modal-card challenge-card">
       <h2>⚔ Weekly Saga Challenge</h2>
       <div id="challengeSummary" class="challenge-sub"></div>
+      <div id="challengeMutator" class="challenge-mutator"></div>
       <div id="challengeStats" class="saga-stats challenge-stats"></div>
       <div id="challengeRace" class="challenge-race"></div>
       <div class="rival-row">
@@ -404,8 +459,17 @@
       </div>
       <div id="rivalNote" class="rival-note"></div>
       <div id="challengeCodeBox" class="challenge-code" style="display:none"></div>
+      <div id="challengeShareNote" class="challenge-share-note" style="display:none"></div>
       <button id="challengeGo" class="btn-primary">Start This Week's Challenge</button>
       <button id="challengeShare" class="btn-ghost challenge-share" style="display:none">📤 Share Score Code</button>
+      <div id="challengeBoards" class="challenge-boards">
+        <button id="lbSignIn" class="btn-ghost" type="button" style="display:none">🎮 Sign in to Play Games</button>
+        <button id="lbWeekly" class="btn-ghost" type="button" style="display:none">🌍 Weekly leaderboard</button>
+        <button id="lbAllTime" class="btn-ghost" type="button" style="display:none">🌍 All-time leaderboard</button>
+        <div id="lbNote" class="rival-note"></div>
+      </div>
+      <h3 class="sub-head">🏆 Hall of Champions</h3>
+      <div id="challengeChampions" class="champions-list"></div>
       <button id="challengeClose" class="btn-primary">Close</button>
     </div>
   </div>
@@ -444,6 +508,8 @@
   <script src="js/build-info.js"></script>
   <script src="js/app-update.js"></script>
   <script src="js/shop.js"></script>
+  <script src="js/ads.js"></script>
+  <script src="js/leaderboard.js"></script>
   <script src="js/main.js"></script>
   <script>
     document.getElementById("ver").textContent = (window.CONFIG || {}).VERSION || "1.0";

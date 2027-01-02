@@ -1,5 +1,21 @@
 apply plugin: 'com.android.application'
 
+// Release signing comes from android/keystore.properties (local) or these
+// environment variables (CI secrets):
+//   ANDROID_KEYSTORE_PATH, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD
+// Without them, release builds are unsigned (the debug APK workflow uses that
+// check to catch minify/R8 errors before Play upload).
+def keystoreProperties = new Properties()
+def keystorePropertiesFile = rootProject.file("keystore.properties")
+if (keystorePropertiesFile.exists()) {
+    keystorePropertiesFile.withInputStream { stream -> keystoreProperties.load(stream) }
+}
+def releaseStorePath = keystoreProperties.getProperty("storeFile") ?: System.getenv("ANDROID_KEYSTORE_PATH")
+def releaseStorePassword = keystoreProperties.getProperty("storePassword") ?: System.getenv("ANDROID_KEYSTORE_PASSWORD")
+def releaseKeyAlias = keystoreProperties.getProperty("keyAlias") ?: System.getenv("ANDROID_KEY_ALIAS")
+def releaseKeyPassword = keystoreProperties.getProperty("keyPassword") ?: System.getenv("ANDROID_KEY_PASSWORD")
+def hasReleaseKeystore = releaseStorePath && releaseStorePassword && releaseKeyAlias && releaseKeyPassword
+
 android {
     namespace "com.newerastudios.vikingraid"
     compileSdk rootProject.ext.compileSdkVersion
@@ -7,8 +23,10 @@ android {
         applicationId "com.newerastudios.vikingraid"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 2
-        versionName "1.1.0"
+        // Play Store version code: major*1000000 + minor*1000 + patch.
+        // Version 1.13.0 -> 1013000. Keep versionName in step with package.json.
+        versionCode 1013000
+        versionName "1.13.0"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -25,6 +43,14 @@ android {
             keyAlias 'androiddebugkey'
             keyPassword 'android'
         }
+        release {
+            if (hasReleaseKeystore) {
+                storeFile rootProject.file(releaseStorePath)
+                storePassword releaseStorePassword
+                keyAlias releaseKeyAlias
+                keyPassword releaseKeyPassword
+            }
+        }
     }
     buildTypes {
         debug {
@@ -35,6 +61,9 @@ android {
             minifyEnabled true
             shrinkResources true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            if (hasReleaseKeystore) {
+                signingConfig signingConfigs.release
+            }
         }
     }
 }
@@ -53,6 +82,10 @@ dependencies {
     implementation project(':capacitor-android')
     // Google Play Billing for the one-time "Odin's Favor" (x3 yields) unlock.
     implementation 'com.android.billingclient:billing:7.1.1'
+    // Google Play In-App Updates for the Play Store build (PlayUpdate plugin).
+    implementation 'com.google.android.play:app-update:2.1.0'
+    // Google Play Games Services v2 for the global leaderboards (daily/weekly/all-time).
+    implementation 'com.google.android.gms:play-services-games-v2:22.1.0'
     testImplementation "junit:junit:$junitVersion"
     androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
     androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"

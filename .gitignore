@@ -23,3 +23,10 @@ Thumbs.db
 .idea/
 .vscode/
 *.log
+
+# Local test tools (Java JRE for the Firebase emulator)
+.tools/
+
+# Firebase emulator debug logs
+*-debug.log
+firebase-debug.log*

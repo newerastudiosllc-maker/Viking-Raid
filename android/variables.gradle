@@ -1,6 +1,7 @@
 ext {
-    minSdkVersion = 22
-    compileSdkVersion = 34
+    // Android 7.0+ (minSdk 24) and compileSdk 35 for the Google Play libraries.
+    minSdkVersion = 24
+    compileSdkVersion = 35
     targetSdkVersion = 34
     androidxActivityVersion = '1.8.0'
     androidxAppCompatVersion = '1.6.1'

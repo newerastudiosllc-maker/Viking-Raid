@@ -4,5 +4,5 @@
    android/app/build.gradle for local builds. */
 (function (global) {
   "use strict";
-  global.VIKING_BUILD = { versionCode: 2, versionName: "1.1.0", commit: "dev" };
+  global.VIKING_BUILD = { versionCode: 1013000, versionName: "1.13.0", commit: "dev" };
 })(typeof window !== "undefined" ? window : this);

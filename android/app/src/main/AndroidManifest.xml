@@ -20,20 +20,21 @@
             </intent-filter>
         </activity>
 
-        <provider
-            android:name="androidx.core.content.FileProvider"
-            android:authorities="${applicationId}.fileprovider"
-            android:exported="false"
-            android:grantUriPermissions="true">
-            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/file_paths" />
-        </provider>
+        <!-- Google Play Games Services (leaderboards). The value must be your
+             numeric Play Games project ID (Play Console -> Grow users -> Play Games
+             Services -> Setup and management -> Configuration). Until you paste it
+             into res/values/strings.xml, Play Games sign-in simply fails and the
+             game hides the global leaderboards. -->
+        <meta-data
+            android:name="com.google.android.gms.games.APP_ID"
+            android:value="@string/game_services_project_id" />
     </application>
 
     <!-- Permissions -->
-
     <uses-permission android:name="android.permission.INTERNET" />
-    <!-- Lets the app hand a downloaded update APK to the phone's installer. -->
-    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- Google Play in-app purchases (Odin's Favor, x3 yields). -->
     <uses-permission android:name="com.android.vending.BILLING" />
+    <!-- Debug/sideload builds add REQUEST_INSTALL_PACKAGES + FileProvider in
+         src/debug/AndroidManifest.xml for the direct APK updater. The Play
+         release build uses Google Play In-App Updates and does not include them. -->
 </manifest>

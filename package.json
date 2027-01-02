@@ -1,6 +1,6 @@
 {
   "name": "viking-raid",
-  "version": "1.1.0",
+  "version": "1.13.0",
   "description": "Viking Raid — an epic incremental raiding RPG. Plunder, level, and set sail for new lands. By New Era Studios LLC.",
   "private": true,
   "author": "New Era Studios LLC",
@@ -11,7 +11,8 @@
     "build:web": "node scripts/build-web.js",
     "assets": "capacitor-assets generate",
     "sync": "cap sync",
-    "open:android": "cap open android"
+    "open:android": "cap open android",
+    "test:firebase": "node scripts/test-firebase.js"
   },
   "dependencies": {
     "@capacitor/android": "^6.1.2",
@@ -21,6 +22,9 @@
   },
   "devDependencies": {
     "@capacitor/cli": "^6.1.2",
+    "@firebase/rules-unit-testing": "^3.0.4",
+    "firebase": "^10.12.2",
+    "firebase-tools": "^14.27.0",
     "jsdom": "^24.1.0"
   }
 }

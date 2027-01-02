@@ -261,6 +261,14 @@ button { font-family: inherit; cursor: pointer; border: none; color: inherit; ba
 }
 .unspent.show { opacity: 1; animation: badgePop 0.4s; }
 @keyframes badgePop { 0% { transform: scale(0.5); } 60% { transform: scale(1.2); } 100% { transform: scale(1); } }
+.gem-buy {
+  display: block; width: 100%; margin: 0 0 8px; padding: 9px 10px; border-radius: 10px; text-align: center;
+  font-weight: 800; font-size: 12px; color: #dbb6ff;
+  background: linear-gradient(180deg, rgba(146,109,219,0.22), rgba(146,109,219,0.08));
+  border: 1px solid #926ddb;
+}
+.gem-buy.ready { color: #ffffff; box-shadow: 0 0 10px rgba(146,109,219,0.45); }
+.gem-buy:disabled { opacity: 0.55; box-shadow: none; }
 
 .buy-mode {
   font-weight: 800; font-size: 12px; padding: 5px 12px; border-radius: 10px;
@@ -654,15 +662,37 @@ hr { border: none; border-top: 1px solid rgba(255,255,255,0.08); margin: 12px 0;
 .dr-btn:disabled { opacity: 0.5; }
 .daily-q { background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.07); border-radius: 12px; padding: 12px; margin-bottom: 10px; }
 .daily-q.claimed { opacity: 0.55; }
+.daily-chest { background: linear-gradient(180deg, rgba(255,219,36,0.10), rgba(255,219,36,0.03)); border: 1px solid rgba(255,219,36,0.35); border-radius: 12px; padding: 12px; margin-bottom: 10px; }
+.daily-chest.ready { border-color: var(--gold, #ffdb24); box-shadow: 0 0 12px rgba(255,219,36,0.25); }
+.daily-chest.claimed { opacity: 0.55; }
+.dc-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 4px; font-size: 12.5px; }
+.dc-sub { font-size: 10.5px; color: var(--muted); margin-bottom: 8px; }
+.daily-bounty { background: rgba(255,255,255,0.03); border: 1px dashed rgba(255,255,255,0.16); border-radius: 10px; padding: 9px 11px; margin-bottom: 10px; font-size: 11.5px; color: var(--parchment, var(--text)); }
+.daily-bounty.done { opacity: 0.55; }
+.challenge-mutator { display: flex; gap: 10px; align-items: flex-start; background: rgba(255,219,36,0.07); border: 1px solid rgba(255,219,36,0.3); border-radius: 12px; padding: 10px 12px; margin-bottom: 12px; }
+.challenge-mutator:empty { display: none; }
+.cm-ico { font-size: 20px; line-height: 1.2; }
+.cm-body { display: flex; flex-direction: column; gap: 2px; font-size: 12px; }
+.cm-body b { color: var(--gold-bright, var(--gold)); }
+.cm-body span { color: var(--parchment, var(--muted)); font-size: 11px; }
+.hall-reward { display: flex; align-items: center; gap: 8px; width: 100%; background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.09); border-radius: 10px; padding: 8px 10px; }
+.hall-reward.ready { border-color: var(--gold, #ffdb24); }
+.hall-reward.claimed { opacity: 0.6; }
+.hrw-ico { font-size: 18px; }
+.hrw-body { display: flex; flex-direction: column; flex: 1; min-width: 0; font-size: 11px; }
+.hrw-body b { font-size: 12px; }
+.hrw-body span { color: var(--muted); font-size: 10px; }
+.hrw-btn { margin: 0; padding: 6px 10px; font-size: 11px; }
+.hrw-lock { font-size: 13px; opacity: 0.6; }
 .dq-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; }
 .dq-head b { font-size: 13px; }
 .dq-reward { font-size: 11px; color: var(--gold-bright); white-space: nowrap; }
 .dq-bar { position: relative; height: 16px; background: rgba(255,255,255,0.08); border-radius: 8px; overflow: hidden; margin-bottom: 8px; }
 .dq-fill { height: 100%; background: linear-gradient(90deg, var(--blue), #92dbff); border-radius: 8px; transition: width 0.3s; }
 .dq-text { position: absolute; top: 0; right: 0; bottom: 0; left: 0; display: flex; align-items: center; justify-content: center; font-size: 10px; font-weight: 800; color: #ffffff; text-shadow: 0 1px 2px #000000; }
-.dq-claim { width: 100%; padding: 9px; border-radius: 9px; font-weight: 800; font-size: 13px; background: linear-gradient(180deg, var(--green), #499249); color: #002400; }
-.dq-claim.disabled { background: var(--iron); color: var(--muted); }
-.dq-claim.done { background: rgba(109,219,109,0.15); color: var(--green); }
+.dq-claim, .dc-claim { width: 100%; padding: 9px; border-radius: 9px; font-weight: 800; font-size: 13px; background: linear-gradient(180deg, var(--green), #499249); color: #002400; }
+.dq-claim.disabled, .dc-claim.disabled { background: var(--iron); color: var(--muted); }
+.dq-claim.done, .dc-claim.done { background: rgba(109,219,109,0.15); color: var(--green); }
 
 /* ===================== AAA POLISH EXTRAS ===================== */
 .icon-btn.small { width: 30px; height: 30px; font-size: 16px; }
@@ -752,6 +782,25 @@ img.px-ico.sm { width: 14px; height: 14px; vertical-align: middle; display: inli
 .challenge-code span { display: block; font-size: 9px; color: var(--muted); text-transform: uppercase; letter-spacing: 1px; }
 .challenge-code b { display: block; margin-top: 3px; font-size: 14px; color: var(--gold-bright); letter-spacing: 1px; word-break: break-all; }
 .challenge-share { width: 100%; margin: 8px 0 0; }
+.ad-box { margin-top: 12px; padding: 10px; border-radius: 10px; background: rgba(0,0,0,0.3); border: 1px solid var(--gold-soft); }
+.ad-box[hidden] { display: none; }
+.ad-head { font-size: 11.5px; font-weight: 800; color: var(--gold-bright); margin-bottom: 6px; text-align: center; }
+.ad-box .shop-status { margin-bottom: 0; text-align: center; }
+.ad-watch { width: 100%; margin: 8px 0 0; }
+.ad-privacy { display: block; margin: 8px auto 0; padding: 4px 8px; font-size: 10.5px; font-weight: 700; color: var(--muted); text-decoration: underline; }
+.ad-privacy:active { color: var(--gold-bright); }
+.ad-privacy[hidden] { display: none; }
+.challenge-share-note { font-size: 10.5px; color: var(--gold-bright); line-height: 1.4; margin: 6px 0 2px; text-align: center; }
+.challenge-boards { margin-top: 10px; display: flex; flex-direction: column; gap: 6px; }
+.challenge-boards .btn-ghost { margin: 0; }
+.challenge-boards .rival-note { margin: 0; text-align: center; }
+.champions-list { max-height: 22vh; overflow-y: auto; margin-bottom: 8px; }
+.champ-row { display: flex; align-items: center; gap: 8px; padding: 6px 8px; margin-bottom: 4px; border-radius: 8px; background: rgba(0,0,0,0.3); border: 1px solid var(--iron-light); }
+.champ-row.current { border-color: var(--gold-soft); }
+.champ-rank { flex: 0 0 auto; font-size: 14px; }
+.champ-body { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.champ-body b { font-size: 11px; color: var(--gold-bright); }
+.champ-body span { font-size: 10px; color: var(--muted); word-break: break-all; }
 
 /* ===================== SAVE SAFETY / CLOUD ===================== */
 .save-note { font-size: 11px; color: var(--muted); line-height: 1.4; margin-bottom: 8px; }
@@ -1215,3 +1264,56 @@ body.text-large .toast { font-size: 13px !important; }
 .shop-restore { width: 100%; margin-top: 8px; }
 .shop-note { margin-top: 10px; }
 #shopClose { width: 100%; margin-top: 8px; }
+
+/* gear loadouts, rune shop, season pass */
+.loadout-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 6px 0 4px; }
+.loadout-card { background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.09); border-radius: 10px; padding: 8px; }
+.lc-head { display: flex; justify-content: space-between; align-items: center; gap: 6px; font-size: 12px; margin-bottom: 6px; }
+.lc-head b { font-size: 12px; }
+.lc-count { color: var(--muted); font-size: 11px; }
+.lc-btns { display: flex; gap: 6px; flex-wrap: wrap; }
+.lc-btns .lt-btn, .rune-perk .lt-btn, .season-tier .lt-btn { margin: 0; padding: 6px 8px; font-size: 11px; }
+.rune-shop { margin-bottom: 6px; }
+.rune-perk { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 10px; background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.09); margin-bottom: 6px; }
+.rune-perk.maxed { opacity: 0.65; }
+.rp-ico { font-size: 20px; flex: 0 0 auto; }
+.rp-body { flex: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.rp-body b { font-size: 12px; }
+.rp-body span { font-size: 11px; color: var(--muted); }
+.rp-lv { color: var(--gold); font-weight: 700; }
+.rp-lock { font-size: 11px; color: var(--muted); flex: 0 0 auto; }
+.rune-perk .lt-btn { flex: 0 0 auto; min-width: 56px; }
+.season-box { margin: 10px 0; padding: 10px; border-radius: 12px; background: linear-gradient(160deg, rgba(255,219,36,0.08), rgba(255,219,36,0.02)); border: 1px solid rgba(255,219,36,0.25); }
+.season-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 6px; flex-wrap: wrap; }
+.season-head b { font-size: 13px; }
+.season-meta { font-size: 11px; color: var(--muted); }
+.season-sub { font-size: 11px; color: var(--muted); margin: 6px 0; line-height: 1.4; }
+.season-list { display: flex; flex-direction: column; gap: 4px; }
+.season-tier { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 8px; background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.07); }
+.season-tier.ready { border-color: var(--gold); }
+.season-tier.claimed { opacity: 0.55; }
+.st-num { width: 22px; height: 22px; border-radius: 50%; background: rgba(255,219,36,0.15); color: var(--gold); font-weight: 800; display: flex; align-items: center; justify-content: center; font-size: 11px; flex: 0 0 auto; }
+.st-body { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+.st-body b { font-size: 11px; }
+.st-body span { font-size: 11px; color: var(--muted); }
+.season-tier .lt-btn { flex: 0 0 auto; }
+.st-done { color: var(--green); font-weight: 800; }
+.st-lock { font-size: 12px; flex: 0 0 auto; }
+
+/* friends list + guild longship */
+.friends-list { display: flex; flex-direction: column; gap: 4px; margin: 6px 0; }
+.friend-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 9px; border-radius: 8px; background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.08); font-size: 12px; }
+.friend-row b { color: var(--gold); }
+.friend-row span { color: var(--muted); font-size: 11px; }
+.guild-line { font-size: 12px; margin: 4px 0; }
+.guild-members { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+.guild-chip { font-size: 11px; padding: 3px 7px; border-radius: 999px; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.09); }
+.guild-chip b { color: var(--gold); }
+
+/* Level unlock list on the Summary tab */
+.unlock-list { display: grid; gap: 6px; margin-bottom: 14px; }
+.unlock-row { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid var(--line, #2a2a2a); border-radius: 8px; font-size: 13px; }
+.unlock-row .unlock-ico { width: 22px; text-align: center; }
+.unlock-row b { flex: 1; }
+.unlock-row span:last-child { opacity: 0.75; font-size: 12px; }
+.unlock-row.off { opacity: 0.6; }

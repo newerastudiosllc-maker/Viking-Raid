@@ -4,4 +4,8 @@
     <string name="title_activity_main">Viking Raid</string>
     <string name="package_name">com.newerastudios.vikingraid</string>
     <string name="custom_url_scheme">com.newerastudios.vikingraid</string>
+    <!-- Numeric Play Games project ID from Play Console (Grow users -> Play Games
+         Services -> Setup and management -> Configuration). "0" is a placeholder:
+         replace it before testing leaderboards. -->
+    <string translatable="false" name="game_services_project_id">0</string>
 </resources>

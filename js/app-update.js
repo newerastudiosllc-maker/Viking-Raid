@@ -1,10 +1,15 @@
 /* ============================================================
    VIKING RAID — app-update.js
-   Checks the GitHub release for a newer debug APK build and
-   shows an Update button. In the Android app, a native plugin
-   downloads the APK and opens the phone installer directly; on
-   the web, the download link opens in the browser. Works offline:
-   a failed check stays silent and the game keeps running.
+   Update check and action. Three modes:
+   - play: Google Play build. Uses the Play In-App Updates API
+     through the native PlayUpdate plugin, with Google Play as the
+     fallback. The Play build never downloads an APK itself.
+   - sideload: Debug APK installed outside Google Play. Checks the
+     GitHub release and downloads the APK through ApkUpdater.
+   - web: Browser/PWA. Checks the GitHub release and opens the
+     download link in the browser.
+   Works offline: a failed check stays silent and the game keeps
+   running.
    New Era Studios LLC
    ============================================================ */
 (function (global) {
@@ -13,6 +18,7 @@
   const AppUpdate = (global.AppUpdate = {});
   const RELEASE_API = "https://api.github.com/repos/newerastudiosllc-maker/Viking-Raid/releases/latest";
   const DOWNLOAD_URL = "https://github.com/newerastudiosllc-maker/Viking-Raid/releases/latest/download/app-debug.apk";
+  const STORE_URL = "https://play.google.com/store/apps/details?id=com.newerastudios.vikingraid";
   const AUTO_CHECK_MIN_MS = 30 * 60 * 1000;
   const FETCH_TIMEOUT_MS = 10000;
 
@@ -20,17 +26,21 @@
   let visBound = false;
   let checking = null;
   let lastCheckAt = 0;
-  let state = "idle";        // idle | checking | current | update | downloading | installing | error
+  let state = "idle";        // idle | checking | current | update | downloading | installing | ready | updating | error
   let remoteBuild = 0;
   let progress = 0;
   let lastError = "";
+  let mode = "web";          // web | sideload | play
+  let detected = false;
+  let detecting = null;
+  let playBoundPlugin = null;
 
   function $(id) { return global.document ? global.document.getElementById(id) : null; }
 
   function localBuild() {
     const b = global.VIKING_BUILD;
     if (b && typeof b === "object") return b;
-    return { versionCode: 2, versionName: "", commit: "dev" };
+    return { versionCode: 10, versionName: "", commit: "dev" };
   }
 
   function localCode() { return Number(localBuild().versionCode) || 0; }
@@ -42,6 +52,7 @@
 
   AppUpdate.buildInfo = localBuild;
   AppUpdate.downloadUrl = DOWNLOAD_URL;
+  AppUpdate.storeUrl = STORE_URL;
 
   AppUpdate.isNewer = function (installedBuild, latestBuild) {
     return Number(latestBuild) > Number(installedBuild);
@@ -55,21 +66,48 @@
     return { versionCode: parseInt(m[1], 10) };
   };
 
-  function nativePlugin() {
+  function isNative() {
     const cap = global.Capacitor;
-    const native = !!(cap && typeof cap.isNativePlatform === "function" && cap.isNativePlatform());
-    if (!native) return null;
+    return !!(cap && typeof cap.isNativePlatform === "function" && cap.isNativePlatform());
+  }
+
+  function nativePlugin() {
+    if (!isNative()) return null;
+    const cap = global.Capacitor;
     const plugin = cap.Plugins && cap.Plugins.ApkUpdater;
     if (!plugin || typeof plugin.downloadAndInstall !== "function") return null;
     return plugin;
   }
 
+  function playPlugin() {
+    if (!isNative()) return null;
+    const cap = global.Capacitor;
+    const plugin = cap.Plugins && cap.Plugins.PlayUpdate;
+    if (!plugin) return null;
+    if (typeof plugin.check !== "function" || typeof plugin.startUpdate !== "function") return null;
+    return plugin;
+  }
+
   // True when this build can download and open the installer inside the app.
   AppUpdate.nativeReady = function () { return !!nativePlugin(); };
+  AppUpdate.mode = function () { return mode; };
+  AppUpdate.isPlayMode = function () { return mode === "play"; };
 
   function statusText() {
     const code = localCode();
     const vn = versionName();
+    if (mode === "play") {
+      if (state === "checking") return "Checking Google Play for updates…";
+      if (state === "current") return "You have the latest version (v" + vn + "). Updates install through Google Play.";
+      if (state === "update") {
+        if (lastError) return "Google Play could not start the update. Tap Update via Google Play to try again, or tap Open Google Play.";
+        return "A new version is ready on Google Play. Tap Update via Google Play.";
+      }
+      if (state === "ready") return "Update downloaded. Tap Restart & Update to finish.";
+      if (state === "updating") return "Opening Google Play update…";
+      if (state === "error") return "Could not check Google Play for updates. Check your connection and try again.";
+      return "Installed: v" + vn + " · build " + code + " · updates through Google Play";
+    }
     const how = AppUpdate.nativeReady() ? " · in-app update ready" : "";
     if (state === "checking") return "Checking for updates…";
     if (state === "current") return "You have the latest build (v" + vn + " · build " + code + ")." + how;
@@ -83,7 +121,9 @@
     return "Installed: v" + vn + " · build " + code + how;
   }
 
-  function isBusy() { return state === "downloading" || state === "installing"; }
+  function isBusy() {
+    return state === "downloading" || state === "installing" || state === "updating";
+  }
 
   function render() {
     const banner = $("apkUpdate");
@@ -92,36 +132,57 @@
     const installBtn = $("updateInstall");
     const browserBtn = $("updateBrowser");
     const status = $("updateStatus");
-    const found = state === "update" || state === "downloading" || state === "installing";
-    const failed = state === "update" && !!lastError;
+    const found = state === "update" || state === "ready" || state === "downloading" || state === "installing";
+    const failed = mode !== "play" && state === "update" && !!lastError;
     if (banner) {
       banner.hidden = !found;
-      banner.disabled = isBusy();
+      banner.disabled = isBusy() && state !== "updating" ? true : (mode === "play" ? state === "updating" : isBusy());
       const lbl = banner.querySelector ? banner.querySelector(".update-reload") : null;
-      if (lbl) lbl.textContent = state === "downloading" ? (progress > 0 ? progress + "%" : "…")
-        : state === "installing" ? "Install" : failed ? "Use Browser" : "Update";
+      if (lbl) {
+        if (mode === "play") lbl.textContent = state === "ready" ? "Restart" : state === "updating" ? "…" : "Update";
+        else lbl.textContent = state === "downloading" ? (progress > 0 ? progress + "%" : "…")
+          : state === "installing" ? "Install" : failed ? "Use Browser" : "Update";
+      }
     }
     if (bannerText) {
-      bannerText.textContent = !found ? "New version available —"
-        : failed ? "Download failed — open in browser"
-        : "New build " + remoteBuild + " is ready —";
+      if (mode === "play") {
+        bannerText.textContent = !found ? "New update available on Google Play —"
+          : state === "ready" ? "Update downloaded — restart to finish —"
+          : "New version on Google Play is ready —";
+      } else {
+        bannerText.textContent = !found ? "New version available —"
+          : failed ? "Download failed — open in browser"
+          : "New build " + remoteBuild + " is ready —";
+      }
     }
     if (checkBtn) {
-      checkBtn.disabled = state === "checking" || isBusy();
+      checkBtn.disabled = state === "checking" || (isBusy() && state !== "updating");
       checkBtn.textContent = state === "checking" ? "Checking…" : "🔄 Check for Updates";
     }
     if (installBtn) {
       installBtn.style.display = found ? "" : "none";
       installBtn.disabled = isBusy();
-      if (state === "downloading") installBtn.textContent = "⬇ Downloading… " + progress + "%";
+      if (mode === "play") {
+        if (state === "ready") installBtn.textContent = "🔄 Restart & Update";
+        else if (state === "updating") installBtn.textContent = "⏳ Opening Google Play…";
+        else installBtn.textContent = "▶ Update via Google Play";
+      } else if (state === "downloading") installBtn.textContent = "⬇ Downloading… " + progress + "%";
       else if (state === "installing") installBtn.textContent = "📲 Opening installer…";
       else if (failed) installBtn.textContent = "🔁 Try In-App Download Again (build " + remoteBuild + ")";
       else if (state === "update") installBtn.textContent = "⬇ Download Update (build " + remoteBuild + ")";
+      else if (state === "ready") installBtn.textContent = "🔄 Restart & Update";
+      else installBtn.textContent = "⬇ Download Update";
     }
     if (browserBtn) {
-      browserBtn.style.display = found ? "" : "none";
-      // Always tappable while an update is known, even during a stuck download.
-      browserBtn.textContent = failed ? "🌐 Open APK Link in Browser" : "🌐 Download in Browser";
+      if (mode === "play") {
+        browserBtn.style.display = "";
+        browserBtn.disabled = false;
+        browserBtn.textContent = "🏪 Open Google Play";
+      } else {
+        browserBtn.style.display = found ? "" : "none";
+        // Always tappable while an update is known, even during a stuck download.
+        browserBtn.textContent = failed ? "🌐 Open APK Link in Browser" : "🌐 Download in Browser";
+      }
     }
     if (status) status.textContent = statusText();
   }
@@ -133,8 +194,7 @@
 
   // Overridable open hook (tests replace this).
   AppUpdate._open = function (url) {
-    const cap = global.Capacitor;
-    const native = !!(cap && typeof cap.isNativePlatform === "function" && cap.isNativePlatform());
+    const native = isNative();
     // Inside the Android app, an outside link opens in the phone browser.
     if (native) {
       try { global.location.href = url; return true; } catch (e) {}
@@ -206,8 +266,90 @@
     }
   }
 
-  // One-tap browser fallback: opens the same APK link in the phone browser.
+  function openPlayStore() {
+    const pp = playPlugin();
+    if (pp && typeof pp.openStore === "function") {
+      try {
+        const ret = pp.openStore();
+        if (ret && typeof ret.catch === "function") {
+          ret.catch(function () { AppUpdate._open(STORE_URL); });
+        }
+        return true;
+      } catch (e) {}
+    }
+    return AppUpdate._open(STORE_URL);
+  }
+
+  function saveBeforeUpdate() {
+    try {
+      if (global.State && typeof State.save === "function" && global.G && G.state) State.save(G.state);
+    } catch (e) {}
+  }
+
+  function playUpdateAction() {
+    saveBeforeUpdate();
+    const pp = playPlugin();
+    if (!pp) {
+      toast("Opening Google Play.", 2200);
+      return openPlayStore();
+    }
+    if (state === "ready") {
+      lastError = "";
+      setState("updating");
+      try {
+        const done = pp.completeUpdate();
+        if (done && typeof done.then === "function") {
+          done.then(function () { setState("update"); }).catch(function (e) {
+            lastError = String((e && e.message) || e || "complete failed");
+            setState("ready");
+          });
+        }
+      } catch (e) {
+        lastError = String((e && e.message) || e || "complete failed");
+        setState("ready");
+      }
+      return true;
+    }
+    lastError = "";
+    setState("updating");
+    try {
+      const ret = pp.startUpdate({});
+      if (ret && typeof ret.then === "function") {
+        ret.then(function (res) {
+          if (!res || !res.started) {
+            lastError = "Play update could not start";
+            setState("update");
+            toast("Opening Google Play to update.", 2600);
+            openPlayStore();
+          } else if (res.mode === "flexible") {
+            lastError = "";
+            setState("update");
+            toast("Update downloads in the background. You can keep playing.", 3800);
+          } else {
+            setState("update");
+          }
+        }).catch(function (e) {
+          lastError = String((e && e.message) || e || "update failed");
+          setState("update");
+          openPlayStore();
+        });
+      }
+      return true;
+    } catch (e) {
+      lastError = String((e && e.message) || e || "update failed");
+      setState("update");
+      openPlayStore();
+      return true;
+    }
+  }
+
+  // One-tap fallback: opens Google Play in play mode, or the APK link in the browser.
   AppUpdate.openInBrowser = function () {
+    if (mode === "play") {
+      lastError = "";
+      toast("Opening Google Play.", 2200);
+      return openPlayStore();
+    }
     lastError = "";
     if (state === "update" || state === "downloading" || state === "installing") setState("update");
     toast("Opening the APK link in your phone browser.", 3200);
@@ -216,8 +358,8 @@
 
   AppUpdate.openDownload = function () {
     if (isBusy()) return true;
-    const cap = global.Capacitor;
-    const native = !!(cap && typeof cap.isNativePlatform === "function" && cap.isNativePlatform());
+    if (mode === "play") return playUpdateAction();
+    const native = isNative();
     if (native && !nativePlugin()) {
       toast("In-app download is not available in this build. Opening the phone browser.", 4200);
     }
@@ -243,34 +385,118 @@
     }
   }
 
-  AppUpdate.check = function () {
-    if (checking) return checking;
-    setState("checking");
-    const run = (async function () {
-      try {
-        if (global.navigator && global.navigator.onLine === false) throw new Error("offline");
-        const data = await fetchRelease();
-        const info = AppUpdate.parseRelease(data);
-        if (!info) throw new Error("release has no build number");
-        remoteBuild = info.versionCode;
-        lastCheckAt = Date.now();
-        if (AppUpdate.isNewer(localCode(), remoteBuild)) {
-          setState("update");
-          return { status: "update", local: localCode(), remote: remoteBuild };
-        }
-        setState("current");
-        return { status: "current", local: localCode(), remote: remoteBuild };
-      } catch (e) {
-        setState("error");
-        return { status: "error", error: String((e && e.message) || e), local: localCode(), remote: remoteBuild };
+  // Ask the native side which update path this install uses. Play release
+  // builds return { play: true }; debug sideload builds return { play: false }.
+  function detectMode(force) {
+    const pp = playPlugin();
+    if (!pp || typeof pp.getMode !== "function") {
+      mode = isNative() ? "sideload" : "web";
+      detected = true;
+      render();
+      return Promise.resolve(mode);
+    }
+    if (detecting && !force) return detecting;
+    const run = Promise.resolve().then(function () { return pp.getMode(); }).then(function (res) {
+      mode = res && res.play ? "play" : "sideload";
+      detected = true;
+      if (mode === "play" && playBoundPlugin !== pp && typeof pp.addListener === "function") {
+        playBoundPlugin = pp;
+        try {
+          pp.addListener("updateStatus", function (ev) {
+            if (!ev) return;
+            if (ev.status === "downloaded") {
+              remoteBuild = Number(ev.versionCode) || remoteBuild;
+              lastError = "";
+              setState("ready");
+              toast("Update downloaded. Tap Restart & Update to finish.", 4200);
+            } else if (ev.status === "failed") {
+              lastError = ev.message || "update failed";
+              if (state === "updating" || state === "ready") setState("update");
+            }
+          });
+        } catch (e) {}
       }
-    })();
+      render();
+      return mode;
+    }).catch(function () {
+      mode = isNative() ? "sideload" : "web";
+      detected = true;
+      render();
+      return mode;
+    });
+    detecting = run;
+    const clear = function () { if (detecting === run) detecting = null; };
+    run.then(clear, clear);
+    return run;
+  }
+
+  AppUpdate.detect = function () { return detectMode(true); };
+
+  async function checkPlayRun() {
+    try {
+      if (global.navigator && global.navigator.onLine === false) throw new Error("offline");
+      const pp = playPlugin();
+      if (!pp) throw new Error("Play update plugin is not available");
+      const data = await pp.check();
+      lastCheckAt = Date.now();
+      remoteBuild = Number(data && data.availableVersionCode) || remoteBuild || 0;
+      if (data && data.downloaded) {
+        setState("ready");
+        return { status: "ready", remote: remoteBuild };
+      }
+      if (data && data.available) {
+        setState("update");
+        return { status: "update", remote: remoteBuild };
+      }
+      setState("current");
+      return { status: "current", remote: remoteBuild };
+    } catch (e) {
+      setState("error");
+      return { status: "error", error: String((e && e.message) || e) };
+    }
+  }
+
+  async function checkGithubRun() {
+    try {
+      if (global.navigator && global.navigator.onLine === false) throw new Error("offline");
+      const data = await fetchRelease();
+      const info = AppUpdate.parseRelease(data);
+      if (!info) throw new Error("release has no build number");
+      remoteBuild = info.versionCode;
+      lastCheckAt = Date.now();
+      if (AppUpdate.isNewer(localCode(), remoteBuild)) {
+        setState("update");
+        return { status: "update", local: localCode(), remote: remoteBuild };
+      }
+      setState("current");
+      return { status: "current", local: localCode(), remote: remoteBuild };
+    } catch (e) {
+      setState("error");
+      return { status: "error", error: String((e && e.message) || e), local: localCode(), remote: remoteBuild };
+    }
+  }
+
+  function performCheck() {
+    setState("checking");
+    const run = mode === "play" ? checkPlayRun() : checkGithubRun();
     // Clear after the promise settles, so an early return (offline) never
     // leaves a stale promise behind and locks out later checks.
     checking = run;
     const clear = function () { if (checking === run) checking = null; };
     run.then(clear, clear);
     return run;
+  }
+
+  AppUpdate.check = function () {
+    if (checking) return checking;
+    if (playPlugin() && !detected) {
+      const run = detectMode(true).then(function () { return performCheck(); });
+      checking = run;
+      const clear = function () { if (checking === run) checking = null; };
+      run.then(clear, clear);
+      return run;
+    }
+    return performCheck();
   };
 
   // Silent check on launch and when the app comes back to the screen.
@@ -289,7 +515,7 @@
     const browserBtn = $("updateBrowser");
     if (banner) banner.addEventListener("click", function () {
       // After a failed in-app download, the banner itself opens the browser link.
-      if (state === "update" && lastError) AppUpdate.openInBrowser();
+      if (mode !== "play" && state === "update" && lastError) AppUpdate.openInBrowser();
       else AppUpdate.openDownload();
     });
     if (checkBtn) checkBtn.addEventListener("click", function () { AppUpdate.check(); });
@@ -300,10 +526,15 @@
   AppUpdate.init = function () {
     bind();
     render();
+    detectMode(false).catch(function () {});
     if (!visBound && global.document && typeof global.document.addEventListener === "function") {
       visBound = true;
       global.document.addEventListener("visibilitychange", function () {
-        if (!global.document.hidden) AppUpdate.autoCheck();
+        if (global.document.hidden) return;
+        // Play may finish a flexible update in the background, so refresh
+        // the Play status each time the player comes back.
+        if (mode === "play" && detected) AppUpdate.check();
+        else AppUpdate.autoCheck();
       });
     }
     return AppUpdate;

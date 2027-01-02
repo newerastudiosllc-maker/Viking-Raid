@@ -54,6 +54,15 @@
       Shop.init();
       Shop.autoSync();
     }
+    if (window.Ads) Ads.init();
+    if (window.Leaderboard) {
+      Leaderboard.init();
+      // Re-post the deepest region on boot so players who already went deep
+      // appear on the all-time board before they clear another region.
+      if (G.state && !G.challengeActive && (G.state.highestRegion || 0) > 0) {
+        Leaderboard.submitAllTime(G.state).catch(function () {});
+      }
+    }
 
     // autosave (plus optional cloud auto-upload)
     setInterval(function () {
@@ -113,6 +122,10 @@
       SFX.boss();
       UI.toast("🗝️ THE JARL'S CHEST! +" + Render.formatNum(d.gold) + " 🪙 + " + d.item.name, 3000);
       if (G.state.settings.haptics && navigator.vibrate) navigator.vibrate([30, 40, 50]);
+    });
+    G.on("bounty", function (d) {
+      SFX.upgrade();
+      UI.toast("🎯 BOSS BOUNTY! +" + d.runes + " 🔮 bonus runes", 2600);
     });
     G.on("frenzy", function (stacks) {
       if (G.fx && G.fx.frenzyUp) G.fx.frenzyUp(stacks);
@@ -254,6 +267,9 @@
       if (rt.id !== "calm") UI.toast(rt.emoji + " " + rt.name + " — " + rt.flavor);
     });
     G.on("sagaUpgrade", function () { UI.refreshSaga(); });
+    G.on("newRegion", function () {
+      if (window.Leaderboard && Leaderboard.submitAllTime) Leaderboard.submitAllTime(G.state).catch(function () {});
+    });
     G.on("abilityEnd", function () {});
     G.on("prestige", function () {});
   }
@@ -295,6 +311,7 @@
       }
     }
     if (frameCount % 60 === 0 && window.Shop && Shop.tick) Shop.tick();
+    if (frameCount % 60 === 0 && window.Ads && Ads.tick) Ads.tick();
     if (frameCount % 120 === 0) {
       Sys.dailyRollover();      // detect midnight while playing
       Sys.checkAchievements();  // unlock milestone rewards

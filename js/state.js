@@ -12,11 +12,14 @@
   const CHALLENGE_KEY = KEY + ".challenge";
   const CHALLENGE_BEST_KEY = KEY + ".challenge.best";
   const CHALLENGE_RIVAL_KEY = KEY + ".challenge.rival";
+  // One invite code per device. This key is outside the save, so wiping the
+  // save does not clear it (and a fresh save cannot enter a code again).
+  const INVITE_USED_KEY = "vikingraid.invite.used";
 
   // Save-shape version. Saves without a version are treated as version 0.
   // Step N of MIGRATIONS upgrades a version-N save to version N+1. Never edit
   // a released step; add a new one and raise SAVE_VERSION instead.
-  const SAVE_VERSION = 4;
+  const SAVE_VERSION = 11;
   const MIGRATIONS = {
     // 0 -> 1: saves written before save versioning. They had no music toggle,
     // no text-size setting, and no rival duel record.
@@ -52,6 +55,56 @@
       s.purchases = { yieldsX3Until: 0 };
       return s;
     },
+    // 4 -> 5: rewarded video ad boost (×2 yields for 2h) + the last ad time
+    // (drives the reward cooldown). Old saves start with none.
+    4: function (s) {
+      s.boosts = { adX2Until: 0, lastAdAt: 0 };
+      return s;
+    },
+    // 5 -> 6: the ad reward is now 💎 gems with a daily video limit, not a
+    // timed ×2 yield boost. Drop the old boost block; old saves start with
+    // no gems and no videos watched today.
+    5: function (s) {
+      delete s.boosts;
+      if (typeof s.gems !== "number" || !isFinite(s.gems) || s.gems < 0) s.gems = 0;
+      s.adDaily = { day: "", count: 0 };
+      return s;
+    },
+    // 6 -> 7: invite-a-friend record. A save keeps one personal invite code,
+    // the friend code it entered, and the list of friends already paid.
+    6: function (s) {
+      s.invite = { code: "", invitedBy: "", claimed: [] };
+      return s;
+    },
+    // 7 -> 8: daily raid chest, boss bounty, Hall collection rewards and the
+    // last boss kill card. Old saves start with empty records.
+    7: function (s) {
+      s.dailyChest = { day: "", cleared: 0, claimed: false, streak: 0, streakDay: "" };
+      s.bounty = { day: "", claimed: false };
+      s.collectionRewards = [];
+      s.lastBoss = null;
+      return s;
+    },
+    // 8 -> 9: Rune Shop perks, gear loadouts and the Season Pass.
+    // Old saves start with none.
+    8: function (s) {
+      s.runeShop = {};
+      s.loadouts = defaultLoadouts();
+      s.seasonPass = defaultSeasonPass();
+      return s;
+    },
+    // 9 -> 10: friends list cache and Guild Longship record.
+    9: function (s) {
+      s.friends = [];
+      s.guild = defaultGuild();
+      return s;
+    },
+    // 10 -> 11: best level ever reached, used for level unlocks.
+    10: function (s) {
+      if (!s.meta || typeof s.meta !== "object") s.meta = {};
+      s.meta.bestLevel = Math.max(1, Math.floor(Number(s.meta.bestLevel) || Number(s.level) || 1));
+      return s;
+    },
   };
 
   // Paid boost helpers (Odin's Favor): purchases.yieldsX3Until is a ms end time.
@@ -67,7 +120,113 @@
   function mergePurchases(current, incoming) {
     const out = heal(incoming);
     out.purchases.yieldsX3Until = Math.max(boostUntil(current), boostUntil(out));
+    // Gems come from watching videos: never remove gems the other save has.
+    out.gems = Math.max(Number(current && current.gems) || 0, Number(out.gems) || 0);
+    mergeInvite(out, current);
+    mergeCollection(out, current);
     return out;
+  }
+  // Keep Hall collection rewards and the newer boss card when two saves meet.
+  function mergeCollection(current, incoming) {
+    if (!current) return current;
+    const cr = [];
+    ((current.collectionRewards) || []).concat((incoming && incoming.collectionRewards) || []).forEach(function (id) {
+      if (typeof id === "string" && id && cr.indexOf(id) < 0) cr.push(id);
+    });
+    current.collectionRewards = cr;
+    const lbA = current.lastBoss;
+    const lbB = incoming && incoming.lastBoss;
+    if (lbB && (!lbA || (lbB.at || 0) > (lbA.at || 0))) current.lastBoss = lbB;
+    // Rune Shop: keep the higher level per perk.
+    const rsA = (current.runeShop && typeof current.runeShop === "object") ? current.runeShop : {};
+    const rsB = (incoming && incoming.runeShop && typeof incoming.runeShop === "object") ? incoming.runeShop : {};
+    const rsOut = {};
+    (DATA.RUNE_SHOP || []).forEach(function (p) {
+      rsOut[p.id] = Math.min(p.cap, Math.max(Math.floor(Number(rsA[p.id]) || 0), Math.floor(Number(rsB[p.id]) || 0)));
+    });
+    current.runeShop = rsOut;
+    // Loadouts: keep a saved set when the other save has none for it.
+    const loA = Array.isArray(current.loadouts) ? current.loadouts : [];
+    const loB = (incoming && Array.isArray(incoming.loadouts)) ? incoming.loadouts : [];
+    current.loadouts = defaultLoadouts().map(function (def) {
+      const a = loA.find(function (l) { return l && l.id === def.id; }) || { items: {} };
+      const b = loB.find(function (l) { return l && l.id === def.id; }) || { items: {} };
+      const aItems = (a.items && Object.keys(a.items).length) ? a.items : null;
+      const bItems = (b.items && Object.keys(b.items).length) ? b.items : null;
+      return { id: def.id, name: def.name, items: Object.assign({}, aItems || bItems || {}) };
+    });
+    // Season Pass: same season keeps the higher points and all claims;
+    // different seasons keep the newer season. The title stays earned.
+    const spA = (current.seasonPass && typeof current.seasonPass === "object") ? current.seasonPass : {};
+    const spB = (incoming && incoming.seasonPass && typeof incoming.seasonPass === "object") ? incoming.seasonPass : {};
+    const titleEarned = !!(spA.titleEarned || spB.titleEarned);
+    let spOut;
+    if (spA.key && spB.key && spA.key !== spB.key) spOut = spA.key > spB.key ? spA : spB;
+    else if (!spA.key && spB.key) spOut = spB;
+    else if (spA.key && !spB.key) spOut = spA;
+    else {
+      const claimed = [];
+      ((Array.isArray(spA.claimed) ? spA.claimed : []).concat(Array.isArray(spB.claimed) ? spB.claimed : [])).forEach(function (t) {
+        if (claimed.indexOf(t) < 0) claimed.push(t);
+      });
+      spOut = {
+        key: spA.key || spB.key || "",
+        xp: Math.max(Number(spA.xp) || 0, Number(spB.xp) || 0),
+        claimed: claimed,
+        weeklyWeek: spA.weeklyWeek || spB.weeklyWeek || "",
+      };
+    }
+    current.seasonPass = {
+      key: spOut.key || "",
+      xp: Math.floor(Number(spOut.xp) || 0),
+      claimed: (Array.isArray(spOut.claimed) ? spOut.claimed : []).slice(),
+      titleEarned: titleEarned,
+      weeklyWeek: spOut.weeklyWeek || "",
+    };
+    // Friends list cache: union by uid, keep the newer profile.
+    const frA = Array.isArray(current.friends) ? current.friends : [];
+    const frB = (incoming && Array.isArray(incoming.friends)) ? incoming.friends : [];
+    const frMap = {};
+    frA.concat(frB).forEach(function (f) {
+      if (!f || typeof f.uid !== "string" || !f.uid) return;
+      const prev = frMap[f.uid];
+      if (!prev || (Number(f.at) || 0) > (Number(prev.at) || 0)) frMap[f.uid] = f;
+    });
+    current.friends = Object.keys(frMap).map(function (k) { return frMap[k]; }).slice(0, CONFIG.FRIENDS_CACHE_MAX || 50);
+    // Guild Longship: keep the current guild; fill it from the other save if empty.
+    const ga = (current.guild && typeof current.guild === "object") ? current.guild : null;
+    const gb = (incoming && incoming.guild && typeof incoming.guild === "object") ? incoming.guild : null;
+    if ((!ga || !ga.code) && gb && gb.code) {
+      current.guild = { code: gb.code, name: gb.name || "", week: gb.week || "", cleared: Number(gb.cleared) || 0, claimedWeek: gb.claimedWeek || "" };
+    } else if (ga && gb && ga.code && ga.code === gb.code && ga.week && ga.week === gb.week) {
+      ga.cleared = Math.max(Number(ga.cleared) || 0, Number(gb.cleared) || 0);
+    }
+    // Level unlocks use the best level ever reached: keep the higher one.
+    if (current.meta && typeof current.meta === "object") {
+      const bl = Math.max(
+        Number(current.meta.bestLevel) || 1,
+        Number(incoming && incoming.meta && incoming.meta.bestLevel) || 1,
+        Number(current.level) || 1
+      );
+      current.meta.bestLevel = Math.max(1, Math.floor(bl));
+    }
+    return current;
+  }
+  // Keep the invite code, the entered friend code and the paid list when two
+  // saves meet (cloud sync, import). Never lose a claimed invite.
+  function mergeInvite(current, incoming) {
+    if (!current) return current;
+    if (!current.invite || typeof current.invite !== "object") current.invite = { code: "", invitedBy: "", claimed: [] };
+    const inc = (incoming && incoming.invite && typeof incoming.invite === "object") ? incoming.invite : {};
+    const cur = current.invite;
+    if (!cur.code && typeof inc.code === "string") cur.code = inc.code;
+    if (!cur.invitedBy && typeof inc.invitedBy === "string") cur.invitedBy = inc.invitedBy;
+    const claimed = Array.isArray(cur.claimed) ? cur.claimed.slice() : [];
+    (Array.isArray(inc.claimed) ? inc.claimed : []).forEach(function (id) {
+      if (typeof id === "string" && id && claimed.indexOf(id) < 0) claimed.push(id);
+    });
+    cur.claimed = claimed.slice(-100);
+    return current;
   }
   // Raise a save's boost end time to at least `until`; never lowers it.
   function keepBoost(state, until) {
@@ -111,10 +270,23 @@
     DATA.SLOTS.forEach((s) => (o[s.id] = null));
     return o;
   }
+  function defaultLoadouts() {
+    return [
+      { id: "raid", name: "Raid Set", items: {} },
+      { id: "gold", name: "Gold Set", items: {} },
+    ];
+  }
+  function defaultSeasonPass() {
+    return { key: "", xp: 0, claimed: [], titleEarned: false, weeklyWeek: "" };
+  }
+  function defaultGuild() {
+    return { code: "", name: "", week: "", cleared: 0, claimedWeek: "" };
+  }
 
   function defaults() {
     return {
       meta: {
+        bestLevel: 1,
         version: CONFIG.VERSION,
         saveVersion: SAVE_VERSION,
         createdAt: Date.now(),
@@ -125,6 +297,7 @@
         loginStreak: 0,
         loginClaimedDay: "",
         seenBuild: 0,
+        sharedWeek: "", // UTC week whose share reward was claimed
       },
       gold: 0,
       xp: 0,
@@ -184,6 +357,18 @@
       chronicle: [], // Saga Chronicle lines { t, text }
       cosmetics: { skin: "default", title: "none", palette: "gold" },
       purchases: { yieldsX3Until: 0 }, // paid boost: Odin's Favor (x3 yields until this time)
+      gems: 0, // 💎 gems from rewarded videos (spent on stat points)
+      adDaily: { day: "", count: 0 }, // rewarded videos watched in this UTC day
+      invite: { code: "", invitedBy: "", claimed: [] }, // invite-a-friend code, entered friend code, paid friends
+      dailyChest: { day: "", cleared: 0, claimed: false, streak: 0, streakDay: "" }, // daily raid chest progress
+      bounty: { day: "", claimed: false }, // daily boss bounty (first boss lair pays x2 runes)
+      collectionRewards: [], // claimed Hall of Legends collection reward ids
+      lastBoss: null, // last sacked boss lair: { name, region, timeS, level, at }
+      runeShop: {}, // Rune Shop perk levels (permanent)
+      loadouts: defaultLoadouts(), // saved gear sets (Raid Set, Gold Set)
+      seasonPass: defaultSeasonPass(), // free 30-day Season Pass progress
+      friends: [], // cached friend profiles from Firebase: { uid, name, region, level, at }
+      guild: defaultGuild(), // Guild Longship: code, name, week, own weekly clears, claimed week
       onboarding: { step: 0, dismissed: false },
       welcomeBack: { until: 0, pending: 0 }, // boost end time + deferred boost time (ms)
       streakRepair: { week: "", used: 0 }, // daily streak repairs used this UTC week
@@ -216,6 +401,7 @@
     const out = Object.assign({}, d, s);
     out.meta = Object.assign({}, d.meta, s.meta || {});
     out.meta.saveVersion = Math.max(SAVE_VERSION, incoming);
+    out.meta.bestLevel = Math.max(1, Math.floor(Number(out.meta.bestLevel) || 1), Math.floor(Number(out.level) || 1));
     out.stats = Object.assign({}, d.stats, s.stats || {});
     out.upgrades = Object.assign(freshUpgrades(), s.upgrades || {});
     const inUnits = s.units || {};
@@ -246,6 +432,108 @@
     out.cosmetics = { skin: cos.skin, title: cos.title, palette: cos.palette };
     const pur = (s.purchases && typeof s.purchases === "object") ? s.purchases : {};
     out.purchases = { yieldsX3Until: parseUntil(pur.yieldsX3Until) };
+    if (typeof out.gems !== "number" || !isFinite(out.gems) || out.gems < 0) out.gems = 0;
+    out.gems = Math.floor(out.gems);
+    const ad = (s.adDaily && typeof s.adDaily === "object") ? s.adDaily : {};
+    const adDay = (typeof ad.day === "string") ? ad.day : "";
+    const adCount = (typeof ad.count === "number" && isFinite(ad.count) && ad.count > 0) ? Math.floor(ad.count) : 0;
+    out.adDaily = { day: adDay, count: adCount };
+    if ("boosts" in out) delete out.boosts;
+    const inv = (s.invite && typeof s.invite === "object") ? s.invite : {};
+    const invClaimed = [];
+    (Array.isArray(inv.claimed) ? inv.claimed : []).forEach(function (x) {
+      if (typeof x === "string" && x && invClaimed.indexOf(x) < 0) invClaimed.push(x);
+    });
+    out.invite = {
+      code: typeof inv.code === "string" ? inv.code : "",
+      invitedBy: typeof inv.invitedBy === "string" ? inv.invitedBy : "",
+      claimed: invClaimed.slice(-100),
+    };
+    const dc = (s.dailyChest && typeof s.dailyChest === "object") ? s.dailyChest : {};
+    out.dailyChest = {
+      day: typeof dc.day === "string" ? dc.day : "",
+      cleared: (typeof dc.cleared === "number" && isFinite(dc.cleared) && dc.cleared > 0) ? Math.floor(dc.cleared) : 0,
+      claimed: !!dc.claimed,
+      streak: (typeof dc.streak === "number" && isFinite(dc.streak) && dc.streak > 0) ? Math.floor(dc.streak) : 0,
+      streakDay: typeof dc.streakDay === "string" ? dc.streakDay : "",
+    };
+    const bn = (s.bounty && typeof s.bounty === "object") ? s.bounty : {};
+    out.bounty = { day: typeof bn.day === "string" ? bn.day : "", claimed: !!bn.claimed };
+    const colRw = [];
+    (Array.isArray(s.collectionRewards) ? s.collectionRewards : []).forEach(function (x) {
+      if (typeof x === "string" && x && colRw.indexOf(x) < 0) colRw.push(x);
+    });
+    out.collectionRewards = colRw;
+    const lb = (s.lastBoss && typeof s.lastBoss === "object") ? s.lastBoss : null;
+    if (lb && typeof lb.name === "string" && lb.name) {
+      out.lastBoss = {
+        name: lb.name,
+        region: (typeof lb.region === "number" && lb.region >= 0) ? Math.floor(lb.region) : 0,
+        timeS: (typeof lb.timeS === "number" && lb.timeS > 0) ? Math.round(lb.timeS) : 1,
+        level: (typeof lb.level === "number" && lb.level > 0) ? Math.floor(lb.level) : 1,
+        at: (typeof lb.at === "number" && lb.at > 0) ? lb.at : Date.now(),
+      };
+    } else out.lastBoss = null;
+    // Rune Shop: keep only known perks, whole levels within each cap.
+    const rsIn = (s.runeShop && typeof s.runeShop === "object") ? s.runeShop : {};
+    out.runeShop = {};
+    (DATA.RUNE_SHOP || []).forEach(function (p) {
+      const lv = Math.floor(Number(rsIn[p.id]) || 0);
+      out.runeShop[p.id] = Math.max(0, Math.min(p.cap, lv));
+    });
+    // Loadouts: keep only valid slots with positive item ids.
+    const loIn = Array.isArray(s.loadouts) ? s.loadouts : [];
+    out.loadouts = defaultLoadouts().map(function (def) {
+      const src = loIn.find(function (l) { return l && l.id === def.id; });
+      const items = {};
+      if (src && src.items && typeof src.items === "object") {
+        Object.keys(freshEquipped()).forEach(function (slot) {
+          const uid = Math.floor(Number(src.items[slot]));
+          if (isFinite(uid) && uid > 0) items[slot] = uid;
+        });
+      }
+      return { id: def.id, name: def.name, items: items };
+    });
+    // Season Pass: keep known tier numbers and the permanent title flag.
+    const spIn = (s.seasonPass && typeof s.seasonPass === "object") ? s.seasonPass : {};
+    const spClaimed = [];
+    const maxTier = (DATA.SEASON_TIERS || []).length;
+    (Array.isArray(spIn.claimed) ? spIn.claimed : []).forEach(function (t) {
+      const n = Math.floor(Number(t));
+      if (n >= 1 && n <= maxTier && spClaimed.indexOf(n) < 0) spClaimed.push(n);
+    });
+    out.seasonPass = {
+      key: typeof spIn.key === "string" ? spIn.key : "",
+      xp: (typeof spIn.xp === "number" && isFinite(spIn.xp) && spIn.xp > 0) ? Math.floor(spIn.xp) : 0,
+      claimed: spClaimed,
+      titleEarned: !!spIn.titleEarned,
+      weeklyWeek: typeof spIn.weeklyWeek === "string" ? spIn.weeklyWeek : "",
+    };
+    // Friends list cache: known profile shape, one entry per uid.
+    const frIn = Array.isArray(s.friends) ? s.friends : [];
+    const frOut = [];
+    frIn.forEach(function (f) {
+      if (!f || typeof f !== "object" || typeof f.uid !== "string" || !f.uid) return;
+      if (frOut.some(function (x) { return x.uid === f.uid; })) return;
+      if (frOut.length >= (CONFIG.FRIENDS_CACHE_MAX || 50)) return;
+      frOut.push({
+        uid: f.uid.slice(0, 128),
+        name: (typeof f.name === "string" && f.name) ? f.name.slice(0, 32) : "Raider",
+        region: Math.max(0, Math.floor(Number(f.region) || 0)),
+        level: Math.max(1, Math.floor(Number(f.level) || 1)),
+        at: (typeof f.at === "number" && isFinite(f.at) && f.at > 0) ? f.at : 0,
+      });
+    });
+    out.friends = frOut;
+    // Guild Longship local record.
+    const gu = (s.guild && typeof s.guild === "object") ? s.guild : {};
+    out.guild = {
+      code: typeof gu.code === "string" ? gu.code : "",
+      name: typeof gu.name === "string" ? gu.name.slice(0, 40) : "",
+      week: typeof gu.week === "string" ? gu.week : "",
+      cleared: (typeof gu.cleared === "number" && isFinite(gu.cleared) && gu.cleared > 0) ? Math.floor(gu.cleared) : 0,
+      claimedWeek: typeof gu.claimedWeek === "string" ? gu.claimedWeek : "",
+    };
     out.saga = Object.assign({}, d.saga, s.saga || {});
     out.saga.upgrades = Object.assign(freshSagaUpgrades(), (s.saga && s.saga.upgrades) || {});
     out.valhalla = Object.assign({ marks: 0, totalMarks: 0, ascensions: 0, shardsAtAscend: 0, boons: {} }, s.valhalla || {});
@@ -261,6 +549,7 @@
     if (typeof out.meta.loginStreak !== "number") out.meta.loginStreak = 0;
     if (typeof out.meta.loginClaimedDay !== "string") out.meta.loginClaimedDay = "";
     if (typeof out.meta.seenBuild !== "number" || out.meta.seenBuild < 0) out.meta.seenBuild = 0;
+    if (typeof out.meta.sharedWeek !== "string") out.meta.sharedWeek = "";
     out.achievements = Array.isArray(s.achievements) ? s.achievements : [];
     out.collection = Object.assign({ jarls: {}, rarity: [0, 0, 0, 0, 0, 0], mods: {} }, s.collection || {});
     if (!out.collection.jarls || typeof out.collection.jarls !== "object") out.collection.jarls = {};
@@ -397,7 +686,17 @@
       localStorage.removeItem(CHALLENGE_KEY);
       localStorage.removeItem(CHALLENGE_BEST_KEY);
       localStorage.removeItem(CHALLENGE_RIVAL_KEY);
+      // INVITE_USED_KEY is kept on purpose: one invite code per device.
     } catch (e) {}
+  }
+  function inviteUsed() {
+    try { return !!localStorage.getItem(INVITE_USED_KEY); } catch (e) { return false; }
+  }
+  function markInviteUsed(code) {
+    try { localStorage.setItem(INVITE_USED_KEY, String(code || "1")); } catch (e) {}
+  }
+  function clearInviteUsed() {
+    try { localStorage.removeItem(INVITE_USED_KEY); } catch (e) {}
   }
 
   // --- Weekly challenge helpers -------------------------------------
@@ -441,6 +740,11 @@
   }
   function challengeBest(week) {
     return challengeBests()[week] || null;
+  }
+  // Past weekly bests, newest week first (up to 8 weeks kept).
+  function challengeHistory() {
+    const all = challengeBests();
+    return Object.keys(all).sort().reverse().map(function (k) { return all[k]; });
   }
   function recordChallengeBest(week, result) {
     if (!week || !result) return null;
@@ -566,10 +870,11 @@
 
   global.State = {
     SAVE_VERSION, defaults, heal, save, load, wipe, exportCode, importCode,
-    boostUntil, mergePurchases, keepBoost,
+    boostUntil, mergePurchases, keepBoost, mergeInvite, mergeCollection,
+    inviteUsed, markInviteUsed, clearInviteUsed,
     freshAbilities, freshSagaUpgrades, freshUnits,
     loadChallenge, weekKey, weekLabel, weekSeed, challengeCode,
-    challengeBest, recordChallengeBest, storageKeyFor,
+    challengeBest, challengeHistory, recordChallengeBest, storageKeyFor,
     parseChallengeCode, challengeScoreOf,
     challengeRival, setChallengeRival, clearChallengeRival, checkRivalBeaten,
     KEYS: { KEY: KEY, BACKUP_KEY: BACKUP_KEY, CHALLENGE_KEY: CHALLENGE_KEY, CHALLENGE_BEST_KEY: CHALLENGE_BEST_KEY, CHALLENGE_RIVAL_KEY: CHALLENGE_RIVAL_KEY },
